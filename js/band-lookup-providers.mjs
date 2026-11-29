@@ -98,6 +98,39 @@ export function parseWikipediaSearch(json) {
   }).filter(item => item.name);
 }
 
+function isNoisyAct(item) {
+  const hay = `${item?.name || ""} ${item?.disambiguation || ""}`;
+  return /\b(karaoke|tribute|soundalike|cover band|made famous by|ringtone)\b/i.test(hay);
+}
+
+function rankBandResults(results, rawQuery) {
+  const q = String(rawQuery || "").trim().toLowerCase();
+  const scored = results.map((item, idx) => {
+    const nameLower = String(item.name || "").trim().toLowerCase();
+    let rank = Number(item.score) || 50;
+    if (q && nameLower === q) rank += 80;
+    else if (q && nameLower.startsWith(q)) rank += 35;
+    else if (q && nameLower.includes(q)) rank += 15;
+    if (item.genre) rank += 12;
+    if (item.loc) rank += 12;
+    if (item.year) rank += 10;
+    if (item.photoUrl) rank += 10;
+    if (item.disambiguation) rank += 5;
+    if (isNoisyAct(item) && nameLower !== q) rank -= 60;
+    return { item, rank, idx };
+  });
+  scored.sort((a, b) => (b.rank - a.rank) || (a.idx - b.idx));
+  const seen = new Set();
+  const deduped = [];
+  for (const { item } of scored) {
+    const key = `${String(item.name || "").toLowerCase()}::${String(item.loc || "").toLowerCase()}::${String(item.year || "")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(item);
+  }
+  return deduped;
+}
+
 export function parseTheAudioDbArtists(json) {
   const list = Array.isArray(json?.artists) ? json.artists : [];
   return list.map(a => {
@@ -107,12 +140,17 @@ export function parseTheAudioDbArtists(json) {
       .filter((s, idx, arr) => s && arr.indexOf(s) === idx)
       .slice(0, 2)
       .join(" / ");
+    const bioRaw = String(a?.strBiographyEN || "").replace(/\s+/g, " ").trim();
+    const bioLead = bioRaw ? (bioRaw.split(/(?<=[.!?])\s+/)[0] || bioRaw).slice(0, 140) : "";
+    const labelStr = String(a?.strLabel || "").trim();
+    const disambiguation = labelStr || bioLead;
     return {
       id: `tadb:${a.idArtist || name}`,
       mbid: a.strMusicBrainzID || "",
       source: "TheAudioDB",
       name,
-      disambiguation: String(a?.strLabel || "").trim(),
+      disambiguation,
+      bio: bioLead,
       genre,
       loc: String(a?.strCountry || "").trim(),
       year: extractYear(a?.intFormedYear || a?.intBornYear),
@@ -201,30 +239,36 @@ export async function searchOnlineBands(rawQuery, {
   if (provider === "theaudiodb") {
     const url = `https://www.theaudiodb.com/api/v1/json/123/search.php?s=${encodeURIComponent(query)}`;
     const json = await fetchJsonWithTimeout(url, fetchImpl, timeoutMs);
-    const out = { query, provider: "theaudiodb", results: parseTheAudioDbArtists(json), fromCache: false };
+    const out = { query, provider: "theaudiodb", results: rankBandResults(parseTheAudioDbArtists(json), query), fromCache: false };
     searchCache.set(cacheKey, out);
     return out;
   }
 
   if (provider === "itunes") {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=musicArtist&limit=10`;
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=musicArtist&limit=20`;
     const json = await fetchJsonWithTimeout(url, fetchImpl, timeoutMs);
-    const out = { query, provider: "itunes", results: parseItunesArtists(json), fromCache: false };
+    const parsed = parseItunesArtists(json);
+    const clean = parsed.filter(item => !isNoisyAct(item));
+    const filtered = clean.length ? clean : parsed;
+    const out = { query, provider: "itunes", results: rankBandResults(filtered, query), fromCache: false };
     searchCache.set(cacheKey, out);
     return out;
   }
 
   if (provider === "wikipedia") {
-    const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query + " band music")}&srlimit=6&format=json&origin=*`;
+    const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query + " band music")}&srlimit=12&format=json&origin=*`;
     const json = await fetchJsonWithTimeout(url, fetchImpl, timeoutMs);
-    const out = { query, provider: "wikipedia", results: parseWikipediaSearch(json), fromCache: false };
+    const parsed = parseWikipediaSearch(json);
+    const clean = parsed.filter(item => !/^list of\b|\bdiscography\b|\((?:song|album|ep|single|film)\)/i.test(item.wikiPageTitle || item.name));
+    const filtered = clean.length ? clean : parsed;
+    const out = { query, provider: "wikipedia", results: rankBandResults(filtered, query), fromCache: false };
     searchCache.set(cacheKey, out);
     return out;
   }
 
-  const mbUrl = `https://musicbrainz.org/ws/2/artist/?query=artist:${encodeURIComponent(query)}&fmt=json&limit=6`;
+  const mbUrl = `https://musicbrainz.org/ws/2/artist/?query=artist:${encodeURIComponent(query)}&fmt=json&limit=15`;
   const json = await enqueueMb(() => fetchJsonWithTimeout(mbUrl, fetchImpl, timeoutMs));
-  const out = { query, provider: "musicbrainz", results: parseMusicBrainzArtists(json), fromCache: false };
+  const out = { query, provider: "musicbrainz", results: rankBandResults(parseMusicBrainzArtists(json), query), fromCache: false };
   searchCache.set(cacheKey, out);
   return out;
 }

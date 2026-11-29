@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Album Lookup — Ticket Card Studio</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase10j">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=v2p1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
-<link rel="stylesheet" href="css/tokens.css?v=phase10j">
-<link rel="stylesheet" href="css/app.css?v=phase10j">
+<link rel="stylesheet" href="css/tokens.css?v=v2p1">
+<link rel="stylesheet" href="css/app.css?v=v2p1">
 </head>
-<body>
+<body class="lk-page lk-album-page">
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="index.html">
@@ -17,155 +17,229 @@
       <span class="brand-title">Ticket Card Studio</span>
     </a>
     <nav class="nav-tabs" aria-label="Workspace pages">
-      <a class="nav-tab" href="index.html">Sheet Editor</a>
+      <a class="nav-tab" href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
       <a class="nav-tab" href="theme-studio.html"><span data-icon="palette"></span> Theme Studio</a>
       <a class="nav-tab" href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
       <a class="nav-tab" href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
-      <a class="nav-tab active" href="album-lookup.html"><span data-icon="view"></span> Album Lookup</a>
+      <a class="nav-tab active" href="album-lookup.html" aria-current="page"><span data-icon="album"></span> Album Lookup</a>
     </nav>
+    <div class="topbar-actions">
+      <a class="btn accent" href="index.html"><span data-icon="sheet"></span> Open Sheet Editor</a>
+    </div>
     <details class="mobile-nav">
       <summary aria-label="Open workspace menu" data-tooltip="Open workspace menu"><span data-icon="menu"></span></summary>
       <div class="menu-panel">
-        <a href="index.html"><span data-icon="view"></span> Sheet Editor</a>
+        <a href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
         <a href="theme-studio.html"><span data-icon="palette"></span> Theme Studio</a>
         <a href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
         <a href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
-        <a href="album-lookup.html" aria-current="page"><span data-icon="view"></span> Album Lookup</a>
+        <a href="album-lookup.html" aria-current="page"><span data-icon="album"></span> Album Lookup</a>
       </div>
     </details>
   </div>
 </header>
 
-<main class="studio-wrap lookup-page">
-  <section class="panel lookup-intro" aria-labelledby="alb-page-title">
-    <div class="lookup-header">
-      <div>
-        <h1 id="alb-page-title">Standalone Album Card Maker &amp; Lookup</h1>
-        <p class="subtitle">Search albums, preview Album cards (Album Name, Artist Name, Release Year, left-border <code>NO. YYYY-ABCD</code> + <code>EST. YYYY</code>), export SVG/PNG directly, or send cards to your print sheet.</p>
-      </div>
-      <a class="btn-link" href="index.html"><span data-icon="view"></span> Back to Sheet Editor</a>
+<main class="lk-shell">
+  <!-- LEFT SEARCH PANEL (280–330px) -->
+  <aside class="lk-search-panel" id="alb-search-panel" aria-label="Album search controls">
+    <div class="lk-panel-mobile-bar">
+      <button class="lk-collapse-btn" type="button" id="alb-mobile-toggle" aria-expanded="true" aria-controls="alb-search-body">
+        <span class="lk-collapse-title"><span data-icon="album"></span> Album Search</span>
+        <span class="lk-collapse-hint">Hide</span>
+      </button>
     </div>
 
-    <div class="lookup-disclosure" role="note">
-      <strong>How lookups work:</strong> Searches run only when you click <strong>Search albums</strong>. Choose <strong>iTunes / Apple Music</strong> (fast zero-key search + high-res cover art), <strong>MusicBrainz</strong> (CC0 release groups; ~1 req/sec), or <strong>Wikipedia</strong>. Results are cached for this session.
-    </div>
-
-    <div id="alb-disabled-banner" class="lookup-warning" hidden>
-      Album lookup is currently disabled in <code>js/album-lookup-providers.mjs</code>. You can still type Album details manually, upload cover art, export, or add to sheet below.
-    </div>
-
-    <form id="alb-form" class="lookup-form">
-      <label class="fld lookup-query-fld">
-        <span>Album name (optional)</span>
-        <input id="alb-query" type="search" placeholder="Leave blank to list all albums by artist, or type an album…" autocomplete="off" spellcheck="false">
-      </label>
-      <label class="fld lookup-provider-fld">
-        <span>Artist / band name</span>
-        <input id="alb-artist" type="text" placeholder="e.g. Skillet, Radiohead, Daft Punk" autocomplete="off">
-      </label>
-      <label class="fld lookup-provider-fld">
-        <span>Source</span>
-        <select id="alb-provider">
-          <option value="musicbrainz">MusicBrainz Albums (CC0)</option>
-          <option value="itunes">iTunes / Apple Music (Fast · zero-key)</option>
-          <option value="wikipedia">Wikipedia Album search</option>
-        </select>
-      </label>
-      <div class="lookup-submit-wrap">
-        <button class="accent" id="alb-search-btn" type="submit"><span data-icon="search"></span> Search albums</button>
-      </div>
-    </form>
-
-    <div class="lookup-status-row">
-      <div id="alb-status" class="hint" role="status" aria-live="polite"></div>
-      <div id="alb-recovery" class="ctrl-flex" hidden>
-        <button class="g sm" id="alb-retry-btn" type="button"><span data-icon="reset"></span> Retry</button>
-        <button class="g sm" id="alb-fast-fallback-btn" type="button">Try iTunes (fast)</button>
-        <button class="g sm" id="alb-wiki-fallback-btn" type="button">Try Wikipedia search</button>
-      </div>
-    </div>
-  </section>
-
-  <div class="lookup-workspace album-workspace">
-    <section class="panel lookup-results-panel" aria-labelledby="alb-results-heading">
-      <h2 id="alb-results-heading">Album matches (<span id="alb-match-count">0</span>)</h2>
-      <div id="alb-results" class="lookup-results">
-        <p class="hint">Enter an album name, an artist name, or both above and click Search albums.</p>
-      </div>
-    </section>
-
-    <section class="panel lookup-draft-panel" aria-labelledby="alb-draft-heading">
-      <div class="lookup-draft-head">
-        <h2 id="alb-draft-heading">Album card &amp; live preview</h2>
-        <span id="alb-source-pill" class="lookup-pill" hidden></span>
+    <div class="lk-search-body" id="alb-search-body">
+      <div class="lk-search-head">
+        <div class="lk-mode-switch" role="navigation" aria-label="Discovery workspace switcher">
+          <a class="lk-mode-pill" href="band-lookup.html"><span data-icon="search"></span> Bands</a>
+          <a class="lk-mode-pill is-active" href="album-lookup.html" aria-current="page"><span data-icon="album"></span> Albums</a>
+        </div>
+        <h1 id="alb-page-title">Album Lookup</h1>
+        <p class="lk-sidebar-sub">Discover releases, preview Album Cards (<code>NO. YYYY-ABCD</code> + <code>EST. YYYY</code>), export SVG/PNG, or add to your sheet.</p>
       </div>
 
-      <div class="album-editor-split">
-        <div class="album-preview-pane">
-          <div id="alb-svg-preview" class="album-svg-preview" aria-label="Live album card preview"></div>
-          <div class="ctrl-flex">
-            <label class="fld album-theme-fld">
-              <span>Preview theme</span>
-              <select id="alb-theme"></select>
-            </label>
-            <button class="g sm" id="alb-dl-svg" type="button"><span data-icon="download"></span> SVG</button>
-            <button class="g sm" id="alb-dl-png" type="button"><span data-icon="download"></span> PNG</button>
+      <div id="alb-disabled-banner" class="lookup-warning" hidden>
+        Album lookup is disabled in <code>js/album-lookup-providers.mjs</code>. You can still type details manually, upload cover art, export, or add to sheet.
+      </div>
+
+      <form id="alb-form" class="lk-form">
+        <div class="fld lookup-query-fld">
+          <label for="alb-query">Album name (optional)</label>
+          <div class="lk-input-clear-wrap">
+            <input id="alb-query" type="search" placeholder="Blank lists all artist albums…" autocomplete="off" spellcheck="false">
+            <button class="g icon-only sm lk-clear-btn" id="alb-clear-btn" type="button" aria-label="Clear search query" hidden><span data-icon="close"></span></button>
           </div>
         </div>
 
-        <div class="album-fields-pane">
-          <div class="lookup-draft-grid">
-            <label class="fld w"><span>Album name</span><input type="text" id="alb-title" placeholder="Album name"></label>
-            <label class="fld w"><span>Artist name</span><input type="text" id="alb-artist-field" placeholder="Artist name"></label>
-            <label class="fld"><span>Release year</span><input type="text" id="alb-year" placeholder="YYYY"></label>
-            <label class="fld"><span>Band abbreviation</span><input type="text" id="alb-code" placeholder="Band abbr"></label>
+        <label class="fld lookup-provider-fld">
+          <span>Artist / band name</span>
+          <input id="alb-artist" type="text" placeholder="e.g. Skillet, Radiohead, Daft Punk" autocomplete="off">
+        </label>
+
+        <label class="fld lookup-provider-fld">
+          <span>Data source</span>
+          <select id="alb-provider">
+            <option value="musicbrainz">MusicBrainz Albums (CC0)</option>
+            <option value="itunes">iTunes / Apple Music (Fast · zero-key)</option>
+            <option value="wikipedia">Wikipedia Album search</option>
+          </select>
+        </label>
+
+        <div class="lookup-submit-wrap">
+          <button class="accent lk-search-submit" id="alb-search-btn" type="submit"><span data-icon="search"></span> Search albums</button>
+        </div>
+      </form>
+
+      <div class="lk-suggestions" aria-label="Popular album searches">
+        <div class="lk-section-label">Popular searches</div>
+        <div class="lk-chip-row">
+          <button class="lk-chip" type="button" data-suggest-album="OK Computer" data-suggest-artist="Radiohead">OK Computer</button>
+          <button class="lk-chip" type="button" data-suggest-album="Discovery" data-suggest-artist="Daft Punk">Discovery</button>
+          <button class="lk-chip" type="button" data-suggest-album="Comatose" data-suggest-artist="Skillet">Comatose</button>
+          <button class="lk-chip" type="button" data-suggest-album="Nevermind" data-suggest-artist="Nirvana">Nevermind</button>
+          <button class="lk-chip" type="button" data-suggest-album="Dummy" data-suggest-artist="Portishead">Dummy</button>
+        </div>
+      </div>
+
+      <div class="lk-status-card" id="alb-status-box">
+        <div id="alb-status" class="hint" role="status" aria-live="polite">Ready. Enter an album title, an artist, or both and search.</div>
+        <div id="alb-recovery" class="ctrl-flex lk-recovery-actions" hidden>
+          <button class="g sm" id="alb-retry-btn" type="button"><span data-icon="reset"></span> Retry</button>
+          <button class="g sm" id="alb-fast-fallback-btn" type="button">Try iTunes</button>
+          <button class="g sm" id="alb-wiki-fallback-btn" type="button">Try Wikipedia</button>
+        </div>
+      </div>
+
+      <div class="lk-nav-footer">
+        <p class="hint lk-nav-note">iTunes provides instant cover art; MusicBrainz pulls Cover Art Archive &amp; release-group metadata.</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- RIGHT RESULTS & INSPECTOR WORKSPACE -->
+  <section class="lk-results-workspace" aria-label="Album search results and card maker">
+    <div class="lk-toolbar">
+      <div class="lk-toolbar-left">
+        <h2 id="alb-results-heading">Album Results</h2>
+        <span class="ts-count-pill"><span id="alb-match-count">0</span> matches</span>
+        <span id="alb-toolbar-query" class="lk-toolbar-query" hidden></span>
+      </div>
+      <div class="lk-toolbar-right">
+        <a class="g btn-link sm" href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
+      </div>
+    </div>
+
+    <div class="lk-workspace-grid lk-album-grid">
+      <!-- MATCHES COLUMN -->
+      <div class="lk-results-col">
+        <div id="alb-filter-bar" class="lk-filter-bar" hidden>
+          <div class="lk-filter-pills" role="group" aria-label="Filter album results">
+            <button class="lk-filter-pill" type="button" data-alb-filter="all" aria-pressed="true">All</button>
+            <button class="lk-filter-pill" type="button" data-alb-filter="studio" aria-pressed="false">Studio Albums</button>
+            <button class="lk-filter-pill" type="button" data-alb-filter="live-comp" aria-pressed="false">Live / Compilations</button>
+            <button class="lk-filter-pill" type="button" data-alb-filter="ep-single" aria-pressed="false">EPs &amp; Singles</button>
+          </div>
+          <div class="lk-filter-controls">
+            <input id="alb-inline-filter" type="search" class="lk-inline-filter" placeholder="Filter album, artist, genre…" aria-label="Filter album matches">
+            <select id="alb-sort" class="lk-sort-select" aria-label="Sort album results">
+              <option value="default">Recommended</option>
+              <option value="year-desc">Year (newest)</option>
+              <option value="year-asc">Year (oldest)</option>
+              <option value="title">Title (A–Z)</option>
+            </select>
+          </div>
+        </div>
+        <div id="alb-results" class="lookup-results" aria-live="polite"></div>
+      </div>
+
+      <!-- SELECTED ALBUM INSPECTOR & LIVE CARD PREVIEW COLUMN -->
+      <aside class="lk-detail-col" id="alb-draft-panel" aria-labelledby="alb-draft-heading">
+        <div class="lk-detail-scroll">
+          <div class="lookup-draft-head">
+            <h2 id="alb-draft-heading">Album Card &amp; Preview</h2>
+            <span id="alb-source-pill" class="lookup-pill" hidden></span>
           </div>
 
-          <div class="lookup-photo-box">
-            <div class="lookup-photo-head">
-              <div class="stage-thumb lookup-thumb" id="alb-thumb">No cover art</div>
-              <div class="lookup-photo-actions">
-                <div class="ctrl-flex">
-                  <button class="g sm" id="alb-fetch-cover" type="button"><span data-icon="search"></span> Find cover art</button>
-                  <button class="g sm" id="alb-upload-btn" type="button"><span data-icon="upload"></span> Upload cover</button>
-                  <input type="file" id="alb-file" accept="image/*" hidden>
-                  <button class="g sm" id="alb-clear-cover" type="button" hidden>Clear cover</button>
-                </div>
-                <label class="fld">
-                  <span>Or paste Cover URL</span>
-                  <div class="url-row">
-                    <input type="url" id="alb-url" placeholder="https://…">
-                    <button class="g sm" id="alb-load-url" type="button">Load</button>
-                  </div>
+          <div id="alb-detail-summary" class="lk-detail-summary" hidden></div>
+
+          <div class="album-editor-split">
+            <div class="album-preview-pane">
+              <div id="alb-svg-preview" class="album-svg-preview" aria-label="Live album card preview"></div>
+              <div class="ctrl-flex">
+                <label class="fld album-theme-fld">
+                  <span>Preview theme</span>
+                  <select id="alb-theme"></select>
                 </label>
-                <div id="alb-photo-status" class="hint"></div>
+                <button class="g sm" id="alb-dl-svg" type="button"><span data-icon="download"></span> SVG</button>
+                <button class="g sm" id="alb-dl-png" type="button"><span data-icon="download"></span> PNG</button>
               </div>
             </div>
-            <p class="hint lookup-rights-note">Cover art may be copyrighted. Only print or share artwork you have rights to; upload local files anytime.</p>
-          </div>
 
-          <div class="lookup-commit-box">
-            <button class="accent" id="alb-add-new" type="button"><span data-icon="plus"></span> Add as new album card to sheet</button>
-            <div class="lookup-commit-existing">
-              <label class="fld">
-                <span>Or fill existing sheet card</span>
-                <div class="lookup-fill-row">
-                  <select id="alb-fill-target"></select>
-                  <button class="g" id="alb-fill-btn" type="button">Update card</button>
+            <div class="album-fields-pane">
+              <div class="lk-detail-section">
+                <div class="lk-section-label">Album Metadata</div>
+                <div class="lookup-draft-grid">
+                  <label class="fld w"><span>Album name</span><input type="text" id="alb-title" placeholder="Album name"></label>
+                  <label class="fld w"><span>Artist name</span><input type="text" id="alb-artist-field" placeholder="Artist name"></label>
+                  <label class="fld"><span>Release year</span><input type="text" id="alb-year" placeholder="YYYY"></label>
+                  <label class="fld"><span>Band abbreviation</span><input type="text" id="alb-code" placeholder="Band abbr"></label>
                 </div>
-              </label>
-              <label class="chk"><input type="checkbox" id="alb-overwrite"> Overwrite existing card fields</label>
+              </div>
+
+              <div class="lk-detail-section">
+                <div class="lk-section-label">Cover Artwork</div>
+                <div class="lookup-photo-box">
+                  <div class="lookup-photo-head">
+                    <div class="stage-thumb lookup-thumb lookup-thumb-album" id="alb-thumb">No cover art</div>
+                    <div class="lookup-photo-actions">
+                      <div class="ctrl-flex">
+                        <button class="g sm" id="alb-fetch-cover" type="button"><span data-icon="search"></span> Find cover art</button>
+                        <button class="g sm" id="alb-upload-btn" type="button"><span data-icon="upload"></span> Upload cover</button>
+                        <input type="file" id="alb-file" accept="image/*" hidden>
+                        <button class="g sm" id="alb-clear-cover" type="button" hidden>Clear cover</button>
+                      </div>
+                      <label class="fld">
+                        <span>Or paste Cover URL</span>
+                        <div class="url-row">
+                          <input type="url" id="alb-url" placeholder="https://…">
+                          <button class="g sm" id="alb-load-url" type="button">Load</button>
+                        </div>
+                      </label>
+                      <div id="alb-photo-status" class="hint"></div>
+                    </div>
+                  </div>
+                  <p class="hint lookup-rights-note">Cover art may be copyrighted. Only print or share artwork you have rights to; upload local files anytime.</p>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      <div class="lookup-sheet-preview">
-        <h3>Current saved sheet (<span id="alb-sheet-count">0</span> / 300 cards)</h3>
-        <div id="alb-sheet-list" class="lookup-sheet-list"></div>
-      </div>
-    </section>
-  </div>
+          <div class="lk-detail-section">
+            <div class="lk-section-label">Send to Print Sheet</div>
+            <div class="lookup-commit-box">
+              <button class="accent lk-commit-primary" id="alb-add-new" type="button"><span data-icon="plus"></span> Add as new album card to sheet</button>
+              <div class="lookup-commit-existing">
+                <label class="fld">
+                  <span>Or fill existing sheet card</span>
+                  <div class="lookup-fill-row">
+                    <select id="alb-fill-target"></select>
+                    <button class="g" id="alb-fill-btn" type="button">Update card</button>
+                  </div>
+                </label>
+                <label class="chk"><input type="checkbox" id="alb-overwrite"> Overwrite existing card fields</label>
+              </div>
+            </div>
+          </div>
+
+          <details class="lk-sheet-drawer">
+            <summary><span>Current saved sheet (<span id="alb-sheet-count">0</span> / 300 cards)</span><span data-icon="chevron"></span></summary>
+            <div id="alb-sheet-list" class="lookup-sheet-list"></div>
+          </details>
+        </div>
+      </aside>
+    </div>
+  </section>
 </main>
 
 <div id="alb-transfer-toast" class="history-toast" role="status" aria-live="polite" hidden>
@@ -174,6 +248,6 @@
   <button class="accent sm" id="alb-open-editor" type="button"><span data-icon="view"></span> Open editor</button>
 </div>
 
-<script type="module" src="js/album-lookup.js?v=phase10j"></script>
+<script type="module" src="js/album-lookup.js?v=v2p1"></script>
 </body>
 </html>

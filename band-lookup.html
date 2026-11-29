@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Band Lookup — Ticket Card Studio</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase10j">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=v2p1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
-<link rel="stylesheet" href="css/tokens.css?v=phase10j">
-<link rel="stylesheet" href="css/app.css?v=phase10j">
+<link rel="stylesheet" href="css/tokens.css?v=v2p1">
+<link rel="stylesheet" href="css/app.css?v=v2p1">
 </head>
-<body>
+<body class="lk-page lk-band-page">
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="index.html">
@@ -17,139 +17,211 @@
       <span class="brand-title">Ticket Card Studio</span>
     </a>
     <nav class="nav-tabs" aria-label="Workspace pages">
-      <a class="nav-tab" href="index.html">Sheet Editor</a>
+      <a class="nav-tab" href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
       <a class="nav-tab" href="theme-studio.html"><span data-icon="palette"></span> Theme Studio</a>
       <a class="nav-tab" href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
-      <a class="nav-tab active" href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
-      <a class="nav-tab" href="album-lookup.html"><span data-icon="view"></span> Album Lookup</a>
+      <a class="nav-tab active" href="band-lookup.html" aria-current="page"><span data-icon="search"></span> Band Lookup</a>
+      <a class="nav-tab" href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
     </nav>
+    <div class="topbar-actions">
+      <a class="btn accent" href="index.html"><span data-icon="sheet"></span> Open Sheet Editor</a>
+    </div>
     <details class="mobile-nav">
       <summary aria-label="Open workspace menu" data-tooltip="Open workspace menu"><span data-icon="menu"></span></summary>
       <div class="menu-panel">
-        <a href="index.html"><span data-icon="view"></span> Sheet Editor</a>
+        <a href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
         <a href="theme-studio.html"><span data-icon="palette"></span> Theme Studio</a>
         <a href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
         <a href="band-lookup.html" aria-current="page"><span data-icon="search"></span> Band Lookup</a>
-        <a href="album-lookup.html"><span data-icon="view"></span> Album Lookup</a>
+        <a href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
       </div>
     </details>
   </div>
 </header>
 
-<main class="studio-wrap lookup-page">
-  <section class="panel lookup-intro" aria-labelledby="lookup-title">
-    <div class="lookup-header">
-      <div>
-        <h1 id="lookup-title">Online Band Lookup</h1>
-        <p class="subtitle">Search MusicBrainz or Wikipedia, pick the right band match, preview metadata &amp; optional Wikimedia photo, and add it directly to your print sheet.</p>
-      </div>
-      <a class="g btn-link" href="index.html"><span data-icon="view"></span> Back to Sheet Editor</a>
+<main class="lk-shell">
+  <!-- LEFT SEARCH PANEL (280–330px) -->
+  <aside class="lk-search-panel" id="lk-search-panel" aria-label="Band search controls">
+    <div class="lk-panel-mobile-bar">
+      <button class="lk-collapse-btn" type="button" id="lk-mobile-toggle" aria-expanded="true" aria-controls="lk-search-body">
+        <span class="lk-collapse-title"><span data-icon="search"></span> Band Search</span>
+        <span class="lk-collapse-hint">Hide</span>
+      </button>
     </div>
 
-    <div class="lookup-disclosure" role="note">
-      <strong>How lookups work:</strong> Searches run only when you click <strong>Search</strong>. Choose <strong>MusicBrainz</strong> (CC0; ~1 req/sec), <strong>TheAudioDB</strong> (fast zero-key genre/origin/year + photo), <strong>iTunes / Apple Music</strong> (fast zero-key), or <strong>Wikipedia</strong>. Results are cached for this session.
-    </div>
-
-    <div id="lookup-disabled-banner" class="lookup-warning" hidden>
-      Online lookup is currently disabled in <code>js/band-lookup-providers.mjs</code>. Use manual fields, Bulk Upload, or Image URL in the Sheet Editor.
-    </div>
-
-    <form id="lookup-form" class="lookup-form">
-      <label class="fld lookup-query-fld">
-        <span>Artist / band name</span>
-        <input id="lookup-query" type="search" placeholder="e.g. Radiohead, Nirvana, Muse, Sigur Rós…" autocomplete="off" spellcheck="false">
-      </label>
-      <label class="fld lookup-provider-fld">
-        <span>Source</span>
-        <select id="lookup-provider">
-          <option value="musicbrainz">MusicBrainz (CC0 multi-match)</option>
-          <option value="theaudiodb">TheAudioDB (Fast · origin/year/genre)</option>
-          <option value="itunes">iTunes / Apple Music (Fast · zero-key)</option>
-          <option value="wikipedia">Wikipedia (Fallback)</option>
-        </select>
-      </label>
-      <div class="lookup-submit-wrap">
-        <button class="accent" id="lookup-search-btn" type="submit"><span data-icon="search"></span> Search</button>
-      </div>
-    </form>
-
-    <div class="lookup-status-row">
-      <div id="lookup-status" class="hint" role="status" aria-live="polite"></div>
-      <div id="lookup-recovery" class="ctrl-flex" hidden>
-        <button class="g sm" id="lookup-retry-btn" type="button"><span data-icon="reset"></span> Retry</button>
-        <button class="g sm" id="lookup-fast-fallback-btn" type="button">Try TheAudioDB (fast)</button>
-        <button class="g sm" id="lookup-wiki-fallback-btn" type="button">Try Wikipedia search</button>
-      </div>
-    </div>
-  </section>
-
-  <div class="lookup-workspace">
-    <section class="panel lookup-results-panel" aria-labelledby="lookup-results-heading">
-      <h2 id="lookup-results-heading">Matches (<span id="lookup-match-count">0</span>)</h2>
-      <div id="lookup-results" class="lookup-results">
-        <p class="hint">Enter a band name above and click Search to see ranked candidates.</p>
-      </div>
-    </section>
-
-    <section class="panel lookup-draft-panel" aria-labelledby="lookup-draft-heading">
-      <div class="lookup-draft-head">
-        <h2 id="lookup-draft-heading">Card details to add</h2>
-        <span id="lookup-source-pill" class="lookup-pill" hidden></span>
+    <div class="lk-search-body" id="lk-search-body">
+      <div class="lk-search-head">
+        <div class="lk-mode-switch" role="navigation" aria-label="Discovery workspace switcher">
+          <a class="lk-mode-pill is-active" href="band-lookup.html" aria-current="page"><span data-icon="search"></span> Bands</a>
+          <a class="lk-mode-pill" href="album-lookup.html"><span data-icon="album"></span> Albums</a>
+        </div>
+        <h1 id="lookup-title">Band Lookup</h1>
+        <p class="lk-sidebar-sub">Find artists on MusicBrainz, TheAudioDB, iTunes, or Wikipedia and send metadata straight to your print sheet.</p>
       </div>
 
-      <div class="lookup-draft-grid">
-        <label class="fld w"><span>Artist / band name</span><input type="text" id="lk-title" placeholder="Artist / band name"></label>
-        <label class="fld"><span>Genre</span><input type="text" id="lk-genre" placeholder="Genre"></label>
-        <label class="fld"><span>Origin / place</span><input type="text" id="lk-loc" placeholder="Origin / city / country"></label>
-        <label class="fld"><span>Formed year</span><input type="text" id="lk-year" placeholder="YYYY"></label>
-        <label class="fld"><span>Abbreviation</span><input type="text" id="lk-code" placeholder="Abbr"></label>
+      <div id="lookup-disabled-banner" class="lookup-warning" hidden>
+        Online lookup is disabled in <code>js/band-lookup-providers.mjs</code>. Use manual fields or Bulk Upload in the Sheet Editor.
       </div>
 
-      <div class="lookup-photo-box">
-        <div class="lookup-photo-head">
-          <div class="stage-thumb lookup-thumb" id="lk-thumb">No photo selected</div>
-          <div class="lookup-photo-actions">
-            <div class="ctrl-flex">
-              <button class="g sm" id="lk-fetch-photo" type="button"><span data-icon="search"></span> Find Wikimedia photo</button>
-              <button class="g sm" id="lk-upload-btn" type="button"><span data-icon="upload"></span> Upload local photo</button>
-              <input type="file" id="lk-file" accept="image/*" hidden>
-              <button class="g sm" id="lk-clear-photo" type="button" hidden>Clear photo</button>
-            </div>
-            <label class="fld">
-              <span>Or paste direct Image URL</span>
-              <div class="url-row">
-                <input type="url" id="lk-url" placeholder="https://…">
-                <button class="g sm" id="lk-load-url" type="button">Load</button>
-              </div>
-            </label>
-            <div id="lk-photo-status" class="hint"></div>
+      <form id="lookup-form" class="lk-form">
+        <div class="fld lookup-query-fld">
+          <label for="lookup-query">Artist / band name</label>
+          <div class="lk-input-clear-wrap">
+            <input id="lookup-query" type="search" placeholder="e.g. Radiohead, Nirvana, Muse…" autocomplete="off" spellcheck="false">
+            <button class="g icon-only sm lk-clear-btn" id="lookup-clear-btn" type="button" aria-label="Clear search query" hidden><span data-icon="close"></span></button>
           </div>
         </div>
-        <p class="hint lookup-rights-note">Web photos may be copyrighted or require Creative Commons attribution (CC-BY-SA). Only use images you have rights to; upload a local image if unsure.</p>
+
+        <label class="fld lookup-provider-fld">
+          <span>Data source</span>
+          <select id="lookup-provider">
+            <option value="musicbrainz">MusicBrainz (CC0 multi-match)</option>
+            <option value="theaudiodb">TheAudioDB (Fast · origin/year/genre)</option>
+            <option value="itunes">iTunes / Apple Music (Fast · zero-key)</option>
+            <option value="wikipedia">Wikipedia (Fallback)</option>
+          </select>
+        </label>
+
+        <div class="lookup-submit-wrap">
+          <button class="accent lk-search-submit" id="lookup-search-btn" type="submit"><span data-icon="search"></span> Search bands</button>
+        </div>
+      </form>
+
+      <div class="lk-suggestions" aria-label="Popular band searches">
+        <div class="lk-section-label">Popular searches</div>
+        <div class="lk-chip-row">
+          <button class="lk-chip" type="button" data-suggest-band="Radiohead">Radiohead</button>
+          <button class="lk-chip" type="button" data-suggest-band="Daft Punk">Daft Punk</button>
+          <button class="lk-chip" type="button" data-suggest-band="Nirvana">Nirvana</button>
+          <button class="lk-chip" type="button" data-suggest-band="Portishead">Portishead</button>
+          <button class="lk-chip" type="button" data-suggest-band="Sigur Rós">Sigur Rós</button>
+          <button class="lk-chip" type="button" data-suggest-band="Muse">Muse</button>
+        </div>
       </div>
 
-      <div class="lookup-commit-box">
-        <div class="lookup-commit-new">
-          <button class="accent" id="lk-add-new" type="button"><span data-icon="plus"></span> Add as new card to sheet</button>
+      <div class="lk-status-card" id="lk-status-box">
+        <div id="lookup-status" class="hint" role="status" aria-live="polite">Ready. Searches run only when you press Search.</div>
+        <div id="lookup-recovery" class="ctrl-flex lk-recovery-actions" hidden>
+          <button class="g sm" id="lookup-retry-btn" type="button"><span data-icon="reset"></span> Retry</button>
+          <button class="g sm" id="lookup-fast-fallback-btn" type="button">Try TheAudioDB</button>
+          <button class="g sm" id="lookup-wiki-fallback-btn" type="button">Try Wikipedia</button>
         </div>
-        <div class="lookup-commit-existing">
-          <label class="fld">
-            <span>Or update existing sheet card</span>
-            <div class="lookup-fill-row">
-              <select id="lk-fill-target"></select>
-              <button class="g" id="lk-fill-btn" type="button">Fill selected card</button>
+      </div>
+
+      <div class="lk-nav-footer">
+        <p class="hint lk-nav-note">MusicBrainz queries throttle cleanly (~1 req/sec). Results are cached for this browser session.</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- RIGHT RESULTS & INSPECTOR WORKSPACE -->
+  <section class="lk-results-workspace" aria-label="Band search results and card details">
+    <div class="lk-toolbar">
+      <div class="lk-toolbar-left">
+        <h2 id="lookup-results-heading">Search Results</h2>
+        <span class="ts-count-pill"><span id="lookup-match-count">0</span> matches</span>
+        <span id="lookup-toolbar-query" class="lk-toolbar-query" hidden></span>
+      </div>
+      <div class="lk-toolbar-right">
+        <a class="g btn-link sm" href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
+      </div>
+    </div>
+
+    <div class="lk-workspace-grid">
+      <!-- MATCHES COLUMN -->
+      <div class="lk-results-col">
+        <div id="lookup-filter-bar" class="lk-filter-bar" hidden>
+          <div class="lk-filter-pills" role="group" aria-label="Filter band results">
+            <button class="lk-filter-pill" type="button" data-band-filter="all" aria-pressed="true">All</button>
+            <button class="lk-filter-pill" type="button" data-band-filter="complete" aria-pressed="false">Complete info</button>
+            <button class="lk-filter-pill" type="button" data-band-filter="exact" aria-pressed="false">Exact match</button>
+            <button class="lk-filter-pill" type="button" data-band-filter="artwork" aria-pressed="false">With photo</button>
+          </div>
+          <div class="lk-filter-controls">
+            <input id="lookup-inline-filter" type="search" class="lk-inline-filter" placeholder="Filter city, genre…" aria-label="Filter band matches">
+            <select id="lookup-sort" class="lk-sort-select" aria-label="Sort band results">
+              <option value="relevance">Best match</option>
+              <option value="year-asc">Formed (oldest)</option>
+              <option value="year-desc">Formed (newest)</option>
+              <option value="name">Name (A–Z)</option>
+            </select>
+          </div>
+        </div>
+        <div id="lookup-results" class="lookup-results" aria-live="polite"></div>
+      </div>
+
+      <!-- SELECTED BAND INSPECTOR COLUMN -->
+      <aside class="lk-detail-col" id="lookup-draft-panel" aria-labelledby="lookup-draft-heading">
+        <div class="lk-detail-scroll">
+          <div class="lookup-draft-head">
+            <h2 id="lookup-draft-heading">Band Details &amp; Card Draft</h2>
+            <span id="lookup-source-pill" class="lookup-pill" hidden></span>
+          </div>
+
+          <div id="lookup-detail-summary" class="lk-detail-summary" hidden></div>
+
+          <div class="lk-detail-section">
+            <div class="lk-section-label">Card Metadata</div>
+            <div class="lookup-draft-grid">
+              <label class="fld w"><span>Artist / band name</span><input type="text" id="lk-title" placeholder="Artist / band name"></label>
+              <label class="fld"><span>Genre</span><input type="text" id="lk-genre" placeholder="Genre"></label>
+              <label class="fld"><span>Origin / place</span><input type="text" id="lk-loc" placeholder="Origin / city / country"></label>
+              <label class="fld"><span>Formed year</span><input type="text" id="lk-year" placeholder="YYYY"></label>
+              <label class="fld"><span>Abbreviation</span><input type="text" id="lk-code" placeholder="Abbr"></label>
             </div>
-          </label>
-          <label class="chk"><input type="checkbox" id="lk-overwrite"> Overwrite fields that already have text</label>
-        </div>
-      </div>
+          </div>
 
-      <div class="lookup-sheet-preview">
-        <h3>Current saved sheet (<span id="lk-sheet-count">0</span> / 300 cards)</h3>
-        <div id="lk-sheet-list" class="lookup-sheet-list"></div>
-      </div>
-    </section>
-  </div>
+          <div class="lk-detail-section">
+            <div class="lk-section-label">Band Artwork</div>
+            <div class="lookup-photo-box">
+              <div class="lookup-photo-head">
+                <div class="stage-thumb lookup-thumb" id="lk-thumb">No photo selected</div>
+                <div class="lookup-photo-actions">
+                  <div class="ctrl-flex">
+                    <button class="g sm" id="lk-fetch-photo" type="button"><span data-icon="search"></span> Find Wikimedia photo</button>
+                    <button class="g sm" id="lk-upload-btn" type="button"><span data-icon="upload"></span> Upload local photo</button>
+                    <input type="file" id="lk-file" accept="image/*" hidden>
+                    <button class="g sm" id="lk-clear-photo" type="button" hidden>Clear photo</button>
+                  </div>
+                  <label class="fld">
+                    <span>Or paste direct Image URL</span>
+                    <div class="url-row">
+                      <input type="url" id="lk-url" placeholder="https://…">
+                      <button class="g sm" id="lk-load-url" type="button">Load</button>
+                    </div>
+                  </label>
+                  <div id="lk-photo-status" class="hint"></div>
+                </div>
+              </div>
+              <p class="hint lookup-rights-note">Web photos may be copyrighted or require Creative Commons attribution (CC-BY-SA). Only use images you have rights to; upload a local image if unsure.</p>
+            </div>
+          </div>
+
+          <div class="lk-detail-section">
+            <div class="lk-section-label">Send to Print Sheet</div>
+            <div class="lookup-commit-box">
+              <button class="accent lk-commit-primary" id="lk-add-new" type="button"><span data-icon="plus"></span> Add as new card to sheet</button>
+              <div class="lookup-commit-existing">
+                <label class="fld">
+                  <span>Or update existing sheet card</span>
+                  <div class="lookup-fill-row">
+                    <select id="lk-fill-target"></select>
+                    <button class="g" id="lk-fill-btn" type="button">Fill selected card</button>
+                  </div>
+                </label>
+                <label class="chk"><input type="checkbox" id="lk-overwrite"> Overwrite fields that already have text</label>
+              </div>
+            </div>
+          </div>
+
+          <details class="lk-sheet-drawer">
+            <summary><span>Current saved sheet (<span id="lk-sheet-count">0</span> / 300 cards)</span><span data-icon="chevron"></span></summary>
+            <div id="lk-sheet-list" class="lookup-sheet-list"></div>
+          </details>
+        </div>
+      </aside>
+    </div>
+  </section>
 </main>
 
 <div id="lookup-transfer-toast" class="history-toast" role="status" aria-live="polite" hidden>
@@ -158,6 +230,6 @@
   <button class="accent sm" id="lk-open-editor" type="button"><span data-icon="view"></span> Open editor</button>
 </div>
 
-<script type="module" src="js/band-lookup.js?v=phase10j"></script>
+<script type="module" src="js/band-lookup.js?v=v2p1"></script>
 </body>
 </html>

@@ -13,23 +13,67 @@
 
 @layer tokens {
   :root {
-    --bg: #141211;
-    --panel: #1f1c1a;
-    --subpanel: #181614;
-    --ink: #f1ece8;
-    --mute: #9a928c;
-    --line: #35302d;
+    /* Surfaces */
+    --bg: #0f0e0d;
+    --bg-canvas: #131210;
+    --panel: #191715;
+    --panel-elevated: #221f1c;
+    --subpanel: #151311;
+    --input-bg: #11100f;
+
+    /* Borders & Dividers */
+    --line: #2e2a26;
+    --line-strong: #433d37;
+    --line-subtle: rgba(255, 255, 255, 0.06);
+
+    /* Typography & Ink */
+    --ink: #f2ede8;
+    --ink-secondary: #c9c1b9;
+    --mute: #948b83;
+
+    /* Brand Accent & Interactive States */
     --btn: #f05a3c;
-    --btnt: #141211;
+    --btnt: #ffffff;
     --accent: #ff6243;
-    --accent-soft: rgba(255, 98, 67, 0.16);
-    --danger: #ff4d67;
-    --success: #a9d85e;
+    --accent-hover: #ff775c;
+    --accent-soft: rgba(255, 98, 67, 0.14);
+    --accent-border: rgba(255, 98, 67, 0.55);
+
+    /* Semantic Status */
+    --danger: #e0485d;
+    --danger-soft: rgba(224, 72, 93, 0.14);
+    --warning: #e5a93c;
+    --warning-soft: rgba(229, 169, 60, 0.14);
+    --success: #9ed156;
     --focus-ring: #ffb093;
-    --soft-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
-    --radius-sm: 4px;
+
+    /* Elevation */
+    --soft-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+    --elevated-shadow: 0 16px 40px rgba(0, 0, 0, 0.48);
+    --sheet-shadow: 0 14px 40px rgba(0, 0, 0, 0.58), 0 2px 6px rgba(0, 0, 0, 0.36);
+
+    /* Radii */
+    --radius-xs: 4px;
+    --radius-sm: 6px;
     --radius-md: 8px;
-    --radius-lg: 12px;
+    --radius-lg: 10px;
+
+    /* Spacing Scale */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+
+    /* Layout & Control Sizing */
+    --header-h: 64px;
+    --rail-w: 72px;
+    --left-panel-w: 280px;
+    --inspector-w: 312px;
+    --ctrl-h: 36px;
+    --icon-btn-h: 34px;
+
     box-sizing: border-box;
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -40,7 +84,7 @@
   body {
     background: var(--bg);
     color: var(--ink);
-    font: 14px/1.45 "Montserrat", Arial, sans-serif;
+    font: 13.5px/1.45 "Montserrat", Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 }

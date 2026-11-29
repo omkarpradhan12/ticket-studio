@@ -38,6 +38,11 @@ function formatLuceneField(field, value) {
   return clean.includes(" ") ? `${field}:"${clean}"` : `${field}:${clean}`;
 }
 
+function isNoisyAlbum(item) {
+  const hay = `${item?.albumName || ""} ${item?.artistName || ""} ${item?.disambiguation || ""}`;
+  return /\b(karaoke|tribute to|made famous by|instrumental tribute|ringtone)\b/i.test(hay);
+}
+
 export function parseMusicBrainzReleaseGroups(json) {
   const list = Array.isArray(json?.["release-groups"]) ? json["release-groups"] : [];
   return list.map(rg => {
@@ -49,6 +54,11 @@ export function parseMusicBrainzReleaseGroups(json) {
     const secTypes = Array.isArray(rg["secondary-types"]) ? rg["secondary-types"].filter(Boolean) : [];
     const typeLabel = secTypes.length ? `${pType} · ${secTypes.join(", ")}` : pType;
     const title = String(rg.title || "").trim();
+    const tags = (Array.isArray(rg.tags) ? rg.tags : [])
+      .filter(t => t && t.name)
+      .sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0))
+      .slice(0, 2)
+      .map(t => String(t.name).trim());
     return {
       id: `rg:${rg.id || title}`,
       mbid: rg.id || "",
@@ -58,6 +68,7 @@ export function parseMusicBrainzReleaseGroups(json) {
       year: extractReleaseYear(rg["first-release-date"]),
       code: makeAlbumAbbr(artistNames || title),
       releaseType: typeLabel,
+      ...(tags.length ? { genre: tags.join(" / ") } : {}),
       score: Number(rg.score) || 0,
       licenseNote: "Metadata: MusicBrainz Release Group (CC0)"
     };
@@ -125,6 +136,8 @@ export function parseItunesAlbums(json, { artistQuery = "" } = {}) {
         year: extractReleaseYear(item.releaseDate),
         code: makeAlbumAbbr(artistName || albumName),
         releaseType,
+        genre: item.primaryGenreName ? String(item.primaryGenreName).trim() : "",
+        ...(Number(item.trackCount) > 0 ? { trackCount: Number(item.trackCount) } : {}),
         coverUrl,
         score: artistMatch === 2 ? 100 : (artistMatch === 1 ? 85 : 65),
         disambiguation: item.primaryGenreName ? String(item.primaryGenreName) : "",
@@ -221,6 +234,8 @@ export async function searchOnlineAlbums(rawAlbumQuery, {
       const matched = results.filter(r => r._artistMatch > 0);
       if (matched.length) results = matched;
     }
+    const clean = results.filter(r => !isNoisyAlbum(r));
+    if (clean.length) results = clean;
     if (artistOnly) {
       results.sort((a, b) => {
         if (b._artistMatch !== a._artistMatch) return b._artistMatch - a._artistMatch;
@@ -230,10 +245,17 @@ export async function searchOnlineAlbums(rawAlbumQuery, {
         if (aYear !== bYear) return aYear - bYear;
         return a.albumName.localeCompare(b.albumName);
       });
-    } else if (artistQuery) {
-      results.sort((a, b) => (b._artistMatch - a._artistMatch) || (a._isStudioLp - b._isStudioLp));
+    } else {
+      const qLower = albumQuery.toLowerCase();
+      results.sort((a, b) => {
+        const aExact = a.albumName.toLowerCase() === qLower ? 1 : 0;
+        const bExact = b.albumName.toLowerCase() === qLower ? 1 : 0;
+        if (bExact !== aExact) return bExact - aExact;
+        if (artistQuery && b._artistMatch !== a._artistMatch) return b._artistMatch - a._artistMatch;
+        return a._isStudioLp - b._isStudioLp;
+      });
     }
-    results = results.map(({ _artistMatch, _isStudioLp, ...clean }) => clean);
+    results = results.map(({ _artistMatch, _isStudioLp, ...cleanItem }) => cleanItem);
     const out = { query: albumQuery, artist: artistQuery, provider: "itunes", results, fromCache: false };
     searchCache.set(cacheKey, out);
     return out;
@@ -243,13 +265,12 @@ export async function searchOnlineAlbums(rawAlbumQuery, {
     const qStr = artistOnly
       ? `${artistQuery} "studio album"`
       : [albumQuery, artistQuery, "album"].filter(Boolean).join(" ");
-    const limit = artistOnly ? 16 : 8;
+    const limit = artistOnly ? 16 : 12;
     const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(qStr)}&srlimit=${limit}&format=json&origin=*`;
     const json = await fetchJsonWithTimeout(url, fetchImpl, timeoutMs);
     let results = parseWikipediaAlbumSearch(json, artistQuery);
-    if (artistOnly) {
-      results = results.filter(item => !/\((band|musician|singer|songwriter|group|rapper|discography)\)|\bdiscography$/i.test(item.wikiPageTitle || item.albumName));
-    }
+    const filteredWiki = results.filter(item => !/\((band|musician|singer|songwriter|group|rapper|discography)\)|\bdiscography$|^List of\b/i.test(item.wikiPageTitle || item.albumName));
+    if (filteredWiki.length) results = filteredWiki;
     const out = { query: albumQuery, artist: artistQuery, provider: "wikipedia", results, fromCache: false };
     searchCache.set(cacheKey, out);
     return out;
@@ -260,28 +281,40 @@ export async function searchOnlineAlbums(rawAlbumQuery, {
   if (artistQuery) parts.push(formatLuceneField("artist", artistQuery));
   parts.push("primarytype:album");
   const lucene = parts.join(" AND ");
-  const mbLimit = artistOnly ? 50 : 8;
+  const mbLimit = artistOnly ? 50 : 20;
   const mbUrl = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(lucene)}&fmt=json&limit=${mbLimit}`;
   const json = await enqueueMb(() => fetchJsonWithTimeout(mbUrl, fetchImpl, timeoutMs));
   let results = parseMusicBrainzReleaseGroups(json);
+  const nonNoisy = results.filter(r => !isNoisyAlbum(r));
+  if (nonNoisy.length) results = nonNoisy;
+  const seen = new Set();
+  results = results.filter(item => {
+    const key = `${item.albumName.toLowerCase()}::${item.artistName.toLowerCase()}::${item.year || ""}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   if (artistOnly) {
-    const seen = new Set();
-    results = results
-      .filter(item => {
-        const key = `${item.albumName.toLowerCase()}::${item.year || ""}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      })
-      .sort((a, b) => {
-        const aStudio = a.releaseType === "Album" ? 0 : 1;
-        const bStudio = b.releaseType === "Album" ? 0 : 1;
-        if (aStudio !== bStudio) return aStudio - bStudio;
-        const aYear = Number(a.year) || 9999;
-        const bYear = Number(b.year) || 9999;
-        if (aYear !== bYear) return aYear - bYear;
-        return (b.score || 0) - (a.score || 0);
-      });
+    results.sort((a, b) => {
+      const aStudio = a.releaseType === "Album" ? 0 : 1;
+      const bStudio = b.releaseType === "Album" ? 0 : 1;
+      if (aStudio !== bStudio) return aStudio - bStudio;
+      const aYear = Number(a.year) || 9999;
+      const bYear = Number(b.year) || 9999;
+      if (aYear !== bYear) return aYear - bYear;
+      return (b.score || 0) - (a.score || 0);
+    });
+  } else {
+    const qLower = albumQuery.toLowerCase();
+    results.sort((a, b) => {
+      const aExact = a.albumName.toLowerCase() === qLower ? 1 : 0;
+      const bExact = b.albumName.toLowerCase() === qLower ? 1 : 0;
+      if (bExact !== aExact) return bExact - aExact;
+      const aStudio = a.releaseType === "Album" ? 0 : 1;
+      const bStudio = b.releaseType === "Album" ? 0 : 1;
+      if (aStudio !== bStudio) return aStudio - bStudio;
+      return (b.score || 0) - (a.score || 0);
+    });
   }
   const out = { query: albumQuery, artist: artistQuery, provider: "musicbrainz", results, fromCache: false };
   searchCache.set(cacheKey, out);

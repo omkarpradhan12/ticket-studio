@@ -1,11 +1,11 @@
 import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase10j";
 import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase10j";
 import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase10j";
-import { CW, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase10j";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase10j";
 import { exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase10j";
 import { FONTCSS, injectFonts } from "./fonts.js?v=phase10j";
 import { History } from "./history.mjs?v=phase10j";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase10m";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=v2p1";
 import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase10j";
 import {
   BORDER_STYLES,
@@ -89,11 +89,22 @@ const SETTINGS_FIELDS = {
   gradientSpread: "gspread", gradMode: "grad-mode", paper: "paper", cardSize: "csize",
   cutterCorners: "crad", bleedMm: "bleed-mm",
   grain: "tgr", edgeWear: "tew", scuffs: "tsc", scuffRotation: "tsc-rot",
+  paperPattern: "paper-pattern", paperPatternOpacity: "paper-pattern-opacity",
   cornerHardware: "corner-hw",
   yearBadge: "design-badge", tearStyle: "design-tear", photoFilter: "design-filter",
   nfcStyle: "nfc-platform", nfcScale: "nfc-scale",
   cardOrientation: "corient", vcBadge: "vc-badge",
-  cardBackLogoColorMode: "card-back-logo-mode", cardBackLogoColor: "card-back-logo-color"
+  cardBackBgMode: "card-back-bg-mode", cardBackBgColor: "card-back-bg-color",
+  cardBackGradMode: "card-back-grad-mode", cardBackGradAngle: "card-back-grad-angle", cardBackGradSpread: "card-back-grad-spread",
+  cardBackPaperPattern: "card-back-paper-pattern", cardBackPaperPatternOpacity: "card-back-paper-opacity",
+  cardBackBorderStyle: "card-back-border-style",
+  cardBackBorderColorMode: "card-back-border-mode", cardBackBorderColor: "card-back-border-color",
+  cardBackLogoColorMode: "card-back-logo-mode", cardBackLogoColor: "card-back-logo-color",
+  cardBackStampShape: "card-back-stamp-shape",
+  cardBackStampText: "card-back-stamp-text", cardBackStampYear: "card-back-stamp-year",
+  cardBackStampFill: "card-back-stamp-fill",
+  cardBackStampWear: "card-back-stamp-wear", cardBackStampOpacity: "card-back-stamp-opacity",
+  cardBackStampScale: "card-back-stamp-scale", cardBackStampRotation: "card-back-stamp-rotation"
 };
 const CHECK_FIELDS = {
   cropMarks: "marks", bleed: "bleed", cardBack: "card-back", nfc: "nfc", cutTemplate: "tpl",
@@ -112,6 +123,8 @@ const studioState = {
   pageThemes: [],
   gradientAngle: SET0.gradientAngle,
   gradStopOffsets: [],
+  cardBackGradStops: SET0.cardBackGradStops.slice(),
+  cardBackGradStopOffsets: SET0.cardBackGradStopOffsets.slice(),
   borderStyle: SET0.borderStyle,
   borderConfig: undefined,
   stampShape: SET0.stampShape,
@@ -137,8 +150,15 @@ const photoZoomWheelTimers = new Map();
 let dragPhotoMode = false;
 let moveStampsMode = false;
 let selectedStampIndex = 0;
+let selectedCards = new Set([0]);
+let activeRailPanel = "cards";
 let activeGradientStopIndex = 0;
 let previewIndex = -1;
+let pvEntryCardSnapshot = null;
+let pvEntryCardIndex = -1;
+let pvbSlotIndex = 0;
+let pvbEntrySnapshot = null;
+let pvbActiveGradStop = 0;
 let previousFocus = null;
 let historyReady = false;
 let batchImportInProgress = false;
@@ -169,6 +189,68 @@ function updateCard(index, changes) {
   studioState.cards = studioState.cards.map((card, cardIndex) => cardIndex === index ? next : card);
   return next;
 }
+
+function pruneSelectedCards() {
+  const valid = [...selectedCards].filter(idx => Number.isInteger(idx) && idx >= 0 && idx < studioState.count);
+  selectedCards = new Set(valid);
+  if (studioState.selectedCard >= studioState.count) {
+    studioState.selectedCard = valid.length ? valid[valid.length - 1] : -1;
+  }
+  if (studioState.selectedCard >= 0 && !selectedCards.has(studioState.selectedCard)) {
+    selectedCards.add(studioState.selectedCard);
+  }
+}
+
+function syncSelectionClasses() {
+  document.querySelectorAll(".row").forEach((row, i) => {
+    const isPrimary = i === studioState.selectedCard;
+    const isMulti = selectedCards.has(i);
+    row.classList.toggle("selected", isPrimary);
+    row.classList.toggle("is-multi-selected", isMulti);
+    row.setAttribute("aria-expanded", String(isPrimary));
+    if (isPrimary) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+  });
+  $("sheets")?.querySelectorAll("svg.sheet g[data-ci]:not(.st-ui)").forEach(cardEl => {
+    const ci = Number(cardEl.dataset.ci);
+    cardEl.classList.toggle("is-card-selected", ci === studioState.selectedCard);
+    cardEl.classList.toggle("is-card-multi-selected", selectedCards.has(ci));
+  });
+  if (moveStampsMode) {
+    $("sheets")?.querySelectorAll(".st-ui").forEach(el => {
+      const sel = Number(el.dataset.ci) === studioState.selectedCard && Number(el.dataset.si) === selectedStampIndex;
+      el.classList.toggle("is-selected", sel);
+    });
+  }
+}
+
+function clearCardSelection() {
+  studioState.selectedCard = -1;
+  selectedCards = new Set();
+  syncSelectionClasses();
+  syncRightInspector();
+  if (historyReady) history.refresh(captureSnapshot());
+}
+
+function clearCardFieldsByIndex(index, fields, label) {
+  if (index < 0 || index >= studioState.count) return;
+  const current = studioState.cards[index];
+  if (!current) return;
+  const next = { ...current };
+  let changed = false;
+  for (const key of fields) {
+    if (key in next) {
+      delete next[key];
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  cardIds.set(next, cardIdentity(current));
+  studioState.cards = studioState.cards.map((item, idx) => idx === index ? next : item);
+  recordDiscrete(label);
+  buildRows();
+  render();
+}
 function readPageThemes() {
   return studioState.pageThemes.slice();
 }
@@ -193,6 +275,12 @@ function readSettings() {
   if (Array.isArray(studioState.gradStopOffsets) && studioState.gradStopOffsets.length >= 2) {
     settings.gradStopOffsets = studioState.gradStopOffsets.slice();
   }
+  settings.cardBackGradStops = Array.isArray(studioState.cardBackGradStops) && studioState.cardBackGradStops.length >= 2
+    ? studioState.cardBackGradStops.slice(0, 4)
+    : SET0.cardBackGradStops.slice();
+  settings.cardBackGradStopOffsets = Array.isArray(studioState.cardBackGradStopOffsets) && studioState.cardBackGradStopOffsets.length === settings.cardBackGradStops.length
+    ? studioState.cardBackGradStopOffsets.slice(0, 4)
+    : settings.cardBackGradStops.map((_, i) => Math.round((i / Math.max(1, settings.cardBackGradStops.length - 1)) * 100));
   settings.borderStyle = studioState.borderStyle;
   if (studioState.borderConfig) settings.border = { ...studioState.borderConfig };
   settings.stampShape = studioState.stampShape;
@@ -219,6 +307,7 @@ function readSettings() {
   if ($("tew-val")) $("tew-val").textContent = `${settings.edgeWear ?? 0}%`;
   if ($("tsc-val")) $("tsc-val").textContent = `${settings.scuffs ?? 0}%`;
   if ($("tsc-rot-val")) $("tsc-rot-val").textContent = `${settings.scuffRotation ?? 0}°`;
+  if ($("paper-pattern-opacity-val")) $("paper-pattern-opacity-val").textContent = `${settings.paperPatternOpacity ?? 24}%`;
 
   const nfcScaleVal = settings.nfcScale ?? 100;
   if ($("nfc-scale-val")) $("nfc-scale-val").textContent = `${nfcScaleVal}%`;
@@ -241,20 +330,43 @@ function layoutFromControls() {
 }
 
 function syncCardBackControls() {
-  const wrap = $("card-back-logo-wrap");
-  if (!wrap) return;
   const enabled = Boolean($("card-back")?.checked);
-  const mode = $("card-back-logo-mode")?.value || "theme";
-  wrap.hidden = false;
-  wrap.classList.toggle("is-disabled", !enabled);
-  const customWrap = $("card-back-logo-color-wrap");
-  if (customWrap) customWrap.hidden = mode !== "custom";
-  wrap.querySelectorAll("select, input, button").forEach(el => {
-    el.disabled = !enabled;
-  });
+  const wrap = $("card-back-logo-wrap");
+  if (wrap) {
+    wrap.hidden = false;
+    wrap.classList.toggle("is-disabled", !enabled);
+    const editBtn = $("card-back-edit-btn");
+    if (editBtn) editBtn.disabled = !enabled;
+  }
+
+  const bgMode = $("card-back-bg-mode")?.value || "theme";
+  const stampMode = $("card-back-logo-mode")?.value || "theme";
+  const borderMode = $("card-back-border-mode")?.value || "";
+  if ($("card-back-bg-color-wrap")) $("card-back-bg-color-wrap").hidden = bgMode !== "custom";
+  if ($("card-back-grad-wrap")) $("card-back-grad-wrap").hidden = bgMode !== "gradient";
+  if ($("card-back-logo-color-wrap")) $("card-back-logo-color-wrap").hidden = stampMode !== "custom";
+  if ($("card-back-border-color-wrap")) $("card-back-border-color-wrap").hidden = borderMode !== "custom";
+
+  const bAngle = Number($("card-back-grad-angle")?.value ?? 180);
+  const bSpread = Number($("card-back-grad-spread")?.value ?? 32);
+  const bPatOp = Number($("card-back-paper-opacity")?.value ?? 24);
+  const bScale = Number($("card-back-stamp-scale")?.value ?? 100);
+  const bRot = Number($("card-back-stamp-rotation")?.value ?? -14);
+  const bWear = Number($("card-back-stamp-wear")?.value ?? 0);
+  const bOp = Number($("card-back-stamp-opacity")?.value ?? 100);
+  if ($("card-back-grad-angle-val")) $("card-back-grad-angle-val").textContent = `${Math.round(bAngle)}°`;
+  if ($("card-back-grad-spread-val")) $("card-back-grad-spread-val").textContent = `${Math.round(bSpread)}%`;
+  if ($("card-back-paper-opacity-val")) $("card-back-paper-opacity-val").textContent = `${Math.round(bPatOp)}%`;
+  if ($("card-back-stamp-scale-val")) $("card-back-stamp-scale-val").textContent = `${Math.round(bScale)}%`;
+  if ($("card-back-stamp-rotation-val")) $("card-back-stamp-rotation-val").textContent = `${Math.round(bRot)}°`;
+  if ($("card-back-stamp-wear-val")) $("card-back-stamp-wear-val").textContent = `${Math.round(bWear)}%`;
+  if ($("card-back-stamp-opacity-val")) $("card-back-stamp-opacity-val").textContent = `${Math.round(bOp)}%`;
+
+  syncBackGradSliderBar();
+  const pvbEditor = $("pvb-editor");
   const activeEl = document.activeElement;
-  if (!activeEl?.classList?.contains("color-hex") || !wrap.contains(activeEl)) {
-    syncColorHexFields(wrap);
+  if (pvbEditor && (!activeEl?.classList?.contains("color-hex") || !pvbEditor.contains(activeEl))) {
+    syncColorHexFields(pvbEditor);
   }
 }
 
@@ -310,6 +422,12 @@ function applySettings(settings = {}) {
   studioState.gradStopOffsets = Array.isArray(normalizedSettings.gradStopOffsets)
     ? normalizedSettings.gradStopOffsets.map(n => Math.max(0, Math.min(100, Math.round(Number(n) || 0))))
     : [];
+  studioState.cardBackGradStops = Array.isArray(normalizedSettings.cardBackGradStops) && normalizedSettings.cardBackGradStops.length >= 2
+    ? normalizedSettings.cardBackGradStops.map(c => toHex6(c, "#111111")).slice(0, 4)
+    : SET0.cardBackGradStops.slice();
+  studioState.cardBackGradStopOffsets = Array.isArray(normalizedSettings.cardBackGradStopOffsets) && normalizedSettings.cardBackGradStopOffsets.length === studioState.cardBackGradStops.length
+    ? normalizedSettings.cardBackGradStopOffsets.map(n => Math.max(0, Math.min(100, Math.round(Number(n) || 0))))
+    : studioState.cardBackGradStops.map((_, i) => Math.round((i / Math.max(1, studioState.cardBackGradStops.length - 1)) * 100));
   if (normalizedSettings.borderStyle !== undefined) {
     const styleId = Number.parseInt(normalizedSettings.borderStyle, 10);
     studioState.borderStyle = Number.isInteger(styleId) && styleId >= 0 && styleId < BORDER_STYLES.length ? styleId : 0;
@@ -396,14 +514,36 @@ function renderConfig(one = false, interactive = false) {
     edgeWear: settings.edgeWear,
     scuffs: settings.scuffs,
     scuffRotation: settings.scuffRotation ?? 0,
+    paperPattern: settings.paperPattern || "none",
+    paperPatternOpacity: settings.paperPatternOpacity ?? 24,
     nfc: settings.nfc,
     nfcStyle: settings.nfcStyle || "ytmusic",
     nfcWithYt: settings.nfcWithYt !== false,
     nfcScale: settings.nfcScale ?? 100,
     vcBadge: settings.vcBadge || "qr-nfc",
     cardBack: Boolean(settings.cardBack),
+    cardBackBgMode: settings.cardBackBgMode || "theme",
+    cardBackBgColor: settings.cardBackBgColor || "#1b1a19",
+    cardBackGradMode: settings.cardBackGradMode || "linear",
+    cardBackGradStops: settings.cardBackGradStops,
+    cardBackGradStopOffsets: settings.cardBackGradStopOffsets,
+    cardBackGradAngle: settings.cardBackGradAngle ?? 180,
+    cardBackGradSpread: settings.cardBackGradSpread ?? 32,
+    cardBackPaperPattern: settings.cardBackPaperPattern || "",
+    cardBackPaperPatternOpacity: settings.cardBackPaperPatternOpacity ?? 24,
+    cardBackBorderStyle: settings.cardBackBorderStyle ?? "",
+    cardBackBorderColorMode: settings.cardBackBorderColorMode || "",
+    cardBackBorderColor: settings.cardBackBorderColor || "#1b1a19",
     cardBackLogoColorMode: settings.cardBackLogoColorMode || "theme",
     cardBackLogoColor: settings.cardBackLogoColor || "#1b1a19",
+    cardBackStampShape: settings.cardBackStampShape || "",
+    cardBackStampText: settings.cardBackStampText ?? "",
+    cardBackStampYear: settings.cardBackStampYear ?? "",
+    cardBackStampFill: settings.cardBackStampFill || "",
+    cardBackStampWear: settings.cardBackStampWear ?? 0,
+    cardBackStampOpacity: settings.cardBackStampOpacity ?? 100,
+    cardBackStampScale: settings.cardBackStampScale ?? 100,
+    cardBackStampRotation: settings.cardBackStampRotation ?? -14,
     punchHole: settings.punchHole,
     borderStyle: settings.borderStyle,
     border: settings.border,
@@ -590,6 +730,7 @@ function applySnapshot(snapshot) {
   studioState.cards = state.cards.slice();
   studioState.count = state.count;
   studioState.selectedCard = state.selectedCard;
+  selectedCards = state.selectedCard >= 0 ? new Set([state.selectedCard]) : new Set();
   studioState.activePage = state.activePage;
   studioState.pageThemes = state.pageThemes.slice();
   studioState.gradientAngle = state.gradientAngle;
@@ -650,7 +791,7 @@ function resolveActiveThemeStops(theme, overrides = null) {
   if (Array.isArray(theme?.gradStops) && theme.gradStops.length >= 2) {
     return theme.gradStops.map(col => toHex6(col, "#111111")).slice(0, 4);
   }
-  const refCard = studioState.cards[studioState.selectedCard] || studioState.cards[0] || { h: 35, s: 0.75 };
+  const refCard = (studioState.selectedCard >= 0 ? studioState.cards[studioState.selectedCard] : null) || studioState.cards[0] || { h: 35, s: 0.75 };
   const gsHex = toHex6(overrides?.bg || theme?.gs || theme?.bg, "#0b0b10");
   const endSat = theme?.fixed ? 0.7 : Math.max(theme?.sm || 0, refCard.s ?? 0.75);
   const endHex = toHex6(
@@ -668,7 +809,7 @@ function syncQuickColorsControls({ rebuildStops = true } = {}) {
   const theme = THEMES[themeKey] || THEMES.cream;
   const isCustomTheme = themeKey === "custom";
   const qc = isCustomTheme ? studioState.settings.customTheme : (studioState.quickColors || {});
-  const refCard = studioState.cards[studioState.selectedCard] || studioState.cards[0] || { h: 35, s: 0.75 };
+  const refCard = (studioState.selectedCard >= 0 ? studioState.cards[studioState.selectedCard] : null) || studioState.cards[0] || { h: 35, s: 0.75 };
 
   const bgVal = toHex6(qc.bg || theme.bg, "#1f2430");
   const inkVal = toHex6(qc.ink || theme.ink, "#ffffff");
@@ -725,7 +866,7 @@ function syncQuickColorsControls({ rebuildStops = true } = {}) {
     }
   }
 
-  const quickScope = $("ct_bg")?.closest("[data-crumb-panel], .studio-tab-panel");
+  const quickScope = $("ct_bg")?.closest("[data-crumb-panel], .studio-tab-panel, .insp-sec");
   if (quickScope) syncColorHexFields(quickScope);
 }
 
@@ -747,6 +888,16 @@ function syncGradSliderBar(stops = null) {
   const cssStops = activeStops.map((hex, idx) => `${hex} ${offsets[idx]}%`).join(", ");
   bar.style.background = `linear-gradient(90deg, ${cssStops})`;
   bar.replaceChildren();
+  for (let idx = 0; idx < activeStops.length - 1; idx++) {
+    const midPct = Math.round((offsets[idx] + offsets[idx + 1]) / 2);
+    const diamond = document.createElement("button");
+    diamond.type = "button";
+    diamond.className = "grad-midpoint-diamond";
+    diamond.dataset.gradMid = String(idx);
+    diamond.style.left = `${midPct}%`;
+    diamond.setAttribute("aria-label", `Gradient midpoint between stop ${idx + 1} and ${idx + 2} (${midPct}%)`);
+    bar.append(diamond);
+  }
   activeStops.forEach((hex, idx) => {
     const thumb = document.createElement("button");
     thumb.type = "button";
@@ -757,6 +908,70 @@ function syncGradSliderBar(stops = null) {
     thumb.setAttribute("aria-label", `Gradient stop ${idx + 1} (${offsets[idx]}%)`);
     bar.append(thumb);
   });
+}
+
+function ensureBackGradState() {
+  if (!Array.isArray(studioState.cardBackGradStops) || studioState.cardBackGradStops.length < 2) {
+    studioState.cardBackGradStops = SET0.cardBackGradStops.slice();
+  }
+  const count = studioState.cardBackGradStops.length;
+  if (!Array.isArray(studioState.cardBackGradStopOffsets) || studioState.cardBackGradStopOffsets.length !== count) {
+    studioState.cardBackGradStopOffsets = Array.from({ length: count }, (_, idx) =>
+      Math.round((idx / Math.max(1, count - 1)) * 100)
+    );
+  }
+  if (pvbActiveGradStop >= count) pvbActiveGradStop = count - 1;
+  if (pvbActiveGradStop < 0) pvbActiveGradStop = 0;
+  return {
+    stops: studioState.cardBackGradStops,
+    offsets: studioState.cardBackGradStopOffsets
+  };
+}
+
+function syncBackGradSliderBar({ rebuildStops = true } = {}) {
+  const bar = $("card-back-grad-bar");
+  const row = $("card-back-grad-stops-row");
+  if (!bar) return;
+  const { stops, offsets } = ensureBackGradState();
+  const cssStops = stops.map((hex, idx) => `${hex} ${offsets[idx]}%`).join(", ");
+  bar.style.background = `linear-gradient(90deg, ${cssStops})`;
+  bar.replaceChildren();
+  for (let idx = 0; idx < stops.length - 1; idx++) {
+    const midPct = Math.round((offsets[idx] + offsets[idx + 1]) / 2);
+    const diamond = document.createElement("button");
+    diamond.type = "button";
+    diamond.className = "grad-midpoint-diamond";
+    diamond.dataset.backGradMid = String(idx);
+    diamond.style.left = `${midPct}%`;
+    diamond.setAttribute("aria-label", `Back gradient midpoint between stop ${idx + 1} and ${idx + 2} (${midPct}%)`);
+    bar.append(diamond);
+  }
+  stops.forEach((hex, idx) => {
+    const thumb = document.createElement("button");
+    thumb.type = "button";
+    thumb.className = `grad-stop-thumb${idx === pvbActiveGradStop ? " is-active" : ""}`;
+    thumb.dataset.backGradThumb = String(idx);
+    thumb.style.left = `${offsets[idx]}%`;
+    thumb.style.backgroundColor = hex;
+    thumb.setAttribute("aria-label", `Back gradient stop ${idx + 1} (${offsets[idx]}%)`);
+    bar.append(thumb);
+  });
+  if (row) {
+    const existingInputs = [...row.querySelectorAll("input[data-back-grad-stop]")];
+    if (rebuildStops || existingInputs.length !== stops.length) {
+      row.innerHTML = stops.map((hex, idx) =>
+        `<label class="swatch-control"><span>Stop ${idx + 1}</span><input type="color" data-back-grad-stop="${idx}" aria-label="Back gradient colour ${idx + 1}" value="${hex}"></label>`
+      ).join("");
+      attachColorHexFields(row);
+    } else {
+      stops.forEach((hex, idx) => {
+        if (existingInputs[idx] && existingInputs[idx].value !== hex) existingInputs[idx].value = hex;
+      });
+      syncColorHexFields(row);
+    }
+  }
+  if ($("card-back-grad-add")) $("card-back-grad-add").disabled = stops.length >= 4;
+  if ($("card-back-grad-remove")) $("card-back-grad-remove").disabled = stops.length <= 2;
 }
 
 function populateFilteredThemeSelects() {
@@ -990,6 +1205,8 @@ function bindHistoryControlEvents() {
     edgeWear: "change vignette",
     scuffs: "change surface scuffs",
     scuffRotation: "change scuff rotation",
+    paperPattern: "change paper pattern",
+    paperPatternOpacity: "change paper pattern strength",
     yearBadge: "change year badge",
     yearBadgeWashed: "toggle washed year badge",
     tearStyle: "change tear line",
@@ -999,8 +1216,26 @@ function bindHistoryControlEvents() {
     bleed: "toggle bleed",
     bleedMm: "change bleed size",
     cardBack: "toggle mirrored card backs",
-    cardBackLogoColorMode: "change card back border & stamp colour",
-    cardBackLogoColor: "change card back custom colour",
+    cardBackBgMode: "change card back background mode",
+    cardBackBgColor: "change card back background colour",
+    cardBackGradMode: "change card back gradient style",
+    cardBackGradAngle: "change card back gradient angle",
+    cardBackGradSpread: "change card back gradient spread",
+    cardBackPaperPattern: "change card back paper pattern",
+    cardBackPaperPatternOpacity: "change card back pattern strength",
+    cardBackBorderStyle: "change card back border style",
+    cardBackBorderColorMode: "change card back border colour mode",
+    cardBackBorderColor: "change card back border colour",
+    cardBackLogoColorMode: "change card back stamp colour",
+    cardBackLogoColor: "change card back custom stamp colour",
+    cardBackStampShape: "change card back stamp shape",
+    cardBackStampText: "change card back stamp text",
+    cardBackStampYear: "change card back stamp year",
+    cardBackStampFill: "change card back stamp fill",
+    cardBackStampWear: "change card back stamp wash",
+    cardBackStampOpacity: "change card back stamp opacity",
+    cardBackStampScale: "change card back stamp size",
+    cardBackStampRotation: "change card back stamp rotation",
     nfc: "toggle NFC badge",
     nfcStyle: "change NFC platform logo",
     nfcScale: "change NFC badge size",
@@ -1355,6 +1590,461 @@ function selectStampShape(shapeKey) {
   render();
 }
 
+const visualThemeControllers = new Map();
+const visualSwatchControllers = new Map();
+
+function closeVisualThemeMenus(restoreFocus = false, exceptEl = null) {
+  let closedAny = false;
+  visualThemeControllers.forEach(ctrl => {
+    if (exceptEl && ctrl.root === exceptEl) return;
+    if (!ctrl.menu.hidden) {
+      ctrl.close(restoreFocus);
+      closedAny = true;
+    }
+  });
+  return closedAny;
+}
+
+function mountVisualThemeSelect(selectEl, {
+  prefix = "vth",
+  allowSameAsSheet = true,
+  allowKeepMixed = false,
+  getSheetFallbackKey = null
+} = {}) {
+  if (!selectEl || visualThemeControllers.has(selectEl)) return;
+  const fallbackFn = getSheetFallbackKey || (() => $("style")?.value || "cream");
+
+  const root = document.createElement("div");
+  root.className = "theme-dropdown visual-theme-dropdown";
+  root.innerHTML = `
+    <button class="theme-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+      <span class="theme-thumb" aria-hidden="true"></span>
+      <span class="theme-trigger-text">
+        <span class="theme-trigger-label">Same as sheet</span>
+        <span class="theme-trigger-cat">Sheet default</span>
+      </span>
+      <span class="disclosure-icon" aria-hidden="true">${iconMarkup("chevron")}</span>
+    </button>
+    <div class="theme-menu" role="listbox" hidden>
+      <div class="theme-menu-search">
+        <input type="search" placeholder="Filter themes…" aria-label="Filter themes" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="theme-menu-list"></div>
+    </div>
+  `;
+  selectEl.insertAdjacentElement("afterend", root);
+
+  const trigger = root.querySelector(".theme-trigger");
+  const thumb = root.querySelector(".theme-thumb");
+  const labelEl = root.querySelector(".theme-trigger-label");
+  const catEl = root.querySelector(".theme-trigger-cat");
+  const menu = root.querySelector(".theme-menu");
+  const filterInput = root.querySelector(".theme-menu-search input");
+  const listEl = root.querySelector(".theme-menu-list");
+
+  const rebuildList = (rawFilter = "") => {
+    const q = String(rawFilter || "").trim().toLowerCase();
+    const curVal = selectEl.value;
+    const sheetKey = fallbackFn();
+    const sheetTheme = THEMES[sheetKey] || THEMES.cream;
+    const sheetPreview = effectivePreviewThemeForThumb(sheetKey, sheetTheme);
+    const parts = [];
+
+    if (allowKeepMixed && (!q || "mixed no change keep".includes(q))) {
+      parts.push(`
+        <button class="theme-option" type="button" role="option" data-theme-val="__keep__" aria-selected="${curVal === "__keep__"}">
+          <span class="theme-thumb theme-thumb-neutral">MIX</span>
+          <span class="theme-option-name">Mixed / No change</span>
+          <span class="theme-option-tag">Keep</span>
+        </button>
+      `);
+    }
+    if (allowSameAsSheet && (!q || "same as sheet default".includes(q) || (sheetTheme.n || "").toLowerCase().includes(q))) {
+      parts.push(`
+        <button class="theme-option" type="button" role="option" data-theme-val="" aria-selected="${curVal === ""}">
+          <span class="theme-thumb">${renderThemeThumbSvg(sheetKey, sheetPreview, `${prefix}-sh`)}</span>
+          <span class="theme-option-name">Same as sheet (${escapeHtml(sheetTheme.n || "Cream")})</span>
+          <span class="theme-option-tag">Sheet</span>
+        </button>
+      `);
+    }
+
+    getGroupedThemes().forEach(([groupLabel, entries]) => {
+      const filtered = q
+        ? entries.filter(([, theme]) =>
+          theme.n.toLowerCase().includes(q) || groupLabel.toLowerCase().includes(q) || themeTagLabel(theme).toLowerCase().includes(q)
+        )
+        : entries;
+      if (!filtered.length) return;
+      const groupHtml = filtered.map(([key, theme]) => {
+        const tag = themeTagLabel(theme);
+        const selected = key === curVal;
+        return `
+          <button class="theme-option" type="button" role="option" data-theme-val="${escapeHtml(key)}" aria-selected="${selected}">
+            <span class="theme-thumb">${renderThemeThumbSvg(key, theme, `${prefix}-opt`)}</span>
+            <span class="theme-option-name">${escapeHtml(theme.n)}</span>
+            ${tag ? `<span class="theme-option-tag">${tag}</span>` : ""}
+          </button>
+        `;
+      }).join("");
+      parts.push(`<div class="theme-group-label">${escapeHtml(groupLabel)}</div>${groupHtml}`);
+    });
+
+    listEl.innerHTML = parts.join("") || `<p class="hint" style="padding:10px">No matching themes.</p>`;
+  };
+
+  const sync = () => {
+    const val = selectEl.value;
+    const sheetKey = fallbackFn();
+    const sheetTheme = THEMES[sheetKey] || THEMES.cream;
+    if (val === "__keep__") {
+      thumb.className = "theme-thumb theme-thumb-neutral";
+      thumb.innerHTML = "MIX";
+      labelEl.textContent = "Mixed / No change";
+      catEl.textContent = "Select a theme to apply to all selected cards";
+    } else if (!val || !THEMES[val]) {
+      const previewTheme = effectivePreviewThemeForThumb(sheetKey, sheetTheme);
+      thumb.className = "theme-thumb";
+      thumb.innerHTML = renderThemeThumbSvg(sheetKey, previewTheme, `${prefix}-trg`);
+      labelEl.textContent = "Same as sheet";
+      catEl.textContent = `Inherits ${sheetTheme.n || "Cream"}`;
+    } else {
+      const theme = THEMES[val];
+      thumb.className = "theme-thumb";
+      thumb.innerHTML = renderThemeThumbSvg(val, theme, `${prefix}-trg`);
+      labelEl.textContent = theme.n || val;
+      catEl.textContent = theme.cat || theme.grp || "Theme";
+    }
+    if (!menu.hidden) {
+      listEl.querySelectorAll(".theme-option").forEach(btn => {
+        btn.setAttribute("aria-selected", String((btn.dataset.themeVal ?? "") === val));
+      });
+    }
+  };
+
+  const close = (restoreFocus = false) => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    root.classList.remove("open-up");
+    trigger.setAttribute("aria-expanded", "false");
+    if (restoreFocus) trigger.focus();
+  };
+
+  const open = () => {
+    closeVisualThemeMenus(false, root);
+    closeThemeMenu(false);
+    const rect = trigger.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    root.classList.toggle("open-up", spaceBelow < 260 && rect.top > 280);
+    filterInput.value = "";
+    rebuildList("");
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    const activeOpt = listEl.querySelector('.theme-option[aria-selected="true"]');
+    activeOpt?.scrollIntoView({ block: "nearest" });
+    (filterInput || activeOpt)?.focus({ preventScroll: true });
+  };
+
+  trigger.addEventListener("click", () => {
+    if (menu.hidden) open();
+    else close();
+  });
+
+  filterInput.addEventListener("input", () => rebuildList(filterInput.value));
+
+  listEl.addEventListener("click", event => {
+    const opt = event.target.closest?.(".theme-option");
+    if (!opt) return;
+    selectEl.value = opt.dataset.themeVal ?? "";
+    selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+    sync();
+    close(true);
+  });
+
+  menu.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const options = [...listEl.querySelectorAll(".theme-option")];
+      if (!options.length) return;
+      event.preventDefault();
+      const idx = options.indexOf(document.activeElement);
+      const next = idx < 0
+        ? (event.key === "ArrowDown" ? 0 : options.length - 1)
+        : (idx + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+      options[next].focus();
+    }
+  });
+
+  visualThemeControllers.set(selectEl, { root, menu, sync, close });
+  sync();
+}
+
+function mountVisualSwatchSelect(selectEl, {
+  kind,
+  allowSameAsSheet = true,
+  allowKeepMixed = false,
+  columns = 4
+} = {}) {
+  if (!selectEl || visualSwatchControllers.has(selectEl)) return;
+  const wrap = document.createElement("div");
+  wrap.className = "visual-picker-wrap";
+  const pillsHtml = [
+    allowKeepMixed ? `<button type="button" class="g sm visual-pill" data-special-val="__keep__" aria-pressed="false">Mixed</button>` : "",
+    allowSameAsSheet ? `<button type="button" class="g sm visual-pill" data-special-val="" aria-pressed="false">Sheet default</button>` : ""
+  ].filter(Boolean).join("");
+  const gridRoleLabel = kind === "border" ? "Border style" : (kind === "pattern" ? "Paper pattern" : "Stamp shape");
+  wrap.innerHTML = `
+    <div class="visual-picker-bar">
+      <span class="visual-picker-active">Same as sheet</span>
+      <div class="visual-picker-pills">${pillsHtml}</div>
+    </div>
+    <div class="border-picker ${kind === "stamp" ? "stamp-picker " : ""}visual-swatch-grid" role="radiogroup" aria-label="${gridRoleLabel}" style="--swatch-cols:${columns}"></div>
+  `;
+  selectEl.insertAdjacentElement("afterend", wrap);
+
+  const activeLabel = wrap.querySelector(".visual-picker-active");
+  const grid = wrap.querySelector(".visual-swatch-grid");
+  const pills = [...wrap.querySelectorAll(".visual-pill")];
+  const items = kind === "border"
+    ? BORDER_STYLES.map(s => ({ val: String(s.id), name: s.name }))
+    : (kind === "pattern"
+      ? PAPER_PATTERNS.map(p => ({ val: p.id, name: p.name }))
+      : STAMP_OPTIONS.map(o => ({ val: o.id, name: o.name })));
+
+  items.forEach(item => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = kind === "stamp" ? "border-swatch stamp-swatch" : "border-swatch";
+    btn.setAttribute("role", "radio");
+    btn.dataset.pickVal = item.val;
+    btn.setAttribute("aria-checked", "false");
+    btn.tabIndex = -1;
+    btn.innerHTML = `<span class="border-swatch-svg"></span><span class="border-swatch-name">${escapeHtml(item.name)}</span>`;
+    grid.append(btn);
+  });
+
+  const swatches = [...grid.querySelectorAll("[data-pick-val]")];
+
+  const selectValue = val => {
+    selectEl.value = val;
+    selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  wrap.addEventListener("click", event => {
+    const pill = event.target.closest?.("[data-special-val]");
+    if (pill) {
+      selectValue(pill.dataset.specialVal ?? "");
+      return;
+    }
+    const swatch = event.target.closest?.("[data-pick-val]");
+    if (swatch) {
+      selectValue(swatch.dataset.pickVal ?? "");
+    }
+  });
+
+  grid.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    const idx = swatches.indexOf(document.activeElement);
+    if (idx < 0 || !swatches.length) return;
+    event.preventDefault();
+    const step = (event.key === "ArrowLeft" || event.key === "ArrowUp") ? -1 : 1;
+    const next = swatches[(idx + step + swatches.length) % swatches.length];
+    next.focus();
+    selectValue(next.dataset.pickVal ?? "");
+  });
+
+  let lastSvgKey = "";
+  const sync = ({ themeObj, accentHex, stampStyle = null, fallbackLabel = "" } = {}) => {
+    const curVal = selectEl.value;
+    pills.forEach(p => {
+      p.setAttribute("aria-pressed", String((p.dataset.specialVal ?? "") === curVal));
+    });
+    swatches.forEach((btn, idx) => {
+      const checked = (btn.dataset.pickVal ?? "") === curVal;
+      btn.setAttribute("aria-checked", String(checked));
+      btn.tabIndex = (checked || (curVal !== "" && curVal !== "__keep__" ? false : idx === 0)) ? 0 : -1;
+    });
+    if (curVal === "__keep__") {
+      activeLabel.textContent = "Mixed / No change";
+    } else if (curVal === "") {
+      activeLabel.textContent = fallbackLabel ? `Same as sheet (${fallbackLabel})` : "Same as sheet";
+    } else {
+      const match = items.find(i => i.val === curVal);
+      activeLabel.textContent = match ? match.name : curVal;
+    }
+
+    const t = themeObj || THEMES.cream || {};
+    const svgKey = kind === "border"
+      ? `b|${t.bg || ""}|${t.ink || ""}|${accentHex}|${t.hi || ""}`
+      : (kind === "pattern"
+        ? `p|${t.bg || ""}`
+        : `s|${t.bg || ""}|${t.ink || ""}|${accentHex}|${JSON.stringify(stampStyle || {})}`);
+    if (svgKey !== lastSvgKey) {
+      lastSvgKey = svgKey;
+      swatches.forEach(btn => {
+        const v = btn.dataset.pickVal ?? "";
+        btn.querySelector(".border-swatch-svg").innerHTML = kind === "border"
+          ? renderBorderSwatchSvg(Number(v), accentHex, t)
+          : (kind === "pattern"
+            ? renderPaperPatternSwatchSvg(v, t, selectEl.id || "sw")
+            : renderStampSwatchSvg(v, accentHex, t, stampStyle));
+      });
+    }
+  };
+
+  visualSwatchControllers.set(selectEl, { wrap, sync });
+}
+
+function initVisualSelectPickers() {
+  mountVisualThemeSelect($("pv-theme"), { prefix: "pvth", allowSameAsSheet: true, allowKeepMixed: false });
+  mountVisualThemeSelect($("insp-theme"), { prefix: "inth", allowSameAsSheet: true, allowKeepMixed: false });
+  mountVisualThemeSelect($("multi-theme"), { prefix: "mth", allowSameAsSheet: true, allowKeepMixed: true });
+
+  mountVisualSwatchSelect($("pv-border-style"), { kind: "border", allowSameAsSheet: true, allowKeepMixed: false, columns: 4 });
+  mountVisualSwatchSelect($("insp-border-style"), { kind: "border", allowSameAsSheet: true, allowKeepMixed: false, columns: 3 });
+  mountVisualSwatchSelect($("multi-border-style"), { kind: "border", allowSameAsSheet: true, allowKeepMixed: true, columns: 3 });
+
+  mountVisualSwatchSelect($("pv-stamp"), { kind: "stamp", allowSameAsSheet: true, allowKeepMixed: false, columns: 4 });
+  mountVisualSwatchSelect($("insp-stamp"), { kind: "stamp", allowSameAsSheet: true, allowKeepMixed: false, columns: 3 });
+  mountVisualSwatchSelect($("multi-stamp"), { kind: "stamp", allowSameAsSheet: true, allowKeepMixed: true, columns: 3 });
+
+  mountVisualSwatchSelect($("paper-pattern"), { kind: "pattern", allowSameAsSheet: false, allowKeepMixed: false, columns: 3 });
+  mountVisualSwatchSelect($("insp-paper-pattern"), { kind: "pattern", allowSameAsSheet: true, allowKeepMixed: false, columns: 3 });
+  mountVisualSwatchSelect($("pv-paper-pattern"), { kind: "pattern", allowSameAsSheet: true, allowKeepMixed: false, columns: 3 });
+
+  mountVisualSwatchSelect($("card-back-paper-pattern"), { kind: "pattern", allowSameAsSheet: true, allowKeepMixed: false, columns: 3 });
+  mountVisualSwatchSelect($("card-back-border-style"), { kind: "border", allowSameAsSheet: true, allowKeepMixed: false, columns: 4 });
+  mountVisualSwatchSelect($("card-back-stamp-shape"), { kind: "stamp", allowSameAsSheet: true, allowKeepMixed: false, columns: 4 });
+}
+
+function cardVisualRenderContext(card, cfg, pageIndex) {
+  const pageThemeKey = studioState.pageThemes[pageIndex] || cfg.style || "cream";
+  const baseThemeKey = (card?.theme && THEMES[card.theme]) ? card.theme : pageThemeKey;
+  const effTheme = effectivePreviewThemeForThumb(baseThemeKey, THEMES[baseThemeKey] || THEMES.cream || {});
+  const mergedTheme = card?.palette ? { ...effTheme, ...card.palette } : effTheme;
+  const accentHex = card && card.autoAccent === false ? hslToHex(card) : (mergedTheme.fixed || "#ff5a36");
+  const stampAuto = card?.stampAuto ?? cfg.stampAuto ?? true;
+  const stampAccent = stampAuto ? accentHex : normalizeHex(card?.stampColor || cfg.stampColor, "#d9322f");
+  const resolvedStampStyle = resolveStampStyle(card || {}, cfg);
+  return {
+    pageThemeKey,
+    mergedTheme,
+    accentHex,
+    stampAccent,
+    resolvedStampStyle,
+    sheetBorderName: getBorderStyleMeta(cfg.borderStyle ?? 0).name,
+    sheetStampName: getStampShapeName(cfg.stampShape || "round")
+  };
+}
+
+function syncCardVisualPickers(scope, cardIndex = -1) {
+  const cfg = renderConfig();
+  if (scope === "doc") {
+    const sheetTheme = THEMES[cfg.style] || THEMES.cream || {};
+    visualSwatchControllers.get($("paper-pattern"))?.sync({
+      themeObj: sheetTheme,
+      accentHex: sheetTheme.fixed || "#ff5a36"
+    });
+    return;
+  }
+  if (scope === "multi") {
+    const sheetTheme = THEMES[cfg.style] || THEMES.cream || {};
+    const accentHex = sheetTheme.fixed || "#ff5a36";
+    const stampAccent = (cfg.stampAuto ?? true) ? accentHex : normalizeHex(cfg.stampColor, "#d9322f");
+    const stampStyle = resolveStampStyle({}, cfg);
+    visualThemeControllers.get($("multi-theme"))?.sync();
+    visualSwatchControllers.get($("multi-border-style"))?.sync({
+      themeObj: sheetTheme,
+      accentHex,
+      fallbackLabel: getBorderStyleMeta(cfg.borderStyle ?? 0).name
+    });
+    visualSwatchControllers.get($("multi-stamp"))?.sync({
+      themeObj: sheetTheme,
+      accentHex: stampAccent,
+      stampStyle,
+      fallbackLabel: getStampShapeName(cfg.stampShape || "round")
+    });
+    return;
+  }
+  if (scope === "pvb") {
+    const page = pvbSlotIndex >= 0 ? Math.floor(pvbSlotIndex / (currentLayout?.PER || 9)) : 0;
+    const baseThemeKey = studioState.pageThemes[page] || cfg.style || "cream";
+    const sheetTheme = THEMES[baseThemeKey] || THEMES.cream || {};
+    const backBgHex = cfg.cardBackBgMode === "custom"
+      ? toHex6(cfg.cardBackBgColor, sheetTheme.bg || "#1b1a19")
+      : (cfg.cardBackBgMode === "gradient" && Array.isArray(cfg.cardBackGradStops) && cfg.cardBackGradStops[0]
+        ? toHex6(cfg.cardBackGradStops[0], sheetTheme.bg || "#1b1a19")
+        : sheetTheme.bg);
+    const backThemeObj = { ...sheetTheme, bg: backBgHex };
+    const accent = sheetTheme.fixed || sheetTheme.frame || sheetTheme.ink || "#ff5a36";
+    const resolveColor = (mode, customVal, fallback) => {
+      if (mode === "custom") return toHex6(customVal, fallback);
+      if (mode === "ink") return sheetTheme.ink || fallback;
+      if (mode === "frame") return sheetTheme.frame || fallback;
+      if (mode === "mute") return sheetTheme.mute || fallback;
+      if (mode === "stamp") return (cfg.stampAuto ?? true) ? accent : toHex6(cfg.stampColor, fallback);
+      return accent;
+    };
+    const stampAccent = resolveColor(cfg.cardBackLogoColorMode || "theme", cfg.cardBackLogoColor, accent);
+    const borderAccent = cfg.cardBackBorderColorMode
+      ? resolveColor(cfg.cardBackBorderColorMode, cfg.cardBackBorderColor, stampAccent)
+      : stampAccent;
+    const stampStyle = {
+      ...resolveStampStyle({}, cfg),
+      ...(cfg.cardBackStampFill ? { fillMode: cfg.cardBackStampFill } : {})
+    };
+    const sheetPatternName = (PAPER_PATTERNS.find(p => p.id === (cfg.paperPattern || "none")) || PAPER_PATTERNS[0]).name;
+    visualSwatchControllers.get($("card-back-paper-pattern"))?.sync({
+      themeObj: backThemeObj,
+      accentHex: stampAccent,
+      fallbackLabel: sheetPatternName
+    });
+    visualSwatchControllers.get($("card-back-border-style"))?.sync({
+      themeObj: backThemeObj,
+      accentHex: borderAccent,
+      fallbackLabel: getBorderStyleMeta(cfg.borderStyle ?? 0).name
+    });
+    visualSwatchControllers.get($("card-back-stamp-shape"))?.sync({
+      themeObj: backThemeObj,
+      accentHex: stampAccent,
+      stampStyle,
+      fallbackLabel: getStampShapeName(cfg.stampShape || "round")
+    });
+    return;
+  }
+
+  const card = cardIndex >= 0 && cardIndex < studioState.count ? studioState.cards[cardIndex] : null;
+  const page = cardIndex >= 0 ? Math.floor(cardIndex / (currentLayout?.PER || 9)) : 0;
+  const ctx = cardVisualRenderContext(card, cfg, page);
+  const ids = scope === "pv"
+    ? { theme: "pv-theme", border: "pv-border-style", stamp: "pv-stamp", pattern: "pv-paper-pattern" }
+    : { theme: "insp-theme", border: "insp-border-style", stamp: "insp-stamp", pattern: "insp-paper-pattern" };
+  const sheetPatternName = (PAPER_PATTERNS.find(p => p.id === (cfg.paperPattern || "none")) || PAPER_PATTERNS[0]).name;
+
+  visualThemeControllers.get($(ids.theme))?.sync();
+  visualSwatchControllers.get($(ids.border))?.sync({
+    themeObj: ctx.mergedTheme,
+    accentHex: ctx.accentHex,
+    fallbackLabel: ctx.sheetBorderName
+  });
+  visualSwatchControllers.get($(ids.stamp))?.sync({
+    themeObj: ctx.mergedTheme,
+    accentHex: ctx.stampAccent,
+    stampStyle: ctx.resolvedStampStyle,
+    fallbackLabel: ctx.sheetStampName
+  });
+  visualSwatchControllers.get($(ids.pattern))?.sync({
+    themeObj: ctx.mergedTheme,
+    accentHex: ctx.accentHex,
+    fallbackLabel: sheetPatternName
+  });
+}
+
 function populateStampPresets(selectedId = "") {
   const select = $("st-preset-select");
   if (!select) return;
@@ -1623,7 +2313,10 @@ function render() {
   }
   const cfg = renderConfig();
   const activeCards = studioState.cards.slice(0, studioState.count);
-  studioState.selectedCard = Math.max(0, Math.min(studioState.count - 1, studioState.selectedCard));
+  if (studioState.selectedCard >= 0) {
+    studioState.selectedCard = Math.min(studioState.count - 1, studioState.selectedCard);
+  }
+  pruneSelectedCards();
   const pages = Math.ceil(activeCards.length / currentLayout.PER);
   const width = (currentLayout.W / 2.83465).toFixed(2) + "mm";
   const height = (currentLayout.H / 2.83465).toFixed(2) + "mm";
@@ -1652,7 +2345,7 @@ function render() {
     const paperHeight = $("paper").value === "letter" ? "279.4mm" : "297mm";
     printStyle.textContent = `@media print {
       @page { size: ${paperSize} portrait; margin: 0; }
-      .topbar, .panel, .page-tools, .sidebar-edge-handle, #pv, h1, p.subtitle { display: none !important; }
+      .topbar, .tool-rail, .panel, .page-tools, .canvas-toolbar, .sidebar-edge-handle, #pv, h1, p.subtitle { display: none !important; }
       .app[data-mobile-view] .stage { display: block !important; }
       .mobile-view-toggle, .mobile-actionbar { display: none !important; }
       .sheet { width: ${paperWidth} !important; height: ${paperHeight} !important; }
@@ -1684,13 +2377,21 @@ function render() {
   syncThemeDropdown();
   const moveBtn = $("move-stamps");
   if (moveBtn) moveBtn.setAttribute("aria-pressed", String(moveStampsMode));
+  const toolsMoveBtn = $("tools-move-stamps");
+  if (toolsMoveBtn) toolsMoveBtn.setAttribute("aria-pressed", String(moveStampsMode));
+  if ($("card-tool-select")) $("card-tool-select").setAttribute("aria-pressed", String(!moveStampsMode));
+  if ($("card-tool-move")) $("card-tool-move").setAttribute("aria-pressed", String(moveStampsMode));
   const snapWrap = $("stamp-snap-wrap");
   if (snapWrap) snapWrap.hidden = !moveStampsMode;
   const resetAllStampsBtn = $("reset-all-stamps");
+  const anyStampOverride = activeCards.some(c => Boolean(c.stampPos || c.stamp2Pos));
   if (resetAllStampsBtn) {
-    const anyStampOverride = activeCards.some(c => Boolean(c.stampPos || c.stamp2Pos));
     resetAllStampsBtn.hidden = !(moveStampsMode || anyStampOverride);
   }
+  if ($("canvas-stamp-bar")) {
+    $("canvas-stamp-bar").hidden = !(moveStampsMode || anyStampOverride);
+  }
+  if ($("tools-reset-stamps")) $("tools-reset-stamps").disabled = !anyStampOverride;
   const resetAllCardsBtn = $("reset-all-cards");
   if (resetAllCardsBtn) {
     const customCount = activeCards.filter(hasCustomCardStyling).length;
@@ -1701,18 +2402,26 @@ function render() {
       ? `Reset custom & Surprise me styling on ${customCount} card${customCount === 1 ? "" : "s"}`
       : "All cards currently match sheet defaults";
   }
+  if ($("tools-reset-cards")) {
+    const customCount = activeCards.filter(hasCustomCardStyling).length;
+    $("tools-reset-cards").disabled = customCount === 0;
+  }
+  const selCardNum = studioState.selectedCard >= 0 ? studioState.selectedCard + 1 : 1;
   const applySelBtn = $("bd-apply-selected");
-  if (applySelBtn) applySelBtn.textContent = `Apply to card #${studioState.selectedCard + 1}`;
+  if (applySelBtn) {
+    applySelBtn.textContent = studioState.selectedCard >= 0 ? `Apply to card #${selCardNum}` : "Apply to selected card";
+    applySelBtn.disabled = studioState.selectedCard < 0;
+  }
   const applyStBtn = $("st-apply-selected");
-  if (applyStBtn) applyStBtn.textContent = `Apply to card #${studioState.selectedCard + 1}`;
-  document.querySelectorAll(".row").forEach((row, i) => {
-    row.classList.toggle("selected", i === studioState.selectedCard);
-    row.setAttribute("aria-expanded", String(i === studioState.selectedCard));
-    if (i === studioState.selectedCard) row.setAttribute("aria-current", "true");
-    else row.removeAttribute("aria-current");
-  });
-  syncCardStampRow(studioState.selectedCard);
+  if (applyStBtn) {
+    applyStBtn.textContent = studioState.selectedCard >= 0 ? `Apply to card #${selCardNum}` : "Apply to selected card";
+    applyStBtn.disabled = studioState.selectedCard < 0;
+  }
+  syncSelectionClasses();
+  if (studioState.selectedCard >= 0) syncCardStampRow(studioState.selectedCard);
+  syncRightInspector();
   if (!$("pv").hidden) refreshPreview();
+  if ($("pvb") && !$("pvb").hidden) refreshBackPreview();
   if (historyReady) history.refresh(captureSnapshot());
   saveSoon();
 }
@@ -1736,21 +2445,22 @@ function markActiveSheetClass(activePage) {
 }
 
 function detectVisibleStagePage() {
+  const desk = $("canvas-desk");
   const stage = $("stage");
   const sheetsWrap = $("sheets");
   if (!stage || !sheetsWrap) return null;
   const sheets = [...sheetsWrap.querySelectorAll("svg.sheet[data-page]")];
   if (!sheets.length) return null;
 
-  const toolsH = $("page-tools")?.offsetHeight || 0;
-  const stageScrollable = stage.scrollHeight > stage.clientHeight + 2;
+  const scroller = desk && desk.scrollHeight > desk.clientHeight + 2 ? desk : stage;
+  const stageScrollable = scroller.scrollHeight > scroller.clientHeight + 2;
   let viewTop, viewBottom, atTop, atBottom;
   if (stageScrollable) {
-    const stageRect = stage.getBoundingClientRect();
-    viewTop = stageRect.top + toolsH;
+    const stageRect = scroller.getBoundingClientRect();
+    viewTop = stageRect.top + (scroller === stage ? ($("page-tools")?.offsetHeight || 0) : 0);
     viewBottom = stageRect.bottom;
-    atTop = stage.scrollTop <= 4;
-    atBottom = stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4;
+    atTop = scroller.scrollTop <= 4;
+    atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4;
   } else {
     const toolsRect = $("page-tools")?.getBoundingClientRect();
     viewTop = Math.max(0, toolsRect ? toolsRect.bottom : 0);
@@ -1821,6 +2531,7 @@ function scheduleStagePageSync() {
 }
 
 function scrollStageToPage(targetPage) {
+  const desk = $("canvas-desk");
   const stage = $("stage");
   const sheetEl = $("sheets")?.querySelector(`svg.sheet[data-page="${targetPage}"]`);
   if (!stage || !sheetEl) return;
@@ -1831,13 +2542,14 @@ function scrollStageToPage(targetPage) {
     programmaticScrollTimer = window.setTimeout(clearProgrammaticScrollGuard, 700);
   }
   const behavior = reducedMotion ? "auto" : "smooth";
-  if (stage.scrollHeight > stage.clientHeight + 2) {
-    const stageRect = stage.getBoundingClientRect();
+  const scroller = desk && desk.scrollHeight > desk.clientHeight + 2 ? desk : stage;
+  if (scroller.scrollHeight > scroller.clientHeight + 2) {
+    const scrollerRect = scroller.getBoundingClientRect();
     const sheetRect = sheetEl.getBoundingClientRect();
-    const toolsH = $("page-tools")?.offsetHeight || 48;
-    const targetTop = Math.max(0, stage.scrollTop + (sheetRect.top - stageRect.top) - toolsH - 12);
-    if (typeof stage.scrollTo === "function") stage.scrollTo({ top: targetTop, behavior });
-    else stage.scrollTop = targetTop;
+    const offsetTop = scroller === stage ? ($("page-tools")?.offsetHeight || 48) + 12 : 20;
+    const targetTop = Math.max(0, scroller.scrollTop + (sheetRect.top - scrollerRect.top) - offsetTop);
+    if (typeof scroller.scrollTo === "function") scroller.scrollTo({ top: targetTop, behavior });
+    else scroller.scrollTop = targetTop;
   } else {
     sheetEl.scrollIntoView({ behavior, block: "start" });
   }
@@ -1904,10 +2616,38 @@ function clearCardSearch(refocus = true) {
   applyCardSearchFilter();
 }
 
-let activeStudioTab = "page";
+let activeStudioTab = "cards";
 let controlSearchEntries = null;
 let pvControlSearchEntries = null;
 let flashControlTimer = 0;
+
+function switchRailPanel(railKey, { expandIfCollapsed = true } = {}) {
+  const railWrap = $("tool-rail");
+  if (!railWrap) return;
+  const targetBtn = railWrap.querySelector(`[data-rail="${railKey}"]`);
+  if (!targetBtn) return;
+  activeRailPanel = railKey;
+  activeStudioTab = railKey;
+  railWrap.querySelectorAll("[data-rail]").forEach(btn => {
+    const selected = btn.dataset.rail === railKey;
+    btn.setAttribute("aria-selected", String(selected));
+    btn.tabIndex = selected ? 0 : -1;
+  });
+  document.querySelectorAll("[data-rail-panel]").forEach(panel => {
+    panel.hidden = panel.dataset.railPanel !== railKey;
+  });
+  if (expandIfCollapsed && $("app")?.classList.contains("is-sidebar-collapsed")) {
+    $("app").classList.remove("is-sidebar-collapsed");
+    const toggleBtn = $("sidebar-toggle");
+    if (toggleBtn) {
+      toggleBtn.setAttribute("aria-expanded", "true");
+      toggleBtn.setAttribute("aria-label", "Collapse tool panel");
+    }
+    const edgeBtn = $("sidebar-edge-open");
+    if (edgeBtn) edgeBtn.hidden = true;
+    window.setTimeout(() => updatePreviewZoom(previewZoom), 220);
+  }
+}
 
 function switchCrumb(tabKey, crumbKey) {
   const bar = document.querySelector(`[data-crumb-bar="${tabKey}"]`);
@@ -1928,19 +2668,7 @@ function switchCrumb(tabKey, crumbKey) {
 }
 
 function switchStudioTab(tabKey) {
-  const tabsWrap = $("studio-tabs");
-  if (!tabsWrap) return;
-  const targetBtn = tabsWrap.querySelector(`[data-tab="${tabKey}"]`);
-  if (!targetBtn) return;
-  activeStudioTab = tabKey;
-  tabsWrap.querySelectorAll("[data-tab]").forEach(btn => {
-    const selected = btn.dataset.tab === tabKey;
-    btn.setAttribute("aria-selected", String(selected));
-    btn.tabIndex = selected ? 0 : -1;
-  });
-  document.querySelectorAll("[data-tab-panel]").forEach(panel => {
-    panel.hidden = panel.dataset.tabPanel !== tabKey;
-  });
+  switchRailPanel(tabKey);
 }
 
 function switchPvTab(tabKey) {
@@ -1962,28 +2690,20 @@ function buildControlSearchIndex() {
   if (controlSearchEntries) return controlSearchEntries;
   const entries = [];
   const seen = new Set();
-  document.querySelectorAll("[data-tab-panel]").forEach(panel => {
-    const tabKey = panel.dataset.tabPanel;
-    const tabBtn = $("studio-tabs")?.querySelector(`[data-tab="${tabKey}"]`);
-    const tabLabel = tabBtn ? tabBtn.textContent.trim() : tabKey;
-    const controls = panel.querySelectorAll(
+  const scanRoot = (rootEl, areaLabel, meta) => {
+    if (!rootEl) return;
+    const controls = rootEl.querySelectorAll(
       "input[id], select[id], button[id], .dial[id], #border-picker, #stamp-picker, #grad-slider-bar, #extra-stamps-list"
     );
     controls.forEach(ctrl => {
       if (ctrl.classList.contains("color-hex")) return;
-      if (ctrl.tagName === "SELECT" && ctrl.classList.contains("sr-only")) return;
-      if (ctrl.classList.contains("crumb-btn")) return;
-      const box = ctrl.closest("label.fld, label.switch-row, label.chk, label.swatch-control, fieldset, .gctl, .border-picker-block, .grad-slider-wrap, .cards-header") || ctrl;
+      if (ctrl.tagName === "SELECT" && ctrl.classList.contains("sr-only") && !ctrl.closest(".visual-fld")) return;
+      if (ctrl.id === "ctrl-search" || ctrl.id === "ctrl-search-clear") return;
+      const box = ctrl.closest("label.fld, div.fld, label.switch-row, label.chk, label.swatch-control, fieldset, .gctl, .border-picker-block, .grad-slider-wrap") || ctrl;
       if (ctrl.id && seen.has(ctrl.id)) return;
       if (ctrl.id) seen.add(ctrl.id);
-      const crumbPanel = ctrl.closest("[data-crumb-panel]");
-      let crumbKey = "";
-      let crumbLabel = "";
-      if (crumbPanel?.dataset?.crumbPanel) {
-        const parts = crumbPanel.dataset.crumbPanel.split(":");
-        crumbKey = parts[1] || "";
-        crumbLabel = crumbPanel.dataset.crumbLabel || crumbKey;
-      }
+      const secEl = ctrl.closest("details.insp-sec");
+      const secName = secEl?.querySelector(":scope > summary > span:first-child")?.textContent?.trim() || "";
       const labelNode =
         box.querySelector(":scope > .lbl-row > span:first-child")
         || box.querySelector(":scope > .switch-text")
@@ -1997,10 +2717,10 @@ function buildControlSearchIndex() {
         || ""
       ).replace(/\s+/g, " ").trim();
       if (!rawText) return;
-      const trailLabel = crumbLabel ? `${tabLabel} › ${crumbLabel}` : tabLabel;
-      const kwParts = [rawText, tabLabel, crumbLabel];
+      const trailLabel = secName ? `${areaLabel} › ${secName}` : areaLabel;
+      const kwParts = [rawText, areaLabel, secName];
       let cur = ctrl;
-      while (cur && cur !== panel) {
+      while (cur && cur !== rootEl) {
         if (cur.dataset?.keywords) kwParts.push(cur.dataset.keywords);
         cur = cur.parentElement;
       }
@@ -2009,22 +2729,41 @@ function buildControlSearchIndex() {
         id: ctrl.id || "",
         el: ctrl,
         flashTarget: box.matches?.("fieldset") ? ctrl.closest("label") || box : box,
-        tab: tabKey,
-        crumb: crumbKey,
+        rail: meta.rail || "",
+        isDocInspector: Boolean(meta.isDocInspector),
         tabLabel: trailLabel,
         label: rawText,
         haystack: kwParts.join(" ").toLowerCase()
       });
     });
+  };
+
+  document.querySelectorAll("[data-rail-panel]").forEach(panel => {
+    const railKey = panel.dataset.railPanel;
+    if (railKey === "cards") return;
+    const railBtn = $("tool-rail")?.querySelector(`[data-rail="${railKey}"] .rail-label`);
+    const railLabel = railBtn ? railBtn.textContent.trim() : railKey;
+    scanRoot(panel, railLabel, { rail: railKey });
   });
+  scanRoot($("insp-doc-panel"), "Document", { isDocInspector: true });
   controlSearchEntries = entries;
   return entries;
 }
 
 function jumpToControlEntry(entry) {
   if (!entry) return;
-  switchStudioTab(entry.tab);
-  if (entry.crumb) switchCrumb(entry.tab, entry.crumb);
+  if (entry.rail) switchRailPanel(entry.rail);
+  if (entry.isDocInspector) {
+    clearCardSelection();
+    if ($("app")?.classList.contains("is-inspector-collapsed")) {
+      $("app").classList.remove("is-inspector-collapsed");
+      $("inspector-toggle")?.setAttribute("aria-expanded", "true");
+    }
+    if (window.matchMedia("(max-width: 640px)").matches) {
+      $("app").dataset.mobileView = "inspector";
+      document.body.dataset.mobileView = "inspector";
+    }
+  }
   let p = entry.el.parentElement;
   while (p && !p.classList.contains("panel")) {
     if (p.tagName === "DETAILS") p.open = true;
@@ -2038,7 +2777,9 @@ function jumpToControlEntry(entry) {
   flashControlTimer = window.setTimeout(() => target.classList.remove("is-control-flash"), 1400);
   const focusEl = entry.el.id === "border-picker" || entry.el.id === "stamp-picker"
     ? entry.el.querySelector("button")
-    : entry.el;
+    : (entry.el.classList?.contains("sr-only")
+      ? (target.querySelector(".theme-trigger, .border-swatch[aria-checked='true'], .border-swatch, .visual-pill") || entry.el)
+      : entry.el);
   focusEl?.focus?.({ preventScroll: true });
 }
 
@@ -2047,28 +2788,16 @@ function renderControlSearchResults(rawQuery) {
   const clearBtn = $("ctrl-search-clear");
   const query = String(rawQuery || "").trim().toLowerCase();
   if (clearBtn) clearBtn.hidden = !query.length;
-  const tabsWrap = $("studio-tabs");
   if (!query) {
     if (resultsEl) {
       resultsEl.innerHTML = "";
       resultsEl.hidden = true;
     }
-    tabsWrap?.querySelectorAll("[data-tab]").forEach(btn => btn.removeAttribute("data-has-match"));
-    document.querySelectorAll(".crumb-btn").forEach(btn => btn.removeAttribute("data-has-match"));
     return [];
   }
   const tokens = query.split(/\s+/).filter(Boolean);
   const entries = buildControlSearchIndex();
   const matches = entries.filter(e => tokens.every(tok => e.haystack.includes(tok))).slice(0, 14);
-  const matchedTabs = new Set(matches.map(m => m.tab));
-  const matchedCrumbs = new Set(matches.filter(m => m.crumb).map(m => `${m.tab}:${m.crumb}`));
-  tabsWrap?.querySelectorAll("[data-tab]").forEach(btn => {
-    btn.dataset.hasMatch = matchedTabs.has(btn.dataset.tab) ? "true" : "false";
-  });
-  document.querySelectorAll(".crumb-btn").forEach(btn => {
-    const key = `${btn.dataset.crumbFor}:${btn.dataset.crumb}`;
-    btn.dataset.hasMatch = matchedCrumbs.has(key) ? "true" : "false";
-  });
   if (resultsEl) {
     resultsEl.hidden = false;
     resultsEl.innerHTML = matches.length
@@ -2092,12 +2821,14 @@ function buildPvControlSearchIndex() {
       if (ctrl.classList.contains("color-hex") || !ctrl.id) return;
       if (seen.has(ctrl.id)) return;
       seen.add(ctrl.id);
-      const box = ctrl.closest("label.fld, label.pv-slider-fld, label.switch-row, label.chk, fieldset, .pv-ed-group") || ctrl;
+      const box = ctrl.closest("label.fld, div.fld, label.pv-slider-fld, label.switch-row, label.chk, label, fieldset, .pv-section") || ctrl;
+      const secEl = ctrl.closest(".pv-section");
+      const secTitle = secEl?.querySelector(":scope > .pv-section-head > .pv-section-title")?.textContent?.trim() || "";
       const labelNode =
         box.querySelector(":scope > .lbl-row > span:first-child")
         || box.querySelector(":scope > .switch-text")
         || box.querySelector(":scope > span:first-child:not(.lbl-row)")
-        || box.querySelector(":scope > legend > span:first-child, :scope > .pv-ed-subheader > span");
+        || box.querySelector(":scope > legend > span:first-child, :scope > .pv-section-head > .pv-section-title");
       const rawText = (
         labelNode?.textContent
         || ctrl.getAttribute("aria-label")
@@ -2105,7 +2836,7 @@ function buildPvControlSearchIndex() {
         || ""
       ).replace(/\s+/g, " ").trim();
       if (!rawText) return;
-      const kwParts = [rawText, tabLabel];
+      const kwParts = [rawText, tabLabel, secTitle].filter(Boolean);
       let cur = ctrl;
       while (cur && cur !== panel) {
         if (cur.dataset?.keywords) kwParts.push(cur.dataset.keywords);
@@ -2136,7 +2867,10 @@ function jumpToPvControlEntry(entry) {
   target.scrollIntoView({ behavior: "smooth", block: "center" });
   target.classList.add("is-control-flash");
   flashControlTimer = window.setTimeout(() => target.classList.remove("is-control-flash"), 1400);
-  entry.el?.focus?.({ preventScroll: true });
+  const pvFocusEl = entry.el?.classList?.contains("sr-only")
+    ? (target.querySelector(".theme-trigger, .border-swatch[aria-checked='true'], .border-swatch, .visual-pill") || entry.el)
+    : entry.el;
+  pvFocusEl?.focus?.({ preventScroll: true });
 }
 
 function renderPvControlSearchResults(rawQuery) {
@@ -2171,28 +2905,45 @@ function renderPvControlSearchResults(rawQuery) {
   return matches;
 }
 
-function selectCard(index, scroll = false, scrollPreview = false) {
+function selectCard(index, scroll = false, scrollPreview = false, { multiMode = "single" } = {}) {
   if (index < 0 || index >= studioState.count) return;
-  studioState.selectedCard = index;
-  syncPreviewPageForCard(index, scrollPreview);
-  const applySelBtn = $("bd-apply-selected");
-  if (applySelBtn) applySelBtn.textContent = `Apply to card #${index + 1}`;
-  const applyStBtn = $("st-apply-selected");
-  if (applyStBtn) applyStBtn.textContent = `Apply to card #${index + 1}`;
-  if (historyReady) history.refresh(captureSnapshot());
-  document.querySelectorAll(".row").forEach((row, i) => {
-    row.classList.toggle("selected", i === index);
-    row.setAttribute("aria-expanded", String(i === index));
-    if (i === index) row.setAttribute("aria-current", "true");
-    else row.removeAttribute("aria-current");
-  });
-  if (moveStampsMode) {
-    $("sheets")?.querySelectorAll(".st-ui").forEach(el => {
-      const sel = Number(el.dataset.ci) === index && Number(el.dataset.si) === selectedStampIndex;
-      el.classList.toggle("is-selected", sel);
-    });
+  if (multiMode === "toggle") {
+    if (selectedCards.has(index)) {
+      selectedCards.delete(index);
+      const remaining = [...selectedCards];
+      studioState.selectedCard = remaining.length ? remaining[remaining.length - 1] : -1;
+    } else {
+      selectedCards.add(index);
+      studioState.selectedCard = index;
+    }
+  } else if (multiMode === "range") {
+    const anchor = studioState.selectedCard >= 0 ? studioState.selectedCard : 0;
+    const lo = Math.min(anchor, index);
+    const hi = Math.max(anchor, index);
+    for (let k = lo; k <= hi; k++) selectedCards.add(k);
+    studioState.selectedCard = index;
+  } else {
+    studioState.selectedCard = index;
+    selectedCards = new Set([index]);
   }
-  syncCardStampRow(index);
+  if (studioState.selectedCard >= 0) {
+    syncPreviewPageForCard(studioState.selectedCard, scrollPreview);
+  }
+  const selNum = studioState.selectedCard >= 0 ? studioState.selectedCard + 1 : 1;
+  const applySelBtn = $("bd-apply-selected");
+  if (applySelBtn) {
+    applySelBtn.textContent = studioState.selectedCard >= 0 ? `Apply to card #${selNum}` : "Apply to selected card";
+    applySelBtn.disabled = studioState.selectedCard < 0;
+  }
+  const applyStBtn = $("st-apply-selected");
+  if (applyStBtn) {
+    applyStBtn.textContent = studioState.selectedCard >= 0 ? `Apply to card #${selNum}` : "Apply to selected card";
+    applyStBtn.disabled = studioState.selectedCard < 0;
+  }
+  if (historyReady) history.refresh(captureSnapshot());
+  syncSelectionClasses();
+  if (studioState.selectedCard >= 0) syncCardStampRow(studioState.selectedCard);
+  syncRightInspector();
   if (scroll) getCardRowEl(index)?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -2223,53 +2974,37 @@ function buildRows() {
   const isVisitingMode = Boolean(lay.isVisiting);
   lastBuiltRowsPerPage = per;
   lastBuiltLayoutKind = isVisitingMode ? "visiting" : "standard";
-  const fullThemeOptions = `<option value="">Same as sheet</option>${getGroupedThemes().map(([lbl, entries]) => `<optgroup label="${escapeHtml(lbl)}">${entries.map(([key, theme]) => `<option value="${key}">${escapeHtml(theme.n)}</option>`).join("")}</optgroup>`).join("")}`;
-  const fullStampOptions = [["", "Same as sheet"], ["none", "No stamp"], ...Object.keys(STAMPS).map(key => [key, STAMPS[key].name || (key[0].toUpperCase() + key.slice(1))]), ["mixed", "Mixed"]]
-    .map(([value, name]) => `<option value="${value}">${escapeHtml(name)}</option>`).join("");
-
-  const hydrateLazySelects = row => {
-    row.querySelectorAll("select[data-lazy-kind]").forEach(selectEl => {
-      if (selectEl.dataset.populated === "1") return;
-      const curVal = selectEl.value;
-      selectEl.innerHTML = selectEl.dataset.lazyKind === "theme" ? fullThemeOptions : fullStampOptions;
-      selectEl.value = curVal;
-      selectEl.dataset.populated = "1";
-    });
-  };
 
   const frag = document.createDocumentFragment();
   activeCards.forEach((card, index) => {
     const row = document.createElement("article");
-    row.className = "row" + (index === studioState.selectedCard ? " selected" : "");
+    const isPrimary = index === studioState.selectedCard;
+    const isMulti = selectedCards.has(index);
+    row.className = "row" + (isPrimary ? " selected" : "") + (isMulti ? " is-multi-selected" : "");
     row.dataset.index = index;
-    row.setAttribute("aria-expanded", String(index === studioState.selectedCard));
+    row.setAttribute("aria-expanded", String(isPrimary));
     const imgSrc = card.img || card.imgUrl;
-    const imageUrl = card.imgUrl || (String(card.img || "").startsWith("http") ? card.img : "");
-    const genre = String(card.genre || "");
     const isCustomStyled = hasCustomCardStyling(card);
     const isLocked = Boolean(card.locked);
-    const curThemeLabel = card.theme ? (THEMES[card.theme]?.n || card.theme) : "Same as sheet";
-    const curStampLabel = !card.sk
-      ? "Same as sheet"
-      : (card.sk === "none" ? "No stamp" : (card.sk === "mixed" ? "Mixed" : (STAMPS[card.sk]?.name || card.sk)));
-    const compactThemeOpt = `<option value="${escapeHtml(card.theme || "")}" selected>${escapeHtml(curThemeLabel)}</option>`;
-    const compactStampOpt = `<option value="${escapeHtml(card.sk || "")}" selected>${escapeHtml(curStampLabel)}</option>`;
+    const metaText = isVisitingMode
+      ? [card.role, card.company].filter(Boolean).join(" · ") || "Visiting card"
+      : [card.genre, card.year].filter(Boolean).join(" · ") || "Ticket card";
     row.innerHTML = `
       <div class="cv-wrap">
-        <div class="cv" tabindex="0" role="button" aria-label="Choose photo for card ${index + 1}">${imgSrc ? "" : `${iconMarkup("upload")} Photo`}</div>
+        <div class="cv" tabindex="0" role="button" aria-label="Choose photo for card ${index + 1}">${imgSrc ? "" : `${iconMarkup("upload")}`}</div>
         <button class="cv-remove-btn" type="button" data-action="remove-photo"${imgSrc ? "" : " hidden"} aria-label="Remove photo from card ${index + 1}" title="Remove photo"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></button>
       </div>
       <div class="row-content">
         <div class="row-heading">
-          <button class="card-name" type="button" data-action="select-card" aria-label="Select card ${index + 1}">Card ${index + 1} · ${escapeHtml(card.title || "Untitled card")}</button>
+          <button class="card-name" type="button" data-action="select-card" aria-label="Select card ${index + 1}">${index + 1}. ${escapeHtml(card.title || "Untitled card")}</button>
           <span class="card-badges">
             ${isCustomStyled ? `<span class="card-custom-badge" title="Card has custom styling">Custom</span>` : ""}
             ${isLocked ? `<span class="card-lock-badge" title="Kept locked when shuffling" aria-label="Locked">${iconMarkup("lock")}</span>` : ""}
           </span>
           <div class="row-actions">
-            <button class="g sm card-lock-btn${isLocked ? " is-locked" : ""}" type="button" data-action="toggle-lock" aria-pressed="${isLocked}" aria-label="${isLocked ? `Unlock styling for card ${index + 1}` : `Keep card ${index + 1} styling when shuffling`}" data-tooltip="${isLocked ? "Locked (Keep this one)" : "Keep this one"}">${iconMarkup("lock")}</button>
-            <button class="g sm" type="button" data-action="view">${iconMarkup("view")} View</button>
-            <button class="danger sm" type="button" data-action="delete"${studioState.count <= 1 ? " disabled" : ""}>${iconMarkup("delete")} Delete</button>
+            <button class="g icon-only sm card-lock-btn${isLocked ? " is-locked" : ""}" type="button" data-action="toggle-lock" aria-pressed="${isLocked}" aria-label="${isLocked ? `Unlock styling for card ${index + 1}` : `Keep card ${index + 1} styling when shuffling`}" data-tooltip="${isLocked ? "Locked" : "Keep"}">${iconMarkup("lock")}</button>
+            <button class="g icon-only sm" type="button" data-action="view" aria-label="Open card ${index + 1} preview modal" data-tooltip="Modal preview">${iconMarkup("view")}</button>
+            <button class="danger icon-only sm" type="button" data-action="delete" aria-label="Delete card ${index + 1}" data-tooltip="Delete card"${studioState.count <= 1 ? " disabled" : ""}>${iconMarkup("delete")}</button>
             <details class="card-menu">
               <summary aria-label="More actions for card ${index + 1}" data-tooltip="More card actions"><span data-icon="more"></span></summary>
               <div class="menu-panel">
@@ -2284,80 +3019,13 @@ function buildRows() {
             </details>
           </div>
         </div>
-        <div class="f card-fields">
-          ${isVisitingMode ? `
-          <label class="fld w"><span>Full name</span><input type="text" data-field="title" aria-label="Card ${index + 1} full name" placeholder="Full name" value="${escapeHtml(card.title)}"></label>
-          <label class="fld"><span>Job title</span><input type="text" data-field="role" aria-label="Job title" placeholder="Job title" value="${escapeHtml(card.role ?? "")}"></label>
-          <label class="fld"><span>Company</span><input type="text" data-field="company" aria-label="Company" placeholder="Company" value="${escapeHtml(card.company ?? "")}"></label>
-          <label class="fld"><span>Phone</span><input type="text" data-field="phone" aria-label="Phone" placeholder="Phone" value="${escapeHtml(card.phone ?? "")}"></label>
-          <label class="fld"><span>Email</span><input type="text" data-field="email" aria-label="Email" placeholder="Email" value="${escapeHtml(card.email ?? "")}"></label>
-          <label class="fld w"><span>Website</span><input type="text" data-field="website" aria-label="Website" placeholder="https://…" value="${escapeHtml(card.website ?? "")}"></label>
-          <label class="fld w"><span>Address</span><input type="text" data-field="address" aria-label="Address" placeholder="Street, City" value="${escapeHtml(card.address ?? "")}"></label>
-          <label class="fld w"><span>QR code text / link</span><input type="text" data-field="qrText" aria-label="QR value" placeholder="Auto (website / email / phone)" value="${escapeHtml(card.qrText ?? "")}"></label>
-          ` : `
-          <label class="fld w"><span>Artist / band name</span><input type="text" data-field="title" aria-label="Card ${index + 1} name" placeholder="Artist / band name" value="${escapeHtml(card.title)}"></label>
-          <label class="fld w"><span>Genre</span><input type="text" data-field="genre" aria-label="Genre" placeholder="Genre" value="${escapeHtml(genre)}"><output class="field-value" data-field-value="genre"${genre.length > 24 ? "" : " hidden"}>${escapeHtml(genre)}</output></label>
-          <label class="fld w"><span>Place</span><input type="text" data-field="loc" aria-label="Place" placeholder="Place" value="${escapeHtml(card.loc)}"></label>
-          <label class="fld w"><span>Year</span><input type="text" data-field="year" aria-label="Year" placeholder="Year" value="${escapeHtml(card.year)}"></label>
-          <label class="fld w"><span>Abbreviation</span><input type="text" data-field="code" aria-label="Abbreviation" placeholder="Abbreviation" value="${escapeHtml(card.code)}"></label>
-          `}
-          <label class="fld w"><span>Image URL</span><div class="url-row"><input type="url" data-url aria-label="Image URL" placeholder="https://…" value="${escapeHtml(imageUrl)}"><button class="g" type="button" data-action="load-url">${iconMarkup("upload")} Load</button></div><output class="field-value" data-field-value="url"${imageUrl.length > 32 ? "" : " hidden"}>${escapeHtml(imageUrl)}</output></label>
-          ${card.corsLimited ? '<span class="cors-tag w" tabindex="0" role="note" aria-label="This host blocks canvas access; SVG export works, raster export may not." data-tooltip="This host blocks canvas access; SVG export works, raster export may not.">CORS-limited image</span>' : ""}
-          <div class="c-row w"><input type="color" data-accent aria-label="Accent colour" value="${hslToHex(card)}"> <span>Accent sampled from image when available</span></div>
-          <details class="w adj"><summary><span>Photo &amp; theme options</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
-            <label><span>Zoom</span><input type="range" min="100" max="300" value="${Math.round((card.zm || 1) * 100)}" data-adjust="zm"></label>
-            <label><span>Horizontal</span><input type="range" min="-100" max="100" value="${card.px || 0}" data-adjust="px"></label>
-            <label><span>Vertical</span><input type="range" min="-100" max="100" value="${card.py || 0}" data-adjust="py"></label>
-            <button class="g sm" type="button" data-action="reset-photo">Reset photo crop</button>
-            <label><span>Theme</span><select data-option="theme" data-lazy-kind="theme" data-populated="0">${compactThemeOpt}</select></label>
-            <label><span>Stamp</span><select data-option="sk" data-lazy-kind="stamp" data-populated="0">${compactStampOpt}</select></label>
-            <label><span>Stamp text</span><input type="text" data-option="stx" placeholder="Same as sheet" value="${escapeHtml(card.stx || "")}"></label>
-            <div class="card-border-row">
-              <span>${card.border ? `Border: Custom (${escapeHtml(getBorderStyleMeta(card.border.style ?? studioState.borderStyle).name)})` : "Border: Same as sheet"}</span>
-              ${card.border ? `<button class="g sm" type="button" data-action="reset-border">Use sheet border</button>` : ""}
-            </div>
-            ${card.sk || card.stampStyle ? `<div class="card-border-row"><span>Stamp look: Custom (${escapeHtml(getStampShapeName(card.sk || studioState.stampShape))})</span><button class="g sm" type="button" data-action="reset-stamp-style">Use sheet stamp</button></div>` : ""}
-            ${isCustomStyled ? `<div class="card-border-row"><span>Card styling: Custom overrides active</span><button class="g sm" type="button" data-action="reset-styling">Reset this card's styling</button></div>` : ""}
-            <div class="card-stamp-pos">
-              <div class="card-stamp-header">
-                <span>Stamp placement</span>
-                <span class="hint" data-stamp-pos-label>Auto</span>
-              </div>
-              <label data-stamp-target-wrap hidden><span>Edit stamp</span><select data-stamp-target><option value="0">Primary stamp</option><option value="1">Second stamp</option></select></label>
-              <div class="card-stamp-dials">
-                <div class="card-stamp-dial-wrap">
-                  <div class="dial stamp-dial" data-stamp-dial role="slider" tabindex="0" aria-label="Card ${index + 1} stamp angle" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0">
-                    <i data-stamp-needle></i><b></b>
-                  </div>
-                  <div class="card-stamp-num-col">
-                    <label><span>Angle (°)</span><input type="number" min="-180" max="180" step="1" value="0" data-stamp-rot aria-label="Card ${index + 1} stamp angle degrees"></label>
-                  </div>
-                </div>
-                <div class="card-stamp-scale-wrap">
-                  <label><span>Scale (%)</span></label>
-                  <div class="card-stamp-scale-row">
-                    <input type="range" min="40" max="250" step="5" value="100" data-stamp-scale-range aria-label="Card ${index + 1} stamp scale slider">
-                    <input type="number" min="40" max="250" step="5" value="100" data-stamp-scale aria-label="Card ${index + 1} stamp scale percent">
-                  </div>
-                </div>
-              </div>
-              <div class="card-stamp-actions">
-                <button class="g sm" type="button" data-action="reset-stamp">Reset stamp position</button>
-                <button class="g sm" type="button" data-action="copy-stamp-page">Copy to page</button>
-                <button class="g sm" type="button" data-action="copy-stamp-all">Copy to all cards</button>
-              </div>
-            </div>
-          </details>
-        </div>
+        <div class="card-meta"><span>${escapeHtml(metaText)}</span></div>
       </div>`;
     hydrateIcons(row);
-    attachColorHexFields(row);
-    row.querySelector("details.adj")?.addEventListener("toggle", event => {
-      if (event.currentTarget.open) hydrateLazySelects(row);
-    });
     const thumb = row.querySelector(".cv");
     if (imgSrc) thumb.style.backgroundImage = `url(${JSON.stringify(String(imgSrc))})`;
-    thumb.addEventListener("click", () => {
+    thumb.addEventListener("click", event => {
+      event.stopPropagation();
       selectCard(index);
       pendingPhotoUploadIndex = index;
       ensureSharedPhotoInput().click();
@@ -2370,7 +3038,6 @@ function buildRows() {
         ensureSharedPhotoInput().click();
       }
     });
-    row.addEventListener("focusin", () => selectCard(index));
     row.addEventListener("dragover", event => { event.preventDefault(); row.classList.add("drag-over"); });
     row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
     row.addEventListener("drop", async event => {
@@ -2379,165 +3046,23 @@ function buildRows() {
       const dropped = event.dataTransfer?.files?.[0];
       if (dropped) await setImage(index, () => processImageFile(dropped));
     });
-    row.querySelectorAll("[data-field]").forEach(input => {
-      input.addEventListener("input", () => {
-        updateCard(index, { [input.dataset.field]: input.value });
-        if (input.dataset.field === "title") {
-          row.querySelector(".card-name").textContent = `Card ${index + 1} · ${input.value || "Untitled card"}`;
-        }
-        const output = row.querySelector(`[data-field-value="${input.dataset.field}"]`);
-        if (output) {
-          output.textContent = input.value;
-          output.hidden = input.value.length <= 24;
-        }
-        if (cardSearchQuery.trim()) applyCardSearchFilter();
-        scheduleRender();
-      });
-      const fieldNames = {
-        title: "name", genre: "genre", loc: "place", year: "year", code: "abbreviation",
-        role: "job title", company: "company", phone: "phone", email: "email",
-        website: "website", address: "address", qrText: "QR value"
-      };
-      bindContinuousHistory(input, `change card ${fieldNames[input.dataset.field]}`, `card:${index}:${input.dataset.field}`);
-    });
-    row.querySelectorAll("[data-adjust]").forEach(input => {
-      input.addEventListener("input", () => {
-        const field = input.dataset.adjust;
-        updateCard(index, { [field]: field === "zm" ? +input.value / 100 : +input.value });
-        scheduleRender();
-      });
-      const labels = { zm: "change photo zoom", px: "change horizontal photo position", py: "change vertical photo position" };
-      bindContinuousHistory(input, labels[input.dataset.adjust], `card:${index}:${input.dataset.adjust}`);
-    });
-    row.querySelectorAll("[data-option]").forEach(input => {
-      input.addEventListener("input", () => {
-        updateCard(index, { [input.dataset.option]: input.value });
-        if (input.dataset.option === "stx" && cardSearchQuery.trim()) applyCardSearchFilter();
-        scheduleRender();
-      });
-      const labels = { theme: "change card theme", sk: "change card stamp", stx: "change card stamp text" };
-      bindContinuousHistory(input, labels[input.dataset.option], `card:${index}:${input.dataset.option}`);
-    });
-    row.querySelector("[data-accent]").addEventListener("input", event => {
-      updateCard(index, { ...hexToHS(event.target.value), autoAccent: false });
-      scheduleRender();
-    });
-    bindContinuousHistory(row.querySelector("[data-accent]"), "change card accent colour", `card:${index}:accent`);
-
-    const applyStampEdit = (si, patch) => {
-      const st = resolveCardStamp(index, si);
-      const current = studioState.cards[index]?.[stampKeyFor(si)];
-      const next = sanitizeStampOverride({
-        x: current?.x ?? st.nx,
-        y: current?.y ?? st.ny,
-        r: current?.r ?? st.r,
-        scale: current?.scale ?? st.mult,
-        ...patch
-      });
-      updateCard(index, { [stampKeyFor(si)]: next });
-      patchLiveStampDom(index, si);
-      scheduleRender();
-    };
-
-    row.querySelector("[data-stamp-target]")?.addEventListener("change", event => {
-      selectedStampIndex = Number(event.target.value) === 1 ? 1 : 0;
-      selectCard(index);
-    });
-
-    const stampDial = row.querySelector("[data-stamp-dial]");
-    if (stampDial) {
-      const stampAngleFromEvent = event => {
-        const rect = stampDial.getBoundingClientRect();
-        return Math.atan2(event.clientX - (rect.left + rect.width / 2), -(event.clientY - (rect.top + rect.height / 2))) * 180 / Math.PI;
-      };
-      stampDial.addEventListener("pointerdown", event => {
-        stampDial.setPointerCapture(event.pointerId);
-        stampDial.dataset.dragging = "true";
-        const rawAngle = stampAngleFromEvent(event);
-        const angle = normalizeAngle(event.shiftKey ? rawAngle : Math.round(rawAngle / 5) * 5);
-        applyStampEdit(selectedStampIndex, { r: angle });
-        recordContinuous("rotate stamp", `card:${index}:stamp-rot:${selectedStampIndex}`);
-      });
-      stampDial.addEventListener("pointermove", event => {
-        if (!stampDial.dataset.dragging) return;
-        const rawAngle = stampAngleFromEvent(event);
-        const angle = normalizeAngle(event.shiftKey ? rawAngle : Math.round(rawAngle / 5) * 5);
-        applyStampEdit(selectedStampIndex, { r: angle });
-        recordContinuous("rotate stamp", `card:${index}:stamp-rot:${selectedStampIndex}`);
-      });
-      ["pointerup", "pointercancel"].forEach(name => stampDial.addEventListener(name, () => {
-        if (!stampDial.dataset.dragging) return;
-        delete stampDial.dataset.dragging;
-        finishContinuous("rotate stamp", `card:${index}:stamp-rot:${selectedStampIndex}`);
-      }));
-      stampDial.addEventListener("keydown", event => {
-        const step = event.shiftKey ? 15 : 5;
-        const delta = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step }[event.key];
-        if (delta !== undefined) {
-          event.preventDefault();
-          const st = resolveCardStamp(index, selectedStampIndex);
-          applyStampEdit(selectedStampIndex, { r: normalizeAngle(st.r + delta) });
-          recordContinuous("rotate stamp", `card:${index}:stamp-rot:${selectedStampIndex}`);
-        } else if (event.key === "Home") {
-          event.preventDefault();
-          applyStampEdit(selectedStampIndex, { r: 0 });
-          recordContinuous("rotate stamp", `card:${index}:stamp-rot:${selectedStampIndex}`);
-        }
-      });
-    }
-
-    const rotNum = row.querySelector("[data-stamp-rot]");
-    if (rotNum) {
-      rotNum.addEventListener("input", () => {
-        if (rotNum.value === "" || rotNum.value === "-") return;
-        applyStampEdit(selectedStampIndex, { r: normalizeAngle(Number(rotNum.value)) });
-      });
-      bindContinuousHistory(rotNum, "rotate stamp", `card:${index}:stamp-rot`);
-    }
-
-    const scaleRange = row.querySelector("[data-stamp-scale-range]");
-    const scaleNum = row.querySelector("[data-stamp-scale]");
-    if (scaleRange) {
-      scaleRange.addEventListener("input", () => {
-        applyStampEdit(selectedStampIndex, { scale: clampStampScale(Number(scaleRange.value) / 100) });
-      });
-      bindContinuousHistory(scaleRange, "scale stamp", `card:${index}:stamp-scale`);
-    }
-    if (scaleNum) {
-      scaleNum.addEventListener("input", () => {
-        const val = Number(scaleNum.value);
-        if (!Number.isFinite(val) || val < 20) return;
-        applyStampEdit(selectedStampIndex, { scale: clampStampScale(val / 100) });
-      });
-      bindContinuousHistory(scaleNum, "scale stamp", `card:${index}:stamp-scale`);
-    }
-    row.querySelector("[data-action='load-url']").addEventListener("click", async () => {
-      const url = row.querySelector("[data-url]").value.trim();
-      await setImage(index, () => processImageUrl(url));
-    });
-    row.querySelector("[data-url]").addEventListener("input", event => {
-      const output = row.querySelector("[data-field-value='url']");
-      output.textContent = event.target.value;
-      output.hidden = event.target.value.length <= 32;
-    });
     row.querySelectorAll("[data-action]").forEach(button => button.addEventListener("click", event => {
       event.stopPropagation();
       const action = button.dataset.action;
       if (action === "select-card") {
-        selectCard(index, false, true);
+        const multiMode = (event.ctrlKey || event.metaKey) ? "toggle" : (event.shiftKey ? "range" : "single");
+        selectCard(index, false, true, { multiMode });
         return;
       }
       selectCard(index);
-      if (action === "load-url") return;
-      if (action === "view") { selectCard(index); openPreview(index); }
+      if (action === "view") { openPreview(index); }
       else if (action === "surprise") {
         surpriseCards({ seed: generateSeed(), onlyIndex: index, actionLabel: "surprise card styling" });
       } else if (action === "toggle-lock") {
         toggleCardLock(index);
       } else if (action === "reset-styling") {
         resetSingleCardStyling(index);
-      }
-      else if (action === "up" && index > 0) moveCard(index, index - 1);
+      } else if (action === "up" && index > 0) moveCard(index, index - 1);
       else if (action === "down" && index < studioState.count - 1) moveCard(index, index + 1);
       else if (action === "duplicate" && studioState.count < MAX_CARDS) {
         const duplicate = { ...studioState.cards[index] };
@@ -2545,6 +3070,8 @@ function buildRows() {
         studioState.cards = [...studioState.cards.slice(0, index + 1), duplicate, ...studioState.cards.slice(index + 1)];
         studioState.count++;
         studioState.selectedCard = index + 1;
+        selectedCards = new Set([index + 1]);
+        $("count").value = studioState.count;
         recordDiscrete("duplicate card");
         buildRows();
         render();
@@ -2552,6 +3079,7 @@ function buildRows() {
         studioState.cards = studioState.cards.filter((_, cardIndex) => cardIndex !== index);
         studioState.count--;
         studioState.selectedCard = Math.min(index, studioState.count - 1);
+        selectedCards = new Set([studioState.selectedCard]);
         $("count").value = studioState.count;
         recordDiscrete("delete card");
         buildRows();
@@ -2564,59 +3092,8 @@ function buildRows() {
         recordDiscrete("clear card");
         buildRows();
         render();
-      } else if (action === "reset-photo") {
-        updateCard(index, { zm: 1, px: 0, py: 0 });
-        recordDiscrete("reset photo crop");
-        buildRows();
-        render();
       } else if (action === "remove-photo") {
         removeCardPhoto(index);
-      } else if (action === "reset-border") {
-        const current = studioState.cards[index];
-        if (current && current.border) {
-          const { border: _removed, ...rest } = current;
-          const next = { ...rest };
-          cardIds.set(next, cardIdentity(current));
-          studioState.cards = studioState.cards.map((item, cardIndex) => cardIndex === index ? next : item);
-          recordDiscrete("reset card border");
-          buildRows();
-          render();
-        }
-      } else if (action === "reset-stamp-style") {
-        const current = studioState.cards[index];
-        if (current && (current.sk || current.stampStyle)) {
-          const { stampStyle: _removed, ...rest } = current;
-          const next = { ...rest, sk: "" };
-          cardIds.set(next, cardIdentity(current));
-          studioState.cards = studioState.cards.map((item, cardIndex) => cardIndex === index ? next : item);
-          recordDiscrete("reset card stamp");
-          buildRows();
-          render();
-          message(`Reset card #${index + 1} stamp to sheet default.`);
-        }
-      } else if (action === "reset-stamp") {
-        const current = studioState.cards[index];
-        if (current && (current.stampPos || current.stamp2Pos)) {
-          const { stampPos: _p1, stamp2Pos: _p2, ...rest } = current;
-          const next = { ...rest };
-          cardIds.set(next, cardIdentity(current));
-          studioState.cards = studioState.cards.map((item, cardIndex) => cardIndex === index ? next : item);
-          recordDiscrete("reset stamp position");
-          buildRows();
-          render();
-          message(`Reset stamp position for card #${index + 1}.`);
-        }
-      } else if (action === "copy-stamp-page") {
-        const per = currentLayout?.PER || 9;
-        const pageStart = Math.floor(index / per) * per;
-        const pageEnd = Math.min(studioState.count, pageStart + per);
-        const indices = Array.from({ length: pageEnd - pageStart }, (_, k) => pageStart + k);
-        copyStampPlacement(index, indices, "copy stamp placement to page");
-        message(`Copied stamp placement to page ${Math.floor(index / per) + 1}.`);
-      } else if (action === "copy-stamp-all") {
-        const indices = Array.from({ length: studioState.count }, (_, k) => k);
-        copyStampPlacement(index, indices, "copy stamp placement to all cards");
-        message("Copied stamp placement to all cards.");
       }
       button.closest(".card-menu")?.removeAttribute("open");
     }));
@@ -2628,8 +3105,8 @@ function buildRows() {
       divider.className = "rows-page-break";
       divider.dataset.page = String(pageNum - 1);
       divider.setAttribute("role", "separator");
-      divider.setAttribute("aria-label", `End of page ${pageNum}`);
-      divider.innerHTML = `<span>End of page ${pageNum}</span><span class="rows-page-range">Cards ${pageStart + 1}–${index + 1}</span>`;
+      divider.setAttribute("aria-label", `Page ${pageNum}`);
+      divider.innerHTML = `<span>Page ${pageNum}</span><span class="rows-page-range">${pageStart + 1}–${index + 1}</span>`;
       frag.append(divider);
     }
   });
@@ -2641,7 +3118,7 @@ function buildRows() {
   frag.append(emptyNotice);
   $("rows").replaceChildren(frag);
   applyCardSearchFilter();
-  syncCardStampRow(studioState.selectedCard);
+  if (studioState.selectedCard >= 0) syncCardStampRow(studioState.selectedCard);
 }
 
 function escapeHtml(text) {
@@ -2687,6 +3164,7 @@ function moveCard(from, to) {
   [cards[from], cards[to]] = [cards[to], cards[from]];
   studioState.cards = cards;
   studioState.selectedCard = to;
+  selectedCards = new Set([to]);
   recordDiscrete("move card");
   currentLayout = layoutFromControls();
   buildRows();
@@ -2702,7 +3180,10 @@ function setCount(value) {
   } else if (studioState.cards.length > studioState.count) {
     studioState.cards = studioState.cards.slice(0, studioState.count);
   }
-  studioState.selectedCard = Math.min(studioState.selectedCard, studioState.count - 1);
+  if (studioState.selectedCard >= 0) {
+    studioState.selectedCard = Math.min(studioState.selectedCard, studioState.count - 1);
+  }
+  pruneSelectedCards();
   $("count").value = studioState.count;
   recordDiscrete("change card count");
   currentLayout = layoutFromControls();
@@ -2769,6 +3250,7 @@ async function importJson(text) {
   studioState.cards = imported;
   studioState.count = imported.length;
   studioState.selectedCard = 0;
+  selectedCards = new Set([0]);
   $("count").value = studioState.count;
   if (!Array.isArray(data) && data.settings) applySettings(data.settings);
   buildRows();
@@ -2868,6 +3350,7 @@ function resetDefaults() {
   studioState.cards = DEFAULT_CARDS.map(card => ({ ...card }));
   studioState.count = studioState.cards.length;
   studioState.selectedCard = 0;
+  selectedCards = new Set([0]);
   studioState.quickColors = undefined;
   $("count").value = studioState.count;
   applySettings(SET0);
@@ -2894,6 +3377,7 @@ function loadSamples() {
   studioState.cards = sample.map(([title, genre, loc, year, code, h]) => ({ ...blankCard(), title, genre, loc, year, code, h, s: .75 }));
   studioState.count = studioState.cards.length;
   studioState.selectedCard = 0;
+  selectedCards = new Set([0]);
   $("count").value = studioState.count;
   buildRows();
   recordDiscrete("load samples");
@@ -2908,6 +3392,7 @@ function loadVisitingSamples() {
   studioState.cards = VISITING_SAMPLE_CARDS.map(card => ({ ...blankCard(), ...card }));
   studioState.count = studioState.cards.length;
   studioState.selectedCard = 0;
+  selectedCards = new Set([0]);
   $("count").value = studioState.count;
   currentLayout = layoutFromControls();
   buildRows();
@@ -3219,6 +3704,11 @@ function syncPreviewSelects(force = false) {
     subFontSel.innerHTML = [["", "Same as sheet"], ...sfontOpts]
       .map(([value, name]) => `<option value="${escapeHtml(value)}">${escapeHtml(name)}</option>`).join("");
   }
+  const pvPatSel = $("pv-paper-pattern");
+  if (pvPatSel && (force || !pvPatSel.options.length)) {
+    pvPatSel.innerHTML = [["", "Same as sheet"], ...PAPER_PATTERNS.map(p => [p.id, p.name])]
+      .map(([value, name]) => `<option value="${escapeHtml(value)}">${escapeHtml(name)}</option>`).join("");
+  }
 }
 
 function syncPreviewControls() {
@@ -3326,16 +3816,20 @@ function syncPreviewControls() {
   const effEw = card.edgeWear ?? cfg.edgeWear ?? 0;
   const effSc = card.scuffs ?? cfg.scuffs ?? 0;
   const effScRot = card.scuffRotation ?? cfg.scuffRotation ?? 0;
+  const effPatOp = card.paperPatternOpacity ?? cfg.paperPatternOpacity ?? 24;
   setVal("pv-grain", effGrain);
   setVal("pv-edge-wear", effEw);
   setVal("pv-scuffs", effSc);
   setVal("pv-scuff-rot", effScRot);
+  setVal("pv-paper-pattern", card.paperPattern || "");
+  setVal("pv-paper-pattern-opacity", effPatOp);
   if ($("pv-grain-val")) $("pv-grain-val").textContent = `${effGrain}%`;
   if ($("pv-edge-wear-val")) $("pv-edge-wear-val").textContent = `${effEw}%`;
   if ($("pv-scuffs-val")) $("pv-scuffs-val").textContent = `${effSc}%`;
   if ($("pv-scuff-rot-val")) $("pv-scuff-rot-val").textContent = `${effScRot}°`;
+  if ($("pv-paper-pattern-opacity-val")) $("pv-paper-pattern-opacity-val").textContent = `${effPatOp}%`;
   if ($("pv-wear-reset")) {
-    $("pv-wear-reset").hidden = !["grain", "edgeWear", "scuffs", "scuffRotation"].some(k => card[k] !== undefined);
+    $("pv-wear-reset").hidden = !["grain", "edgeWear", "scuffs", "scuffRotation", "paperPattern", "paperPatternOpacity"].some(k => card[k] !== undefined && card[k] !== "");
   }
 
   // Sync per-card border controls
@@ -3433,37 +3927,37 @@ function syncPreviewControls() {
   const pvMoveBtn = $("pv-move-stamps");
   if (pvMoveBtn) pvMoveBtn.setAttribute("aria-pressed", String(moveStampsMode));
   const resetStyleBtn = $("pv-reset-style");
-  if (resetStyleBtn) resetStyleBtn.hidden = !hasCustomCardStyling(card);
+  if (resetStyleBtn) {
+    resetStyleBtn.hidden = false;
+    resetStyleBtn.disabled = !hasCustomCardStyling(card);
+  }
+  syncCardVisualPickers("pv", previewIndex);
+}
+
+function cloneCardSnapshot(card) {
+  if (!card) return null;
+  try {
+    return structuredClone(card);
+  } catch {
+    return JSON.parse(JSON.stringify(card));
+  }
 }
 
 function syncSidebarRowValues(index) {
   const row = getCardRowEl(index);
   const card = studioState.cards[index];
   if (!row || !card) return;
-  const setRowEl = (sel, val) => {
-    const el = row.querySelector(sel);
-    if (el) el.value = val;
-  };
-  setRowEl("[data-field='title']", card.title || "");
-  setRowEl("[data-field='genre']", card.genre || "");
-  setRowEl("[data-field='loc']", card.loc || "");
-  setRowEl("[data-field='year']", card.year || "");
-  setRowEl("[data-field='code']", card.code || "");
-  setRowEl("[data-field='role']", card.role ?? "");
-  setRowEl("[data-field='company']", card.company ?? "");
-  setRowEl("[data-field='phone']", card.phone ?? "");
-  setRowEl("[data-field='email']", card.email ?? "");
-  setRowEl("[data-field='website']", card.website ?? "");
-  setRowEl("[data-field='address']", card.address ?? "");
-  setRowEl("[data-field='qrText']", card.qrText ?? "");
   const nameBtn = row.querySelector(".card-name");
-  if (nameBtn) nameBtn.textContent = `Card ${index + 1} · ${card.title || "Untitled card"}`;
-  setRowEl("[data-adjust='zm']", Math.round((card.zm || 1) * 100));
-  setRowEl("[data-adjust='px']", card.px || 0);
-  setRowEl("[data-adjust='py']", card.py || 0);
-  setRowEl("[data-accent]", hslToHex(card));
-  setRowEl("[data-option='stx']", card.stx || "");
+  if (nameBtn) nameBtn.textContent = `${index + 1}. ${card.title || "Untitled card"}`;
+  const metaEl = row.querySelector(".card-meta span");
+  if (metaEl) {
+    const isVisitingMode = isVisitingSize($("csize")?.value);
+    metaEl.textContent = isVisitingMode
+      ? [card.role, card.company].filter(Boolean).join(" · ") || "Visiting card"
+      : [card.genre, card.year].filter(Boolean).join(" · ") || "Ticket card";
+  }
   syncCardStampRow(index);
+  if (index === studioState.selectedCard) syncRightInspector();
   if (cardSearchQuery.trim()) applyCardSearchFilter();
 }
 
@@ -3475,9 +3969,22 @@ function refreshPreview() {
 }
 
 function openPreview(index) {
+  const wasClosed = $("pv").hidden;
   previewIndex = (index + studioState.count) % studioState.count;
+  pvEntryCardIndex = previewIndex;
+  pvEntryCardSnapshot = cloneCardSnapshot(studioState.cards[previewIndex]);
   selectCard(previewIndex);
-  if ($("pv").hidden) previousFocus = document.activeElement;
+  if (wasClosed) {
+    previousFocus = document.activeElement;
+    switchPvTab("content");
+    const pvSearch = $("pv-ctrl-search");
+    if (pvSearch && pvSearch.value) {
+      pvSearch.value = "";
+      renderPvControlSearchResults("");
+    }
+    const scroller = document.querySelector("#pv-editor .pv-editor-scroll");
+    if (scroller) scroller.scrollTop = 0;
+  }
   $("pv").hidden = false;
   syncPreviewSelects(true);
   refreshPreview();
@@ -3485,20 +3992,226 @@ function openPreview(index) {
 }
 
 function closePreview() {
+  closeVisualThemeMenus(false);
   $("pv").hidden = true;
   dragPhotoMode = false;
   previewIndex = -1;
+  pvEntryCardIndex = -1;
+  pvEntryCardSnapshot = null;
   $("pvi").replaceChildren();
   if (previousFocus?.isConnected) previousFocus.focus();
 }
 
+function cancelPreview() {
+  if (pvEntryCardSnapshot && pvEntryCardIndex >= 0 && studioState.cards[pvEntryCardIndex]) {
+    const current = studioState.cards[pvEntryCardIndex];
+    if (JSON.stringify(current) !== JSON.stringify(pvEntryCardSnapshot)) {
+      const restored = cloneCardSnapshot(pvEntryCardSnapshot);
+      cardIds.set(restored, cardIdentity(current));
+      studioState.cards = studioState.cards.map((item, idx) => idx === pvEntryCardIndex ? restored : item);
+      syncSidebarRowValues(pvEntryCardIndex);
+      currentLayout = layoutFromControls();
+      buildRows();
+      render();
+      message(`Cancelled edits to Card #${pvEntryCardIndex + 1}.`);
+    }
+  }
+  closePreview();
+}
+
+function applyPreview() {
+  const idx = previewIndex;
+  pvEntryCardIndex = -1;
+  pvEntryCardSnapshot = null;
+  if (idx >= 0) {
+    syncSidebarRowValues(idx);
+    currentLayout = layoutFromControls();
+    buildRows();
+    render();
+  }
+  closePreview();
+}
+
+function backCardPreviewSvg(slotIndex = pvbSlotIndex) {
+  const layout = currentLayout || layoutFromControls();
+  const cfg = renderConfig(true, false);
+  const page = Math.floor(Math.max(0, slotIndex) / Math.max(1, layout.PER));
+  const pageTheme = studioState.pageThemes[page] || "";
+  const fullCfg = {
+    ...cfg,
+    lay: layout,
+    one: true,
+    cropMarks: false,
+    bleed: false,
+    bleedMm: 0,
+    ...(pageTheme ? { style: pageTheme, themeForce: pageTheme } : {})
+  };
+  const backMarkup = renderCardBack(Math.max(0, slotIndex), fullCfg);
+  const height = layout.CH;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 ${CW + 16} ${height + 16}" width="${(CW + 16) * 4}" height="${(height + 16) * 4}"><defs><style>${FONTCSS}</style></defs><rect x="-8" y="-8" width="${CW + 16}" height="${height + 16}" fill="#fff"/>${backMarkup}</svg>`;
+}
+
+function switchPvbTab(tab) {
+  const target = ["bg", "border", "stamp"].includes(tab) ? tab : "bg";
+  document.querySelectorAll("#pvb-tabs [data-pvb-tab]").forEach(btn => {
+    const active = btn.dataset.pvbTab === target;
+    btn.setAttribute("aria-selected", String(active));
+    btn.tabIndex = active ? 0 : -1;
+  });
+  document.querySelectorAll("#pvb-editor [data-pvb-panel]").forEach(panel => {
+    panel.hidden = panel.dataset.pvbPanel !== target;
+  });
+}
+
+function refreshBackPreview() {
+  if (!$("pvb") || $("pvb").hidden) return;
+  syncCardBackControls();
+  $("pvbi").innerHTML = scopePreviewSvgIds(backCardPreviewSvg(pvbSlotIndex), "pvb-");
+  const layout = currentLayout || layoutFromControls();
+  const page = Math.floor(Math.max(0, pvbSlotIndex) / Math.max(1, layout.PER)) + 1;
+  const slotOnPage = (Math.max(0, pvbSlotIndex) % Math.max(1, layout.PER)) + 1;
+  if ($("pvbt")) $("pvbt").textContent = `Page ${page} · Back Slot #${slotOnPage}`;
+  syncCardVisualPickers("pvb", pvbSlotIndex);
+}
+
+const BACK_SETTING_KEYS = [
+  "cardBackBgMode", "cardBackBgColor",
+  "cardBackGradMode", "cardBackGradAngle", "cardBackGradSpread",
+  "cardBackPaperPattern", "cardBackPaperPatternOpacity",
+  "cardBackBorderStyle", "cardBackBorderColorMode", "cardBackBorderColor",
+  "cardBackLogoColorMode", "cardBackLogoColor",
+  "cardBackStampShape", "cardBackStampText", "cardBackStampYear",
+  "cardBackStampFill", "cardBackStampWear", "cardBackStampOpacity",
+  "cardBackStampScale", "cardBackStampRotation"
+];
+
+function applyBackSettings(backSettings = {}) {
+  for (const key of BACK_SETTING_KEYS) {
+    const el = $(SETTINGS_FIELDS[key]);
+    if (el && backSettings[key] !== undefined) el.value = String(backSettings[key]);
+  }
+  if (Array.isArray(backSettings.cardBackGradStops) && backSettings.cardBackGradStops.length >= 2) {
+    studioState.cardBackGradStops = backSettings.cardBackGradStops.map(c => toHex6(c, "#111111")).slice(0, 4);
+  }
+  if (Array.isArray(backSettings.cardBackGradStopOffsets) && backSettings.cardBackGradStopOffsets.length === studioState.cardBackGradStops.length) {
+    studioState.cardBackGradStopOffsets = backSettings.cardBackGradStopOffsets.map(n => Math.max(0, Math.min(100, Math.round(Number(n) || 0))));
+  }
+}
+
+function captureBackSettingsSnapshot() {
+  const s = readSettings();
+  return {
+    cardBackBgMode: s.cardBackBgMode,
+    cardBackBgColor: s.cardBackBgColor,
+    cardBackGradStops: [...(s.cardBackGradStops || SET0.cardBackGradStops)],
+    cardBackGradStopOffsets: [...(s.cardBackGradStopOffsets || SET0.cardBackGradStopOffsets)],
+    cardBackGradMode: s.cardBackGradMode,
+    cardBackGradAngle: s.cardBackGradAngle,
+    cardBackGradSpread: s.cardBackGradSpread,
+    cardBackPaperPattern: s.cardBackPaperPattern,
+    cardBackPaperPatternOpacity: s.cardBackPaperPatternOpacity,
+    cardBackBorderStyle: s.cardBackBorderStyle,
+    cardBackBorderColorMode: s.cardBackBorderColorMode,
+    cardBackBorderColor: s.cardBackBorderColor,
+    cardBackLogoColorMode: s.cardBackLogoColorMode,
+    cardBackLogoColor: s.cardBackLogoColor,
+    cardBackStampShape: s.cardBackStampShape,
+    cardBackStampText: s.cardBackStampText,
+    cardBackStampYear: s.cardBackStampYear,
+    cardBackStampFill: s.cardBackStampFill,
+    cardBackStampWear: s.cardBackStampWear,
+    cardBackStampOpacity: s.cardBackStampOpacity,
+    cardBackStampScale: s.cardBackStampScale,
+    cardBackStampRotation: s.cardBackStampRotation
+  };
+}
+
+function openBackPreview(slotIndex = 0) {
+  if (!$("pvb")) return;
+  const wasClosed = $("pvb").hidden;
+  pvbSlotIndex = Math.max(0, Number.isFinite(Number(slotIndex)) ? Number(slotIndex) : 0);
+  if (wasClosed) {
+    previousFocus = document.activeElement;
+    pvbEntrySnapshot = captureBackSettingsSnapshot();
+    switchPvbTab("bg");
+    const scroller = document.querySelector("#pvb-editor .pv-editor-scroll");
+    if (scroller) scroller.scrollTop = 0;
+  }
+  populateInspectorSelects();
+  $("pvb").hidden = false;
+  refreshBackPreview();
+  $("pvbx")?.focus();
+}
+
+function closeBackPreview() {
+  if (!$("pvb")) return;
+  $("pvb").hidden = true;
+  pvbEntrySnapshot = null;
+  $("pvbi")?.replaceChildren();
+  if (previousFocus?.isConnected) previousFocus.focus();
+}
+
+function cancelBackPreview() {
+  if (pvbEntrySnapshot) {
+    const current = captureBackSettingsSnapshot();
+    if (JSON.stringify(current) !== JSON.stringify(pvbEntrySnapshot)) {
+      applyBackSettings(pvbEntrySnapshot);
+      syncCardBackControls();
+      render();
+      message("Cancelled card back edits.");
+    }
+  }
+  closeBackPreview();
+}
+
+function applyBackPreview() {
+  pvbEntrySnapshot = null;
+  recordDiscrete("edit card back");
+  render();
+  closeBackPreview();
+}
+
+function resetBackSettings() {
+  applyBackSettings({
+    cardBackBgMode: SET0.cardBackBgMode,
+    cardBackBgColor: SET0.cardBackBgColor,
+    cardBackGradStops: SET0.cardBackGradStops.slice(),
+    cardBackGradStopOffsets: SET0.cardBackGradStopOffsets.slice(),
+    cardBackGradMode: SET0.cardBackGradMode,
+    cardBackGradAngle: SET0.cardBackGradAngle,
+    cardBackGradSpread: SET0.cardBackGradSpread,
+    cardBackPaperPattern: SET0.cardBackPaperPattern,
+    cardBackPaperPatternOpacity: SET0.cardBackPaperPatternOpacity,
+    cardBackBorderStyle: SET0.cardBackBorderStyle,
+    cardBackBorderColorMode: SET0.cardBackBorderColorMode,
+    cardBackBorderColor: SET0.cardBackBorderColor,
+    cardBackLogoColorMode: SET0.cardBackLogoColorMode,
+    cardBackLogoColor: SET0.cardBackLogoColor,
+    cardBackStampShape: SET0.cardBackStampShape,
+    cardBackStampText: SET0.cardBackStampText,
+    cardBackStampYear: SET0.cardBackStampYear,
+    cardBackStampFill: SET0.cardBackStampFill,
+    cardBackStampWear: SET0.cardBackStampWear,
+    cardBackStampOpacity: SET0.cardBackStampOpacity,
+    cardBackStampScale: SET0.cardBackStampScale,
+    cardBackStampRotation: SET0.cardBackStampRotation
+  });
+  pvbActiveGradStop = 0;
+  syncCardBackControls();
+  syncCardVisualPickers("pvb", pvbSlotIndex);
+  recordDiscrete("reset card back design");
+  render();
+  refreshBackPreview();
+}
+
 function updatePreviewZoom(value) {
   previewZoom = Math.max(.5, Math.min(2, Math.round(value * 10) / 10));
-  const stage = $("stage");
-  const stageStyle = getComputedStyle(stage);
-  const availableWidth = stage.clientWidth
-    - Number.parseFloat(stageStyle.paddingLeft)
-    - Number.parseFloat(stageStyle.paddingRight);
+  const desk = $("canvas-desk") || $("stage");
+  if (!desk) return;
+  const deskStyle = getComputedStyle(desk);
+  const availableWidth = desk.clientWidth
+    - Number.parseFloat(deskStyle.paddingLeft || "0")
+    - Number.parseFloat(deskStyle.paddingRight || "0");
   if (availableWidth > 0) {
     const width = Math.min(availableWidth, 740) * previewZoom;
     $("sheets").style.width = `${width}px`;
@@ -3539,9 +4252,11 @@ function bindEvents() {
     scrollStageToPage(studioState.activePage);
   });
   $("stage")?.addEventListener("scroll", scheduleStagePageSync, { passive: true });
+  $("canvas-desk")?.addEventListener("scroll", scheduleStagePageSync, { passive: true });
   window.addEventListener("scroll", scheduleStagePageSync, { passive: true });
   ["wheel", "touchstart", "pointerdown"].forEach(evtName => {
     $("stage")?.addEventListener(evtName, clearProgrammaticScrollGuard, { passive: true });
+    $("canvas-desk")?.addEventListener(evtName, clearProgrammaticScrollGuard, { passive: true });
   });
   $("page-theme")?.addEventListener("change", event => {
     studioState.pageThemes = studioState.pageThemes.map((theme, page) =>
@@ -3552,13 +4267,39 @@ function bindEvents() {
   });
   $("duplicate-page")?.addEventListener("click", () => duplicateActivePage(currentLayout.PER));
   $("delete-page")?.addEventListener("click", () => deleteActivePage(currentLayout.PER));
+  $("pages-duplicate-btn")?.addEventListener("click", () => duplicateActivePage(currentLayout.PER));
+  $("pages-delete-btn")?.addEventListener("click", () => deleteActivePage(currentLayout.PER));
+  $("prev-page-btn")?.addEventListener("click", () => {
+    if (studioState.activePage <= 0) return;
+    studioState.activePage--;
+    syncPageTools(Math.max(1, Math.ceil(studioState.count / (currentLayout?.PER || 9))));
+    scrollStageToPage(studioState.activePage);
+  });
+  $("next-page-btn")?.addEventListener("click", () => {
+    const pageCount = Math.max(1, Math.ceil(studioState.count / (currentLayout?.PER || 9)));
+    if (studioState.activePage >= pageCount - 1) return;
+    studioState.activePage++;
+    syncPageTools(pageCount);
+    scrollStageToPage(studioState.activePage);
+  });
+  $("add-card-btn")?.addEventListener("click", () => {
+    if (studioState.count >= MAX_CARDS) {
+      message(`Maximum ${MAX_CARDS} cards reached.`);
+      return;
+    }
+    setCount(studioState.count + 1);
+    selectCard(studioState.count - 1, true, true);
+  });
   $("rows").addEventListener("click", event => {
     if (event.target.closest("[data-action='clear-search']")) {
       clearCardSearch(true);
       return;
     }
     const row = event.target.closest(".row");
-    if (row) selectCard(+row.dataset.index, false, true);
+    if (row) {
+      const multiMode = (event.ctrlKey || event.metaKey) ? "toggle" : (event.shiftKey ? "range" : "single");
+      selectCard(+row.dataset.index, false, true, { multiMode });
+    }
   });
   $("card-search")?.addEventListener("input", event => {
     cardSearchQuery = event.target.value;
@@ -3587,12 +4328,177 @@ function bindEvents() {
   });
   $("card-search-clear")?.addEventListener("click", () => clearCardSearch(true));
   document.querySelectorAll("[data-live]").forEach(input => input.addEventListener("input", scheduleRender));
-  ["marks", "bleed", "card-back", "nfc", "punch", "tpl", "regmarks", "sauto", "corner-hw", "design-badge", "design-badge-washed", "design-tear", "design-notches", "design-filter", "design-center", "design-halftone", "nfc-platform", "grad-mode", "sfont"].forEach(id => $(id)?.addEventListener("change", scheduleRender));
+  ["marks", "bleed", "card-back", "nfc", "punch", "tpl", "regmarks", "sauto", "corner-hw", "design-badge", "design-badge-washed", "design-tear", "design-notches", "design-filter", "design-center", "design-halftone", "nfc-platform", "grad-mode", "sfont", "paper-pattern"].forEach(id => $(id)?.addEventListener("change", scheduleRender));
+  $("paper-pattern-opacity")?.addEventListener("input", event => {
+    if ($("paper-pattern-opacity-val")) $("paper-pattern-opacity-val").textContent = `${event.target.value}%`;
+    scheduleRender();
+  });
   $("card-back")?.addEventListener("change", syncCardBackControls);
-  ["csize", "corient", "vc-badge", "card-back-logo-mode"].forEach(id => $(id)?.addEventListener("change", () => {
+  $("card-back-edit-btn")?.addEventListener("click", () => {
+    const layout = currentLayout || layoutFromControls();
+    const slotIdx = (studioState.activePage || 0) * Math.max(1, layout.PER);
+    openBackPreview(slotIdx);
+  });
+  ["csize", "corient", "vc-badge"].forEach(id => $(id)?.addEventListener("change", () => {
     syncCardBackControls();
     scheduleRender();
   }));
+  ["card-back-bg-mode", "card-back-grad-mode", "card-back-paper-pattern", "card-back-border-style", "card-back-border-mode", "card-back-logo-mode", "card-back-stamp-shape", "card-back-stamp-fill"].forEach(id => {
+    $(id)?.addEventListener("change", () => {
+      syncCardBackControls();
+      scheduleRender();
+    });
+  });
+  ["card-back-bg-color", "card-back-grad-angle", "card-back-grad-spread", "card-back-paper-opacity", "card-back-border-color", "card-back-logo-color", "card-back-stamp-text", "card-back-stamp-year", "card-back-stamp-scale", "card-back-stamp-rotation", "card-back-stamp-wear", "card-back-stamp-opacity"].forEach(id => {
+    $(id)?.addEventListener("input", () => {
+      syncCardBackControls();
+      scheduleRender();
+    });
+  });
+  $("card-back-grad-bar")?.addEventListener("pointerdown", event => {
+    const bar = $("card-back-grad-bar");
+    const { stops, offsets } = ensureBackGradState();
+    const midBtn = event.target.closest?.("[data-back-grad-mid]");
+    const thumb = event.target.closest?.("[data-back-grad-thumb]");
+    const rect = bar.getBoundingClientRect();
+
+    if (midBtn) {
+      const mIdx = Number(midBtn.dataset.backGradMid);
+      const startLeft = offsets[mIdx];
+      const startRight = offsets[mIdx + 1];
+      const initialMid = (startLeft + startRight) / 2;
+      const updateMid = clientX => {
+        const pct = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+        const delta = pct - initialMid;
+        studioState.cardBackGradStopOffsets[mIdx] = Math.max(0, Math.min(100, Math.round(startLeft + delta)));
+        studioState.cardBackGradStopOffsets[mIdx + 1] = Math.max(0, Math.min(100, Math.round(startRight + delta)));
+        syncBackGradSliderBar({ rebuildStops: false });
+        scheduleRender();
+      };
+      bar.setPointerCapture?.(event.pointerId);
+      const onMove = ev => updateMid(ev.clientX);
+      const onUp = () => {
+        bar.removeEventListener("pointermove", onMove);
+        bar.removeEventListener("pointerup", onUp);
+        bar.removeEventListener("pointercancel", onUp);
+        recordDiscrete("adjust card back gradient midpoint");
+      };
+      bar.addEventListener("pointermove", onMove);
+      bar.addEventListener("pointerup", onUp);
+      bar.addEventListener("pointercancel", onUp);
+      return;
+    }
+
+    if (!thumb && stops.length < 4) {
+      const clickPct = Math.max(0, Math.min(100, Math.round(((event.clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+      let insertAt = stops.length;
+      for (let i = 0; i < offsets.length; i++) {
+        if (clickPct < offsets[i]) { insertAt = i; break; }
+      }
+      const leftIdx = Math.max(0, insertAt - 1);
+      const rightIdx = Math.min(stops.length - 1, insertAt);
+      const span = Math.max(1, offsets[rightIdx] - offsets[leftIdx]);
+      const t = Math.max(0, Math.min(1, (clickPct - offsets[leftIdx]) / span));
+      const newHex = blendHex(stops[leftIdx], stops[rightIdx], t);
+      studioState.cardBackGradStops.splice(insertAt, 0, newHex);
+      studioState.cardBackGradStopOffsets.splice(insertAt, 0, clickPct);
+      pvbActiveGradStop = insertAt;
+      syncBackGradSliderBar({ rebuildStops: true });
+      recordDiscrete("add card back gradient colour");
+      render();
+      return;
+    }
+
+    let idx = thumb ? Number(thumb.dataset.backGradThumb) : 0;
+    if (!thumb) {
+      const clickPct = Math.max(0, Math.min(100, Math.round(((event.clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+      let bestDist = Infinity;
+      offsets.forEach((p, i) => {
+        const d = Math.abs(p - clickPct);
+        if (d < bestDist) { bestDist = d; idx = i; }
+      });
+    }
+    pvbActiveGradStop = idx;
+    const updatePos = clientX => {
+      const pct = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+      studioState.cardBackGradStopOffsets[idx] = pct;
+      syncBackGradSliderBar({ rebuildStops: false });
+      scheduleRender();
+    };
+    bar.setPointerCapture?.(event.pointerId);
+    updatePos(event.clientX);
+    const onMove = ev => updatePos(ev.clientX);
+    const onUp = () => {
+      bar.removeEventListener("pointermove", onMove);
+      bar.removeEventListener("pointerup", onUp);
+      bar.removeEventListener("pointercancel", onUp);
+      recordDiscrete("adjust card back gradient stop");
+    };
+    bar.addEventListener("pointermove", onMove);
+    bar.addEventListener("pointerup", onUp);
+    bar.addEventListener("pointercancel", onUp);
+  });
+  $("card-back-grad-stops-row")?.addEventListener("input", event => {
+    const input = event.target.closest?.("input[data-back-grad-stop]");
+    if (!input) return;
+    const idx = Number(input.dataset.backGradStop);
+    ensureBackGradState();
+    studioState.cardBackGradStops[idx] = toHex6(input.value, "#111111");
+    pvbActiveGradStop = idx;
+    syncBackGradSliderBar({ rebuildStops: false });
+    scheduleRender();
+  });
+  $("card-back-grad-add")?.addEventListener("click", () => {
+    const { stops, offsets } = ensureBackGradState();
+    if (stops.length >= 4) return;
+    const mid = blendHex(stops[stops.length - 2] || stops[0], stops[stops.length - 1], 0.5);
+    const newPct = Math.round(((offsets[offsets.length - 2] ?? 0) + (offsets[offsets.length - 1] ?? 100)) / 2);
+    studioState.cardBackGradStops.splice(stops.length - 1, 0, mid);
+    studioState.cardBackGradStopOffsets.splice(offsets.length - 1, 0, newPct);
+    pvbActiveGradStop = studioState.cardBackGradStops.length - 2;
+    syncBackGradSliderBar({ rebuildStops: true });
+    recordDiscrete("add card back gradient colour");
+    render();
+  });
+  $("card-back-grad-remove")?.addEventListener("click", () => {
+    const { stops } = ensureBackGradState();
+    if (stops.length <= 2) return;
+    const rmIdx = Math.max(0, Math.min(stops.length - 1, pvbActiveGradStop));
+    studioState.cardBackGradStops.splice(rmIdx, 1);
+    studioState.cardBackGradStopOffsets.splice(rmIdx, 1);
+    pvbActiveGradStop = Math.max(0, Math.min(studioState.cardBackGradStops.length - 1, rmIdx));
+    syncBackGradSliderBar({ rebuildStops: true });
+    recordDiscrete("remove card back gradient colour");
+    render();
+  });
+  $("pvb-tabs")?.addEventListener("click", event => {
+    const btn = event.target.closest?.("[data-pvb-tab]");
+    if (btn) switchPvbTab(btn.dataset.pvbTab);
+  });
+  $("pvbx")?.addEventListener("click", cancelBackPreview);
+  $("pvb-cancel")?.addEventListener("click", cancelBackPreview);
+  $("pvb-apply")?.addEventListener("click", applyBackPreview);
+  $("pvb-reset")?.addEventListener("click", resetBackSettings);
+  $("pvb")?.addEventListener("click", event => {
+    if (event.target === $("pvb")) cancelBackPreview();
+  });
+  $("pvbsvg")?.addEventListener("click", () => {
+    const markup = backCardPreviewSvg(pvbSlotIndex);
+    triggerDownload(new Blob([markup], { type: "image/svg+xml" }), `card-back-${pvbSlotIndex + 1}.svg`);
+  });
+  $("pvbpng")?.addEventListener("click", async () => {
+    try {
+      const canvas = await rasterizeSvg(backCardPreviewSvg(pvbSlotIndex), (CW + 16) * 12, 3400);
+      await new Promise((resolve, reject) => canvas.toBlob(blob => {
+        if (!blob) {
+          reject(new Error("Canvas export failed."));
+          return;
+        }
+        triggerDownload(blob, `card-back-${pvbSlotIndex + 1}.png`);
+        resolve();
+      }));
+    } catch (error) { message("Card back PNG export failed: " + error.message); }
+  });
   $("single-theme-select")?.addEventListener("change", event => {
     if (event.target.value) selectThemeKey(event.target.value);
   });
@@ -3606,8 +4512,69 @@ function bindEvents() {
     const stops = resolveActiveThemeStops(theme, themeKey === "custom" ? CUSTOM : studioState.quickColors);
     if (!stops.length) return;
     const offsets = resolveEffectiveGradOffsets(stops.length);
+    const midBtn = event.target.closest?.("[data-grad-mid]");
     const thumb = event.target.closest?.("[data-grad-thumb]");
     const rect = bar.getBoundingClientRect();
+
+    if (midBtn) {
+      const mIdx = Number(midBtn.dataset.gradMid);
+      const startLeft = offsets[mIdx];
+      const startRight = offsets[mIdx + 1];
+      const initialMid = (startLeft + startRight) / 2;
+      studioState.gradStopOffsets = offsets;
+      const updateMid = clientX => {
+        const pct = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+        const delta = pct - initialMid;
+        studioState.gradStopOffsets[mIdx] = Math.max(0, Math.min(100, Math.round(startLeft + delta)));
+        studioState.gradStopOffsets[mIdx + 1] = Math.max(0, Math.min(100, Math.round(startRight + delta)));
+        syncGradSliderBar(stops);
+        scheduleRender();
+        recordContinuous("adjust gradient midpoint", "setting:grad-offset");
+      };
+      bar.setPointerCapture?.(event.pointerId);
+      const onMove = ev => updateMid(ev.clientX);
+      const onUp = () => {
+        bar.removeEventListener("pointermove", onMove);
+        bar.removeEventListener("pointerup", onUp);
+        bar.removeEventListener("pointercancel", onUp);
+        finishContinuous("adjust gradient midpoint", "setting:grad-offset");
+      };
+      bar.addEventListener("pointermove", onMove);
+      bar.addEventListener("pointerup", onUp);
+      bar.addEventListener("pointercancel", onUp);
+      return;
+    }
+
+    if (!thumb && stops.length < 4) {
+      const clickPct = Math.max(0, Math.min(100, Math.round(((event.clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+      let insertAt = stops.length;
+      for (let i = 0; i < offsets.length; i++) {
+        if (clickPct < offsets[i]) { insertAt = i; break; }
+      }
+      const leftIdx = Math.max(0, insertAt - 1);
+      const rightIdx = Math.min(stops.length - 1, insertAt);
+      const span = Math.max(1, offsets[rightIdx] - offsets[leftIdx]);
+      const t = Math.max(0, Math.min(1, (clickPct - offsets[leftIdx]) / span));
+      const newHex = blendHex(stops[leftIdx], stops[rightIdx], t);
+      const nextStops = stops.slice();
+      const nextOffsets = offsets.slice();
+      nextStops.splice(insertAt, 0, newHex);
+      nextOffsets.splice(insertAt, 0, clickPct);
+      activeGradientStopIndex = insertAt;
+      studioState.gradStopOffsets = nextOffsets;
+      if (themeKey === "custom") {
+        studioState.settings = { ...studioState.settings, customTheme: { ...studioState.settings.customTheme, gradStops: nextStops } };
+        Object.assign(CUSTOM, studioState.settings.customTheme);
+        buildCustom();
+      } else {
+        studioState.quickColors = { ...(studioState.quickColors || {}), gradStops: nextStops };
+      }
+      syncQuickColorsControls({ rebuildStops: true });
+      recordDiscrete("add gradient colour");
+      render();
+      return;
+    }
+
     let idx = thumb ? Number(thumb.dataset.gradThumb) : 0;
     if (!thumb) {
       const clickPct = Math.max(0, Math.min(100, Math.round(((event.clientX - rect.left) / Math.max(1, rect.width)) * 100)));
@@ -3678,6 +4645,9 @@ function bindEvents() {
   document.addEventListener("pointerdown", event => {
     if (!$("theme-menu")?.hidden && !event.target.closest?.("#theme-dropdown")) {
       closeThemeMenu();
+    }
+    if (!event.target.closest?.(".visual-theme-dropdown")) {
+      closeVisualThemeMenus(false);
     }
   });
   const syncDragPhotoMode = checked => {
@@ -4163,9 +5133,16 @@ function bindEvents() {
     const theme = THEMES[themeKey] || THEMES.cream;
     const stops = resolveActiveThemeStops(theme, themeKey === "custom" ? CUSTOM : studioState.quickColors);
     if (stops.length <= 2) return;
-    const nextStops = [...stops.slice(0, -2), stops.at(-1)];
+    const removeIdx = (activeGradientStopIndex >= 0 && activeGradientStopIndex < stops.length)
+      ? activeGradientStopIndex
+      : stops.length - 2;
+    const nextStops = stops.filter((_, i) => i !== removeIdx);
+    if (Array.isArray(studioState.gradStopOffsets) && studioState.gradStopOffsets.length === stops.length) {
+      studioState.gradStopOffsets = studioState.gradStopOffsets.filter((_, i) => i !== removeIdx);
+    }
+    activeGradientStopIndex = Math.max(0, Math.min(nextStops.length - 1, removeIdx));
     if (themeKey === "custom") {
-      studioState.settings = { ...studioState.settings, customTheme: { ...studioState.settings.customTheme, gradStops: nextStops } };
+      studioState.settings = { ...studioState.settings, customTheme: { ...studioState.settings.customTheme, gradStops: nextStops, gs: nextStops[0] } };
       Object.assign(CUSTOM, studioState.settings.customTheme);
       buildCustom();
     } else {
@@ -4277,6 +5254,106 @@ function bindEvents() {
     clearAllRandomStyling();
   });
   $("reset-all-cards")?.addEventListener("click", clearAllRandomStyling);
+  $("tool-rail")?.addEventListener("click", event => {
+    const btn = event.target.closest?.("[data-rail]");
+    if (!btn) return;
+    const key = btn.dataset.rail;
+    if (key === activeRailPanel && !$("app")?.classList.contains("is-sidebar-collapsed") && !window.matchMedia("(max-width: 640px)").matches) {
+      const app = $("app");
+      app.classList.add("is-sidebar-collapsed");
+      $("sidebar-toggle")?.setAttribute("aria-expanded", "false");
+      if ($("sidebar-edge-open")) $("sidebar-edge-open").hidden = false;
+      window.setTimeout(() => updatePreviewZoom(previewZoom), 220);
+      return;
+    }
+    switchRailPanel(key);
+  });
+  $("tool-rail")?.addEventListener("keydown", event => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    const tabs = [...$("tool-rail").querySelectorAll("[data-rail]")];
+    const idx = tabs.indexOf(document.activeElement);
+    if (idx < 0) return;
+    event.preventDefault();
+    const next = tabs[(idx + (event.key === "ArrowDown" ? 1 : -1) + tabs.length) % tabs.length];
+    switchRailPanel(next.dataset.rail);
+    next.focus();
+  });
+  $("inspector-toggle")?.addEventListener("click", () => {
+    const app = $("app");
+    if (!app) return;
+    const collapsed = app.classList.toggle("is-inspector-collapsed");
+    $("inspector-toggle")?.setAttribute("aria-expanded", String(!collapsed));
+    window.setTimeout(() => updatePreviewZoom(previewZoom), 220);
+  });
+  document.querySelectorAll("[data-jump-doc]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const targetKey = btn.dataset.jumpDoc;
+      if (targetKey === "dimensions" || targetKey === "print") {
+        switchRailPanel("settings");
+        const sec = $(`settings-sec-${targetKey}`);
+        if (sec) {
+          sec.open = true;
+          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        return;
+      }
+      clearCardSelection();
+      if ($("app")?.classList.contains("is-inspector-collapsed")) {
+        $("app").classList.remove("is-inspector-collapsed");
+        $("inspector-toggle")?.setAttribute("aria-expanded", "true");
+      }
+      if (window.matchMedia("(max-width: 640px)").matches) {
+        $("app").dataset.mobileView = "inspector";
+        document.body.dataset.mobileView = "inspector";
+      }
+      const sec = $(`doc-sec-${targetKey}`);
+      if (sec) {
+        sec.open = true;
+        sec.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
+  $("card-tool-select")?.addEventListener("click", () => {
+    if (moveStampsMode) $("move-stamps")?.click();
+  });
+  $("card-tool-move")?.addEventListener("click", () => $("move-stamps")?.click());
+  $("card-tool-dup")?.addEventListener("click", () => $("insp-duplicate")?.click());
+  $("card-tool-del")?.addEventListener("click", () => $("insp-delete")?.click());
+  $("card-tool-crop")?.addEventListener("click", () => {
+    if (studioState.selectedCard < 0) selectCard(0);
+    if ($("app")?.classList.contains("is-inspector-collapsed")) {
+      $("app").classList.remove("is-inspector-collapsed");
+      $("inspector-toggle")?.setAttribute("aria-expanded", "true");
+    }
+    const contentSec = $("insp-card-panel")?.querySelector("details.insp-sec");
+    if (contentSec) contentSec.open = true;
+    $("insp-zm")?.focus();
+  });
+  $("card-tool-edit")?.addEventListener("click", () => {
+    openPreview(studioState.selectedCard >= 0 ? studioState.selectedCard : 0);
+  });
+  $("sel-card-edit")?.addEventListener("click", () => {
+    openPreview(studioState.selectedCard >= 0 ? studioState.selectedCard : 0);
+  });
+  $("sel-card-clear")?.addEventListener("click", () => clearCardSelection());
+  $("doc-open-settings")?.addEventListener("click", () => switchRailPanel("settings"));
+  $("tools-move-stamps")?.addEventListener("click", () => $("move-stamps")?.click());
+  $("tools-reset-stamps")?.addEventListener("click", () => $("reset-all-stamps")?.click());
+  $("tools-surprise")?.addEventListener("click", () => $("surprise-all")?.click());
+  $("tools-surprise-opts")?.addEventListener("click", () => $("surprise-tune")?.click());
+  $("tools-randomise")?.addEventListener("click", () => $("rnd")?.click());
+  $("tools-reset-cards")?.addEventListener("click", () => $("reset-all-cards")?.click());
+  $("tools-samples")?.addEventListener("click", () => $("smp")?.click());
+  $("tools-visiting-samples")?.addEventListener("click", () => $("smp-visiting")?.click());
+  $("settings-data-open")?.addEventListener("click", () => $("data-open")?.click());
+  $("settings-rst")?.addEventListener("click", () => $("rst")?.click());
+  $("export-pdf-btn")?.addEventListener("click", () => $("pdf")?.click());
+  $("export-print-btn")?.addEventListener("click", () => $("print")?.click());
+  $("export-svg-btn")?.addEventListener("click", () => $("svg")?.click());
+  $("export-svg-code-btn")?.addEventListener("click", () => $("svg-code-open")?.click());
+  $("export-png-btn")?.addEventListener("click", () => $("png")?.click());
+  $("export-cut-btn")?.addEventListener("click", () => $("cut")?.click());
+  $("export-data-btn")?.addEventListener("click", () => $("data-open")?.click());
   $("studio-tabs")?.addEventListener("click", event => {
     const btn = event.target.closest?.("[data-tab]");
     if (btn) switchStudioTab(btn.dataset.tab);
@@ -4441,8 +5518,10 @@ function bindEvents() {
   $("jl").addEventListener("click", () => importJson($("jt").value));
   $("pvp").addEventListener("click", () => openPreview(previewIndex - 1));
   $("pvn").addEventListener("click", () => openPreview(previewIndex + 1));
-  $("pvx").addEventListener("click", closePreview);
-  $("pv").addEventListener("click", event => { if (event.target === $("pv")) closePreview(); });
+  $("pvx").addEventListener("click", cancelPreview);
+  $("pv-cancel")?.addEventListener("click", cancelPreview);
+  $("pv-apply")?.addEventListener("click", applyPreview);
+  $("pv").addEventListener("click", event => { if (event.target === $("pv")) cancelPreview(); });
   $("pve").addEventListener("click", () => {
     const index = previewIndex;
     closePreview();
@@ -4521,6 +5600,7 @@ function bindEvents() {
   [
     ["pv-theme", "theme", "change card theme"],
     ["pv-stamp", "sk", "change card stamp"],
+    ["pv-paper-pattern", "paperPattern", "change card paper pattern"],
     ["pv-hardware", "cornerHardware", "change card corner hardware"]
   ].forEach(([id, field, label]) => {
     const el = $(id);
@@ -4620,6 +5700,7 @@ function bindEvents() {
   bindPvRangeSlider("pv-edge-wear", "edgeWear", "pv-edge-wear-val", v => `${v}%`, v => v, "change card vignette", "pv:edge-wear");
   bindPvRangeSlider("pv-scuffs", "scuffs", "pv-scuffs-val", v => `${v}%`, v => v, "change card surface scuffs", "pv:scuffs");
   bindPvRangeSlider("pv-scuff-rot", "scuffRotation", "pv-scuff-rot-val", v => `${v}°`, v => v, "change card scuff rotation", "pv:scuff-rot");
+  bindPvRangeSlider("pv-paper-pattern-opacity", "paperPatternOpacity", "pv-paper-pattern-opacity-val", v => `${v}%`, v => v, "change card paper pattern strength", "pv:paper-pattern-opacity");
   bindPvRangeSlider("pv-stamp-wear", "stampWear", "pv-stamp-wear-val", v => `${v}%`, v => v, "change card stamp wear", "pv:stamp-wear");
   [
     ["pv-pal-bg", "bg", "change card paper colour", "pv:pal-bg"],
@@ -4701,7 +5782,7 @@ function bindEvents() {
     clearCardOverrideFields(["palette", "tape", "gradMode", "gradientAngle", "gradientSpread"], "reset card palette");
   });
   $("pv-wear-reset")?.addEventListener("click", () => {
-    clearCardOverrideFields(["grain", "edgeWear", "scuffs", "scuffRotation"], "reset card paper wear");
+    clearCardOverrideFields(["grain", "edgeWear", "scuffs", "scuffRotation", "paperPattern", "paperPatternOpacity"], "reset card paper wear");
   });
   $("pv-stamp-style-reset")?.addEventListener("click", () => {
     clearCardOverrideFields(["sk", "stx", "stampYear", "extraStamps", "stampAuto", "stampColor", "stampStyle", "stampWear"], "reset card stamp style");
@@ -4875,13 +5956,42 @@ function bindEvents() {
   });
   $("sheets").addEventListener("click", event => {
     if (event.target.closest(".pp, .st-ui")) return;
+    const backElement = event.target.closest(".card-back[data-bi]");
+    if (backElement) {
+      openBackPreview(+backElement.dataset.bi);
+      return;
+    }
+    const cardElement = event.target.closest("[data-ci]");
+    if (cardElement) {
+      const multiMode = (event.ctrlKey || event.metaKey) ? "toggle" : (event.shiftKey ? "range" : "single");
+      selectCard(+cardElement.dataset.ci, false, false, { multiMode });
+      return;
+    }
+    if (event.target === $("sheets") || event.target.closest("svg.sheet")) {
+      clearCardSelection();
+    }
+  });
+  $("sheets").addEventListener("dblclick", event => {
+    if (event.target.closest(".pp, .st-ui")) return;
     const cardElement = event.target.closest("[data-ci]");
     if (cardElement) openPreview(+cardElement.dataset.ci);
   });
+  $("canvas-desk")?.addEventListener("click", event => {
+    if (event.target === $("canvas-desk")) clearCardSelection();
+  });
+  bindRightInspectorEvents();
   document.addEventListener("keydown", event => {
+    if ($("pvb") && !$("pvb").hidden) {
+      if (event.key === "Escape") cancelBackPreview();
+      return;
+    }
     if ($("pv").hidden) return;
-    if (event.key === "Escape") { closePreview(); return; }
-    if (event.target?.matches?.("#pv input, #pv select, #pv textarea") || event.target?.closest?.(".st-hit")) return;
+    if (event.key === "Escape") {
+      if (closeVisualThemeMenus(true)) return;
+      cancelPreview();
+      return;
+    }
+    if (event.target?.closest?.("#pv-tabs") || event.target?.matches?.("#pv input, #pv select, #pv textarea") || event.target?.closest?.(".st-hit")) return;
     if (event.key === "ArrowLeft") openPreview(previewIndex - 1);
     else if (event.key === "ArrowRight") openPreview(previewIndex + 1);
   });
@@ -5248,6 +6358,770 @@ function cycleTheme(direction) {
   render();
 }
 
+function populateInspectorSelects() {
+  const themeOpts = `<option value="">Same as sheet</option>${getGroupedThemes().map(([lbl, entries]) =>
+    `<optgroup label="${escapeHtml(lbl)}">${entries.map(([key, t]) => `<option value="${key}">${escapeHtml(t.n)}</option>`).join("")}</optgroup>`
+  ).join("")}`;
+  const stampOpts = [["", "Same as sheet"], ["none", "No stamp"], ...Object.keys(STAMPS).map(key => [key, STAMPS[key].name || (key[0].toUpperCase() + key.slice(1))]), ["mixed", "Mixed"]]
+    .map(([v, n]) => `<option value="${v}">${escapeHtml(n)}</option>`).join("");
+  const borderOpts = [["", "Same as sheet"], ...BORDER_STYLES.map(s => [String(s.id), s.name])]
+    .map(([v, n]) => `<option value="${v}">${escapeHtml(n)}</option>`).join("");
+  const tfontOpts = [...($("tfont")?.options || [])].map(opt => [opt.value, opt.textContent]);
+  const fontOpts = [["", "Same as sheet"], ...tfontOpts]
+    .map(([v, n]) => `<option value="${escapeHtml(v)}">${escapeHtml(n)}</option>`).join("");
+  const sfontOpts = [["", "Same as sheet"], ...[...($("sfont")?.options || [])].map(opt => [opt.value, opt.textContent])]
+    .map(([v, n]) => `<option value="${escapeHtml(v)}">${escapeHtml(n)}</option>`).join("");
+  const patOpts = PAPER_PATTERNS.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join("");
+  const inspPatOpts = `<option value="">Same as sheet</option>${patOpts}`;
+
+  if ($("paper-pattern") && !$("paper-pattern").options.length) $("paper-pattern").innerHTML = patOpts;
+  if ($("insp-paper-pattern") && !$("insp-paper-pattern").options.length) $("insp-paper-pattern").innerHTML = inspPatOpts;
+  if ($("card-back-paper-pattern") && !$("card-back-paper-pattern").options.length) $("card-back-paper-pattern").innerHTML = inspPatOpts;
+  if ($("card-back-border-style") && !$("card-back-border-style").options.length) $("card-back-border-style").innerHTML = borderOpts;
+  if ($("card-back-stamp-shape") && !$("card-back-stamp-shape").options.length) {
+    const backStampOpts = [["", "Same as sheet"], ["none", "No stamp"], ...Object.keys(STAMPS).map(key => [key, STAMPS[key].name || (key[0].toUpperCase() + key.slice(1))])]
+      .map(([v, n]) => `<option value="${v}">${escapeHtml(n)}</option>`).join("");
+    $("card-back-stamp-shape").innerHTML = backStampOpts;
+  }
+  if ($("insp-theme") && !$("insp-theme").options.length) $("insp-theme").innerHTML = themeOpts;
+  if ($("insp-stamp") && !$("insp-stamp").options.length) $("insp-stamp").innerHTML = stampOpts;
+  if ($("insp-border-style") && !$("insp-border-style").options.length) $("insp-border-style").innerHTML = borderOpts;
+  if ($("insp-title-font") && !$("insp-title-font").options.length) $("insp-title-font").innerHTML = fontOpts;
+  if ($("insp-sub-font") && !$("insp-sub-font").options.length) $("insp-sub-font").innerHTML = sfontOpts;
+
+  const keepPrefix = `<option value="__keep__">Mixed / No change</option>`;
+  if ($("multi-theme") && !$("multi-theme").options.length) $("multi-theme").innerHTML = keepPrefix + themeOpts;
+  if ($("multi-border-style") && !$("multi-border-style").options.length) $("multi-border-style").innerHTML = keepPrefix + borderOpts;
+  if ($("multi-stamp") && !$("multi-stamp").options.length) $("multi-stamp").innerHTML = keepPrefix + stampOpts;
+  if ($("multi-title-font") && !$("multi-title-font").options.length) $("multi-title-font").innerHTML = keepPrefix + fontOpts;
+}
+
+function syncRightInspector() {
+  const insp = $("studio-inspector");
+  if (!insp) return;
+  populateInspectorSelects();
+  const cardPanel = $("insp-card-panel");
+  const multiPanel = $("insp-multi-panel");
+  const docPanel = $("insp-doc-panel");
+  const kicker = $("insp-kicker");
+  const titleEl = $("insp-title");
+  const subEl = $("insp-subtitle");
+  const openModalBtn = $("insp-open-modal");
+  const toDocBtn = $("insp-to-doc");
+
+  const active = document.activeElement;
+  const setVal = (id, val) => {
+    const el = $(id);
+    if (!el || active === el) return;
+    el.value = String(val);
+  };
+  const triState = val => val === undefined ? "" : (val ? "1" : "0");
+
+  const syncFooterAndSummary = () => {
+    const idx = studioState.selectedCard;
+    const card = idx >= 0 && idx < studioState.count ? studioState.cards[idx] : null;
+    const thumb = $("sel-card-thumb");
+    const selKicker = $("sel-card-kicker");
+    const selTitle = $("sel-card-title");
+    const selEdit = $("sel-card-edit");
+    const selClear = $("sel-card-clear");
+    if (card) {
+      const src = card.img || card.imgUrl;
+      if (thumb) thumb.style.backgroundImage = src ? `url(${JSON.stringify(String(src))})` : "";
+      if (selKicker) selKicker.textContent = `Card #${idx + 1}`;
+      if (selTitle) selTitle.textContent = card.title || "Untitled card";
+      if (selEdit) selEdit.disabled = false;
+      if (selClear) selClear.hidden = false;
+    } else {
+      if (thumb) thumb.style.backgroundImage = "";
+      if (selKicker) selKicker.textContent = "Sheet";
+      if (selTitle) selTitle.textContent = "No card selected";
+      if (selEdit) selEdit.disabled = true;
+      if (selClear) selClear.hidden = true;
+    }
+    if ($("card-tool-dup")) $("card-tool-dup").disabled = !card || studioState.count >= MAX_CARDS;
+    if ($("card-tool-del")) $("card-tool-del").disabled = !card || studioState.count <= 1;
+
+    const docSummary = $("doc-setup-summary");
+    if (docSummary) {
+      const paperTxt = $("paper")?.selectedOptions?.[0]?.textContent?.split(" (")[0] || "A4";
+      const cardTxt = $("csize")?.selectedOptions?.[0]?.textContent || "Ticket (60 × 84 mm)";
+      docSummary.textContent = `${paperTxt} · ${cardTxt}`;
+    }
+
+    const footerNote = $("insp-footer-note");
+    if (footerNote) {
+      if (selectedCards.size > 1) {
+        footerNote.textContent = `Changes apply to all ${selectedCards.size} selected cards.`;
+      } else if (card) {
+        footerNote.textContent = `Changes apply to Card #${idx + 1} only.`;
+      } else {
+        footerNote.textContent = "Changes apply as sheet-wide defaults.";
+      }
+    }
+  };
+
+  if (selectedCards.size > 1) {
+    if (cardPanel) cardPanel.hidden = true;
+    if (multiPanel) multiPanel.hidden = false;
+    if (docPanel) docPanel.hidden = true;
+    if (kicker) kicker.textContent = "Multi-selection";
+    if (titleEl) titleEl.textContent = `${selectedCards.size} cards selected`;
+    if (subEl) subEl.textContent = "Bulk edits apply to all selected cards";
+    if ($("multi-sel-count")) $("multi-sel-count").textContent = `${selectedCards.size} cards selected`;
+    if (openModalBtn) openModalBtn.hidden = true;
+    if (toDocBtn) toDocBtn.hidden = false;
+    ["multi-theme", "multi-photo-filter", "multi-halftone", "multi-border-style", "multi-stamp", "multi-title-font", "multi-hardware"]
+      .forEach(id => { if ($(id)) $(id).value = "__keep__"; });
+    syncCardVisualPickers("multi");
+    syncFooterAndSummary();
+    return;
+  }
+
+  const idx = studioState.selectedCard;
+  const card = idx >= 0 && idx < studioState.count ? studioState.cards[idx] : null;
+
+  if (!card) {
+    if (cardPanel) cardPanel.hidden = true;
+    if (multiPanel) multiPanel.hidden = true;
+    if (docPanel) docPanel.hidden = false;
+    const per = currentLayout?.PER || 9;
+    const pageCount = Math.max(1, Math.ceil(studioState.count / per));
+    if (kicker) kicker.textContent = "Document & Page";
+    if (titleEl) titleEl.textContent = $("sheet-title")?.value?.trim() || "Sheet properties";
+    if (subEl) subEl.textContent = `Page ${studioState.activePage + 1} of ${pageCount} · Global defaults`;
+    if (openModalBtn) openModalBtn.hidden = true;
+    if (toDocBtn) toDocBtn.hidden = true;
+    syncCardVisualPickers("doc");
+    syncFooterAndSummary();
+    return;
+  }
+
+  if (cardPanel) cardPanel.hidden = false;
+  if (multiPanel) multiPanel.hidden = true;
+  if (docPanel) docPanel.hidden = true;
+
+  const isCustom = hasCustomCardStyling(card);
+  if (kicker) kicker.textContent = `Card #${idx + 1}`;
+  if (titleEl) titleEl.textContent = card.title || "Untitled card";
+  if (subEl) subEl.textContent = isCustom ? "Custom overrides active" : "Inherits sheet defaults";
+  if (openModalBtn) openModalBtn.hidden = false;
+  if (toDocBtn) toDocBtn.hidden = false;
+
+  const lockBtn = $("insp-lock");
+  if (lockBtn) {
+    const locked = Boolean(card.locked);
+    lockBtn.setAttribute("aria-pressed", String(locked));
+    lockBtn.classList.toggle("is-locked", locked);
+    lockBtn.innerHTML = `${iconMarkup("lock")} ${locked ? "Locked" : "Keep"}`;
+  }
+  if ($("insp-delete")) $("insp-delete").disabled = studioState.count <= 1;
+  if ($("insp-duplicate")) $("insp-duplicate").disabled = studioState.count >= MAX_CARDS;
+
+  const isVisitingMode = isVisitingSize($("csize")?.value);
+  if ($("insp-title-label")) $("insp-title-label").textContent = isVisitingMode ? "Full name" : "Artist / band name";
+  cardPanel?.querySelectorAll(".insp-band-fld").forEach(el => { el.hidden = isVisitingMode; });
+  cardPanel?.querySelectorAll(".insp-vc-fld").forEach(el => { el.hidden = !isVisitingMode; });
+
+  setVal("insp-title-in", card.title || "");
+  setVal("insp-genre-in", card.genre || "");
+  setVal("insp-loc-in", card.loc || "");
+  setVal("insp-year-in", card.year || "");
+  setVal("insp-code-in", card.code || "");
+  setVal("insp-role-in", card.role ?? "");
+  setVal("insp-company-in", card.company ?? "");
+  setVal("insp-phone-in", card.phone ?? "");
+  setVal("insp-email-in", card.email ?? "");
+  setVal("insp-website-in", card.website ?? "");
+  setVal("insp-address-in", card.address ?? "");
+  setVal("insp-qrtext-in", card.qrText ?? "");
+  const imgUrl = card.imgUrl || (String(card.img || "").startsWith("http") ? card.img : "");
+  setVal("insp-url-in", imgUrl);
+  if ($("insp-photo-remove")) $("insp-photo-remove").disabled = !(card.img || card.imgUrl);
+
+  const zmVal = Math.round((card.zm || 1) * 100);
+  const pxVal = card.px || 0;
+  const pyVal = card.py || 0;
+  setVal("insp-zm", zmVal);
+  setVal("insp-px", pxVal);
+  setVal("insp-py", pyVal);
+  if ($("insp-zm-val")) $("insp-zm-val").textContent = `${zmVal}%`;
+  if ($("insp-px-val")) $("insp-px-val").textContent = String(pxVal);
+  if ($("insp-py-val")) $("insp-py-val").textContent = String(pyVal);
+  setVal("insp-accent", hslToHex(card));
+
+  const cfg = renderConfig();
+  const page = Math.floor(idx / (currentLayout?.PER || 9));
+  const pageCfg = { ...cfg, style: studioState.pageThemes[page] || cfg.style };
+  const effTheme = THEMES[card.theme] || THEMES[pageCfg.style] || THEMES.cream || {};
+  setVal("insp-theme", card.theme || "");
+  setVal("insp-pal-bg", normalizeHex(card.palette?.bg || effTheme.bg, "#f2eadb"));
+  setVal("insp-pal-ink", normalizeHex(card.palette?.ink || effTheme.ink, "#1b1a19"));
+  setVal("insp-pal-tape", normalizeHex(card.tape || effTheme.tape, "#d8b46b"));
+  setVal("insp-grad-mode", card.gradMode || "");
+  const effAngle = card.gradientAngle ?? cfg.gradientAngle ?? 180;
+  const effSpread = card.gradientSpread ?? cfg.gradientSpread ?? 32;
+  setVal("insp-grad-angle", effAngle);
+  setVal("insp-grad-spread", effSpread);
+  if ($("insp-grad-angle-val")) $("insp-grad-angle-val").textContent = `${effAngle}°`;
+  if ($("insp-grad-spread-val")) $("insp-grad-spread-val").textContent = `${effSpread}%`;
+  setVal("insp-photo-filter", card.photoFilter !== undefined ? String(card.photoFilter) : "");
+  setVal("insp-halftone", triState(card.halftone));
+  if ($("insp-pal-reset")) {
+    $("insp-pal-reset").hidden = !Boolean(card.palette || card.tape || card.gradMode || card.gradientAngle !== undefined || card.gradientSpread !== undefined);
+  }
+
+  const effGrain = card.grain ?? cfg.grain ?? 15;
+  const effEw = card.edgeWear ?? cfg.edgeWear ?? 0;
+  const effSc = card.scuffs ?? cfg.scuffs ?? 0;
+  const effScRot = card.scuffRotation ?? cfg.scuffRotation ?? 0;
+  const effPatOp = card.paperPatternOpacity ?? cfg.paperPatternOpacity ?? 24;
+  setVal("insp-grain", effGrain);
+  setVal("insp-edge-wear", effEw);
+  setVal("insp-scuffs", effSc);
+  setVal("insp-scuff-rot", effScRot);
+  setVal("insp-paper-pattern", card.paperPattern || "");
+  setVal("insp-paper-pattern-opacity", effPatOp);
+  if ($("insp-grain-val")) $("insp-grain-val").textContent = `${effGrain}%`;
+  if ($("insp-edge-wear-val")) $("insp-edge-wear-val").textContent = `${effEw}%`;
+  if ($("insp-scuffs-val")) $("insp-scuffs-val").textContent = `${effSc}%`;
+  if ($("insp-scuff-rot-val")) $("insp-scuff-rot-val").textContent = `${effScRot}°`;
+  if ($("insp-paper-pattern-opacity-val")) $("insp-paper-pattern-opacity-val").textContent = `${effPatOp}%`;
+  if ($("insp-wear-reset")) {
+    $("insp-wear-reset").hidden = !["grain", "edgeWear", "scuffs", "scuffRotation", "paperPattern", "paperPatternOpacity"].some(k => card[k] !== undefined && card[k] !== "");
+  }
+
+  setVal("insp-title-font", card.titleFont || "");
+  setVal("insp-sub-font", card.subFont || "");
+  const effTitleScale = Math.round((card.titleScale ?? (cfg.titleScale || 85) / 100) * 100);
+  setVal("insp-title-scale", effTitleScale);
+  if ($("insp-title-scale-val")) $("insp-title-scale-val").textContent = `${effTitleScale}%`;
+  const effSubScale = Math.round((card.subScale ?? cfg.subScale ?? 100) > 3
+    ? (card.subScale ?? cfg.subScale ?? 100)
+    : (card.subScale ?? 1) * 100);
+  setVal("insp-sub-scale", effSubScale);
+  if ($("insp-sub-scale-val")) $("insp-sub-scale-val").textContent = `${effSubScale}%`;
+  setVal("insp-center-title", triState(card.centerTitle));
+  setVal("insp-year-badge", card.yearBadge !== undefined ? String(card.yearBadge) : "");
+  setVal("insp-badge-washed", triState(card.yearBadgeWashed));
+  setVal("insp-tear-style", card.tearStyle !== undefined ? String(card.tearStyle) : "");
+  setVal("insp-tear-notches", triState(card.tearNotches));
+  if ($("insp-look-reset")) {
+    $("insp-look-reset").hidden = !["titleFont", "titleScale", "subFont", "subScale", "centerTitle", "photoFilter", "halftone", "yearBadge", "yearBadgeWashed", "tearStyle", "tearNotches"]
+      .some(k => card[k] !== undefined && card[k] !== "");
+  }
+
+  setVal("insp-left-margin", card.leftMargin ?? "");
+  setVal("insp-side", card.side ?? "");
+  setVal("insp-doors", card.doors ?? "");
+  setVal("insp-admit", card.admitText ?? "");
+  setVal("insp-pass", card.passText ?? "");
+  setVal("insp-vc-badge", card.vcBadge || "");
+  if ($("insp-ticket-reset")) {
+    $("insp-ticket-reset").hidden = !["leftMargin", "doors", "side", "admitText", "passText", "vcBadge"]
+      .some(k => card[k] !== undefined && card[k] !== "");
+  }
+
+  const hasCardBorder = Boolean(card.border && typeof card.border === "object");
+  setVal("insp-border-style", hasCardBorder ? String(card.border.style ?? cfg.borderStyle ?? 0) : "");
+  if ($("insp-border-reset")) $("insp-border-reset").hidden = !hasCardBorder;
+  setVal("insp-hardware", card.cornerHardware || "");
+  setVal("insp-punch", triState(card.punchHole));
+
+  setVal("insp-stamp", card.sk || "");
+  setVal("insp-stx", card.stx || "");
+  setVal("insp-stamp-year", card.stampYear ?? "");
+  setVal("insp-stamp-auto", triState(card.stampAuto));
+  setVal("insp-stamp-color", normalizeHex(card.stampColor || cfg.stampColor, "#d9322f"));
+  const st = resolveCardStamp(idx, 0);
+  const rotDeg = Math.round(st.r || 0);
+  const scalePct = Math.round((st.mult || 1) * 100);
+  setVal("insp-srot", rotDeg);
+  setVal("insp-sscale", scalePct);
+  if ($("insp-srot-val")) $("insp-srot-val").textContent = `${rotDeg}°`;
+  if ($("insp-sscale-val")) $("insp-sscale-val").textContent = `${scalePct}%`;
+
+  setVal("insp-nfc", triState(card.nfc));
+  setVal("insp-nfc-platform", card.nfcStyle || "");
+  const effNfcScale = card.nfcScale ?? cfg.nfcScale ?? 100;
+  setVal("insp-nfc-scale", effNfcScale);
+  if ($("insp-nfc-scale-val")) $("insp-nfc-scale-val").textContent = `${effNfcScale}%`;
+
+  if ($("insp-reset-stamp")) $("insp-reset-stamp").disabled = !(card.stampPos || card.stamp2Pos);
+  if ($("insp-stamp-style-reset")) {
+    $("insp-stamp-style-reset").hidden = !["sk", "stx", "stampYear", "extraStamps", "stampAuto", "stampColor", "stampStyle", "stampWear"]
+      .some(k => card[k] !== undefined && card[k] !== "" && (!Array.isArray(card[k]) || card[k].length));
+  }
+  if ($("insp-reset-style")) $("insp-reset-style").hidden = !isCustom;
+  if (cardPanel && (!active?.classList?.contains("color-hex") || !cardPanel.contains(active))) {
+    syncColorHexFields(cardPanel);
+  }
+  syncCardVisualPickers("insp", idx);
+  syncFooterAndSummary();
+}
+
+function bindRightInspectorEvents() {
+  $("insp-to-doc")?.addEventListener("click", () => clearCardSelection());
+  $("insp-open-modal")?.addEventListener("click", () => {
+    if (studioState.selectedCard >= 0) openPreview(studioState.selectedCard);
+  });
+  $("insp-lock")?.addEventListener("click", () => {
+    if (studioState.selectedCard >= 0) toggleCardLock(studioState.selectedCard);
+  });
+  $("insp-surprise")?.addEventListener("click", () => {
+    if (studioState.selectedCard >= 0) {
+      surpriseCards({ seed: generateSeed(), onlyIndex: studioState.selectedCard, actionLabel: "surprise card styling" });
+    }
+  });
+  $("insp-duplicate")?.addEventListener("click", () => {
+    const idx = studioState.selectedCard;
+    if (idx < 0 || studioState.count >= MAX_CARDS) return;
+    const duplicate = { ...studioState.cards[idx] };
+    cardIds.set(duplicate, ++nextCardId);
+    studioState.cards = [...studioState.cards.slice(0, idx + 1), duplicate, ...studioState.cards.slice(idx + 1)];
+    studioState.count++;
+    studioState.selectedCard = idx + 1;
+    selectedCards = new Set([idx + 1]);
+    $("count").value = studioState.count;
+    recordDiscrete("duplicate card");
+    buildRows();
+    render();
+  });
+  $("insp-delete")?.addEventListener("click", () => {
+    const idx = studioState.selectedCard;
+    if (idx < 0 || studioState.count <= 1) return;
+    studioState.cards = studioState.cards.filter((_, cardIndex) => cardIndex !== idx);
+    studioState.count--;
+    studioState.selectedCard = Math.min(idx, studioState.count - 1);
+    selectedCards = new Set([studioState.selectedCard]);
+    $("count").value = studioState.count;
+    recordDiscrete("delete card");
+    buildRows();
+    render();
+    showUndoToast("Card deleted.");
+  });
+
+  [
+    ["insp-title-in", "title", "change card name"],
+    ["insp-genre-in", "genre", "change card genre"],
+    ["insp-loc-in", "loc", "change card place"],
+    ["insp-year-in", "year", "change card year"],
+    ["insp-code-in", "code", "change card abbreviation"],
+    ["insp-role-in", "role", "change card job title"],
+    ["insp-company-in", "company", "change card company"],
+    ["insp-phone-in", "phone", "change card phone"],
+    ["insp-email-in", "email", "change card email"],
+    ["insp-website-in", "website", "change card website"],
+    ["insp-address-in", "address", "change card address"],
+    ["insp-qrtext-in", "qrText", "change card QR value"],
+    ["insp-left-margin", "leftMargin", "change card left margin text"],
+    ["insp-side", "side", "change card right margin text"],
+    ["insp-doors", "doors", "change card doors text"],
+    ["insp-admit", "admitText", "change card top-left badge text"],
+    ["insp-pass", "passText", "change card pass label text"],
+    ["insp-stx", "stx", "change card stamp text"],
+    ["insp-stamp-year", "stampYear", "change card stamp year"]
+  ].forEach(([id, field, label]) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", () => {
+      const idx = studioState.selectedCard;
+      if (idx < 0) return;
+      updateCard(idx, { [field]: el.value });
+      const row = getCardRowEl(idx);
+      if (row && (field === "title" || field === "genre" || field === "year" || field === "role" || field === "company")) {
+        syncSidebarRowValues(idx);
+      }
+      scheduleRender();
+    });
+    bindContinuousHistory(el, label, `insp:${field}`);
+  });
+
+  $("insp-photo-btn")?.addEventListener("click", () => {
+    if (studioState.selectedCard < 0) return;
+    pendingPhotoUploadIndex = studioState.selectedCard;
+    ensureSharedPhotoInput().click();
+  });
+  $("insp-photo-remove")?.addEventListener("click", () => {
+    if (studioState.selectedCard >= 0) removeCardPhoto(studioState.selectedCard);
+  });
+  $("insp-crop-reset")?.addEventListener("click", () => {
+    if (studioState.selectedCard < 0) return;
+    updateCard(studioState.selectedCard, { zm: 1, px: 0, py: 0 });
+    recordDiscrete("reset photo crop");
+    render();
+  });
+  $("insp-url-load")?.addEventListener("click", async () => {
+    const idx = studioState.selectedCard;
+    const url = $("insp-url-in")?.value?.trim();
+    if (idx < 0 || !url) return;
+    await setImage(idx, () => processImageUrl(url));
+  });
+
+  [
+    ["insp-zm", "zm", "insp-zm-val", v => `${v}%`, v => Number(v) / 100, "change photo zoom"],
+    ["insp-px", "px", "insp-px-val", v => String(v), v => Number(v), "change horizontal photo position"],
+    ["insp-py", "py", "insp-py-val", v => String(v), v => Number(v), "change vertical photo position"]
+  ].forEach(([id, field, outId, fmt, parseFn, label]) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", () => {
+      if (studioState.selectedCard < 0) return;
+      if ($(outId)) $(outId).textContent = fmt(el.value);
+      updateCard(studioState.selectedCard, { [field]: parseFn(el.value) });
+      scheduleRender();
+    });
+    bindContinuousHistory(el, label, `insp:${field}`);
+  });
+
+  $("insp-accent")?.addEventListener("input", event => {
+    if (studioState.selectedCard < 0) return;
+    updateCard(studioState.selectedCard, { ...hexToHS(event.target.value), autoAccent: false });
+    scheduleRender();
+  });
+  if ($("insp-accent")) bindContinuousHistory($("insp-accent"), "change card accent colour", "insp:accent");
+
+  [
+    ["insp-theme", "theme", "change card theme"],
+    ["insp-stamp", "sk", "change card stamp"],
+    ["insp-paper-pattern", "paperPattern", "change card paper pattern"],
+    ["insp-hardware", "cornerHardware", "change card corner hardware"]
+  ].forEach(([id, field, label]) => {
+    $(id)?.addEventListener("change", event => {
+      if (studioState.selectedCard < 0) return;
+      updateCard(studioState.selectedCard, { [field]: event.target.value });
+      recordDiscrete(label);
+      buildRows();
+      render();
+    });
+  });
+
+  [
+    ["insp-pal-bg", "bg", "change card paper colour", "insp:pal-bg"],
+    ["insp-pal-ink", "ink", "change card text colour", "insp:pal-ink"]
+  ].forEach(([id, palKey, label, contKey]) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", () => {
+      const idx = studioState.selectedCard;
+      if (idx < 0) return;
+      const cur = studioState.cards[idx]?.palette || {};
+      updateCard(idx, { palette: { ...cur, [palKey]: el.value } });
+      scheduleRender();
+    });
+    bindContinuousHistory(el, label, contKey);
+  });
+
+  $("insp-pal-tape")?.addEventListener("input", event => {
+    if (studioState.selectedCard < 0) return;
+    updateCard(studioState.selectedCard, { tape: event.target.value });
+    scheduleRender();
+  });
+  if ($("insp-pal-tape")) bindContinuousHistory($("insp-pal-tape"), "change card tape colour", "insp:tape");
+
+  $("insp-stamp-color")?.addEventListener("input", event => {
+    if (studioState.selectedCard < 0) return;
+    updateCard(studioState.selectedCard, { stampColor: event.target.value, stampAuto: false });
+    scheduleRender();
+  });
+  if ($("insp-stamp-color")) bindContinuousHistory($("insp-stamp-color"), "change card stamp colour", "insp:stamp-color");
+
+  [
+    ["insp-vc-badge", "vcBadge", "change card badge mode", v => v],
+    ["insp-nfc-platform", "nfcStyle", "change card NFC platform", v => v],
+    ["insp-title-font", "titleFont", "change card title font", v => v],
+    ["insp-sub-font", "subFont", "change card subtitle font", v => v],
+    ["insp-grad-mode", "gradMode", "change card gradient style", v => v],
+    ["insp-photo-filter", "photoFilter", "change card photo filter", v => Number(v)],
+    ["insp-year-badge", "yearBadge", "change card year badge", v => Number(v)],
+    ["insp-tear-style", "tearStyle", "change card tear line", v => Number(v)]
+  ].forEach(([id, field, label, parseFn]) => {
+    $(id)?.addEventListener("change", event => {
+      const idx = studioState.selectedCard;
+      if (idx < 0) return;
+      const raw = event.target.value;
+      if (raw === "") {
+        clearCardFieldsByIndex(idx, [field], `reset ${field}`);
+        return;
+      }
+      updateCard(idx, { [field]: parseFn(raw) });
+      recordDiscrete(label);
+      buildRows();
+      render();
+    });
+  });
+
+  [
+    ["insp-nfc", "nfc", "change card NFC visibility"],
+    ["insp-punch", "punchHole", "change card punch hole"],
+    ["insp-center-title", "centerTitle", "change card title alignment"],
+    ["insp-badge-washed", "yearBadgeWashed", "change card washed year badge"],
+    ["insp-tear-notches", "tearNotches", "change card tear notches"],
+    ["insp-halftone", "halftone", "change card halftone"],
+    ["insp-stamp-auto", "stampAuto", "change card stamp colour mode"]
+  ].forEach(([id, field, label]) => {
+    $(id)?.addEventListener("change", event => {
+      const idx = studioState.selectedCard;
+      if (idx < 0) return;
+      const raw = event.target.value;
+      if (raw === "") {
+        clearCardFieldsByIndex(idx, [field], `reset ${field}`);
+        return;
+      }
+      updateCard(idx, { [field]: raw === "1" });
+      recordDiscrete(label);
+      buildRows();
+      render();
+    });
+  });
+
+  const bindInspRange = (id, field, outId, fmt, parseFn, label, contKey) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", () => {
+      const idx = studioState.selectedCard;
+      if (idx < 0) return;
+      const raw = Number(el.value);
+      if ($(outId)) $(outId).textContent = fmt(raw);
+      updateCard(idx, { [field]: parseFn(raw) });
+      scheduleRender();
+      recordContinuous(label, contKey);
+    });
+    el.addEventListener("change", () => finishContinuous(label, contKey));
+  };
+  bindInspRange("insp-nfc-scale", "nfcScale", "insp-nfc-scale-val", v => `${v}%`, v => v, "change card NFC size", "insp:nfc-scale");
+  bindInspRange("insp-title-scale", "titleScale", "insp-title-scale-val", v => `${v}%`, v => Number((v / 100).toFixed(2)), "change card title size", "insp:title-scale");
+  bindInspRange("insp-sub-scale", "subScale", "insp-sub-scale-val", v => `${v}%`, v => v, "change card subtitle size", "insp:sub-scale");
+  bindInspRange("insp-grad-angle", "gradientAngle", "insp-grad-angle-val", v => `${v}°`, v => v, "change card gradient angle", "insp:grad-angle");
+  bindInspRange("insp-grad-spread", "gradientSpread", "insp-grad-spread-val", v => `${v}%`, v => v, "change card gradient spread", "insp:grad-spread");
+  bindInspRange("insp-grain", "grain", "insp-grain-val", v => `${v}%`, v => v, "change card paper grain", "insp:grain");
+  bindInspRange("insp-edge-wear", "edgeWear", "insp-edge-wear-val", v => `${v}%`, v => v, "change card vignette", "insp:edge-wear");
+  bindInspRange("insp-scuffs", "scuffs", "insp-scuffs-val", v => `${v}%`, v => v, "change card surface scuffs", "insp:scuffs");
+  bindInspRange("insp-scuff-rot", "scuffRotation", "insp-scuff-rot-val", v => `${v}°`, v => v, "change card scuff rotation", "insp:scuff-rot");
+  bindInspRange("insp-paper-pattern-opacity", "paperPatternOpacity", "insp-paper-pattern-opacity-val", v => `${v}%`, v => v, "change card paper pattern strength", "insp:paper-pattern-opacity");
+
+  $("insp-border-style")?.addEventListener("change", event => {
+    const idx = studioState.selectedCard;
+    if (idx < 0) return;
+    const raw = event.target.value;
+    if (raw === "") {
+      clearCardFieldsByIndex(idx, ["border"], "use sheet border");
+      return;
+    }
+    const styleId = Number(raw);
+    const meta = getBorderStyleMeta(styleId);
+    const resolved = resolveBorderConfig(renderConfig(), studioState.cards[idx]);
+    updateCard(idx, { border: sanitizeBorderPatch({ ...meta.defaults, wear: resolved.wear, style: styleId }) });
+    recordDiscrete("change card border");
+    buildRows();
+    render();
+  });
+
+  const applyInspStampPos = (patch, label) => {
+    const idx = studioState.selectedCard;
+    if (idx < 0) return;
+    const st = resolveCardStamp(idx, 0);
+    const current = studioState.cards[idx]?.stampPos;
+    const next = sanitizeStampOverride({
+      x: current?.x ?? st.nx,
+      y: current?.y ?? st.ny,
+      r: current?.r ?? st.r,
+      scale: current?.scale ?? st.mult,
+      ...patch
+    });
+    updateCard(idx, { stampPos: next });
+    patchLiveStampDom(idx, 0);
+    scheduleRender();
+    recordContinuous(label, "insp:stamp-pos");
+  };
+  $("insp-srot")?.addEventListener("input", event => {
+    const angle = normalizeAngle(Number(event.target.value));
+    if ($("insp-srot-val")) $("insp-srot-val").textContent = `${angle}°`;
+    applyInspStampPos({ r: angle }, "rotate stamp");
+  });
+  $("insp-srot")?.addEventListener("change", () => finishContinuous("rotate stamp", "insp:stamp-pos"));
+  $("insp-sscale")?.addEventListener("input", event => {
+    const scale = clampStampScale(Number(event.target.value) / 100);
+    if ($("insp-sscale-val")) $("insp-sscale-val").textContent = `${Math.round(scale * 100)}%`;
+    applyInspStampPos({ scale }, "scale stamp");
+  });
+  $("insp-sscale")?.addEventListener("change", () => finishContinuous("scale stamp", "insp:stamp-pos"));
+
+  $("insp-pal-reset")?.addEventListener("click", () => {
+    clearCardFieldsByIndex(studioState.selectedCard, ["palette", "tape", "gradMode", "gradientAngle", "gradientSpread"], "reset card palette");
+  });
+  $("insp-wear-reset")?.addEventListener("click", () => {
+    clearCardFieldsByIndex(studioState.selectedCard, ["grain", "edgeWear", "scuffs", "scuffRotation", "paperPattern", "paperPatternOpacity"], "reset card paper wear");
+  });
+  $("insp-look-reset")?.addEventListener("click", () => {
+    clearCardFieldsByIndex(studioState.selectedCard, ["titleFont", "titleScale", "subFont", "subScale", "centerTitle", "photoFilter", "halftone", "yearBadge", "yearBadgeWashed", "tearStyle", "tearNotches"], "reset card look & typography");
+  });
+  $("insp-ticket-reset")?.addEventListener("click", () => {
+    clearCardFieldsByIndex(studioState.selectedCard, ["leftMargin", "doors", "side", "admitText", "passText", "vcBadge"], "reset card labels");
+  });
+  $("insp-border-reset")?.addEventListener("click", () => {
+    clearCardFieldsByIndex(studioState.selectedCard, ["border"], "use sheet border");
+  });
+  $("insp-stamp-style-reset")?.addEventListener("click", () => {
+    clearCardFieldsByIndex(studioState.selectedCard, ["sk", "stx", "stampYear", "extraStamps", "stampAuto", "stampColor", "stampStyle", "stampWear"], "reset card stamp style");
+  });
+  $("insp-reset-stamp")?.addEventListener("click", () => {
+    clearCardFieldsByIndex(studioState.selectedCard, ["stampPos", "stamp2Pos"], "reset stamp position");
+  });
+  $("insp-reset-style")?.addEventListener("click", () => {
+    if (studioState.selectedCard >= 0) resetSingleCardStyling(studioState.selectedCard);
+  });
+  $("insp-copy-stamp-page")?.addEventListener("click", () => {
+    const idx = studioState.selectedCard;
+    if (idx < 0) return;
+    const per = currentLayout?.PER || 9;
+    const pageStart = Math.floor(idx / per) * per;
+    const pageEnd = Math.min(studioState.count, pageStart + per);
+    copyStampPlacement(idx, Array.from({ length: pageEnd - pageStart }, (_, k) => pageStart + k), "copy stamp placement to page");
+    message(`Copied stamp placement to page ${Math.floor(idx / per) + 1}.`);
+  });
+  $("insp-copy-stamp-all")?.addEventListener("click", () => {
+    const idx = studioState.selectedCard;
+    if (idx < 0) return;
+    copyStampPlacement(idx, Array.from({ length: studioState.count }, (_, k) => k), "copy stamp placement to all cards");
+    message("Copied stamp placement to all cards.");
+  });
+  $("insp-clear-card")?.addEventListener("click", () => {
+    const idx = studioState.selectedCard;
+    if (idx < 0) return;
+    studioState.cards = studioState.cards.map((current, cardIndex) => cardIndex === idx ? blankCard() : current);
+    recordDiscrete("clear card");
+    buildRows();
+    render();
+  });
+
+  // Multi-card batch events
+  $("multi-clear-sel")?.addEventListener("click", () => clearCardSelection());
+  const applyMultiUpdate = (buildChanges, label) => {
+    const targets = [...selectedCards].filter(i => i >= 0 && i < studioState.count);
+    if (!targets.length) return;
+    targets.forEach(idx => {
+      const patch = buildChanges(studioState.cards[idx], idx);
+      if (patch) updateCard(idx, patch);
+    });
+    recordDiscrete(label);
+    buildRows();
+    render();
+  };
+  $("multi-theme")?.addEventListener("change", event => {
+    const val = event.target.value;
+    if (val === "__keep__") return;
+    applyMultiUpdate(() => ({ theme: val }), `set theme on ${selectedCards.size} cards`);
+  });
+  $("multi-photo-filter")?.addEventListener("change", event => {
+    const val = event.target.value;
+    if (val === "__keep__") return;
+    applyMultiUpdate(card => {
+      if (val === "") { const next = { ...card }; delete next.photoFilter; return next; }
+      return { photoFilter: Number(val) };
+    }, `set photo filter on ${selectedCards.size} cards`);
+  });
+  $("multi-halftone")?.addEventListener("change", event => {
+    const val = event.target.value;
+    if (val === "__keep__") return;
+    applyMultiUpdate(() => ({ halftone: val === "" ? undefined : val === "1" }), `set halftone on ${selectedCards.size} cards`);
+  });
+  $("multi-border-style")?.addEventListener("change", event => {
+    const val = event.target.value;
+    if (val === "__keep__") return;
+    if (val === "") {
+      const targets = new Set(selectedCards);
+      studioState.cards = studioState.cards.map((c, idx) => {
+        if (!targets.has(idx) || !c.border) return c;
+        const { border: _r, ...rest } = c;
+        const next = { ...rest };
+        cardIds.set(next, cardIdentity(c));
+        return next;
+      });
+      recordDiscrete(`reset border on ${targets.size} cards`);
+      buildRows();
+      render();
+      return;
+    }
+    const styleId = Number(val);
+    const meta = getBorderStyleMeta(styleId);
+    const cfg = renderConfig();
+    applyMultiUpdate(card => {
+      const resolved = resolveBorderConfig(cfg, card);
+      return { border: sanitizeBorderPatch({ ...meta.defaults, wear: resolved.wear, style: styleId }) };
+    }, `set border on ${selectedCards.size} cards`);
+  });
+  $("multi-stamp")?.addEventListener("change", event => {
+    const val = event.target.value;
+    if (val === "__keep__") return;
+    applyMultiUpdate(() => ({ sk: val }), `set stamp on ${selectedCards.size} cards`);
+  });
+  $("multi-title-font")?.addEventListener("change", event => {
+    const val = event.target.value;
+    if (val === "__keep__") return;
+    applyMultiUpdate(() => ({ titleFont: val }), `set title font on ${selectedCards.size} cards`);
+  });
+  $("multi-hardware")?.addEventListener("change", event => {
+    const val = event.target.value;
+    if (val === "__keep__") return;
+    applyMultiUpdate(() => ({ cornerHardware: val }), `set hardware on ${selectedCards.size} cards`);
+  });
+  $("multi-surprise")?.addEventListener("click", () => {
+    const targets = [...selectedCards].filter(i => i >= 0 && i < studioState.count);
+    targets.forEach(idx => {
+      surpriseCards({ seed: generateSeed(), onlyIndex: idx, actionLabel: "surprise selected cards" });
+    });
+  });
+  $("multi-lock")?.addEventListener("click", () => {
+    applyMultiUpdate(() => ({ locked: true }), `lock ${selectedCards.size} cards`);
+  });
+  $("multi-unlock")?.addEventListener("click", () => {
+    applyMultiUpdate(() => ({ locked: false }), `unlock ${selectedCards.size} cards`);
+  });
+  $("multi-reset-style")?.addEventListener("click", () => {
+    const targets = new Set(selectedCards);
+    studioState.cards = studioState.cards.map((c, idx) => {
+      if (!targets.has(idx)) return c;
+      const cleared = clearCardStylingRecord(c);
+      cardIds.set(cleared, cardIdentity(c));
+      return cleared;
+    });
+    recordDiscrete(`reset styling on ${targets.size} cards`);
+    buildRows();
+    render();
+  });
+}
+
+function renderPagesList(pageCount) {
+  const listEl = $("pages-list");
+  if (!listEl) return;
+  const per = currentLayout?.PER || 9;
+  const items = Array.from({ length: pageCount }, (_, page) => {
+    const start = page * per + 1;
+    const end = Math.min(studioState.count, (page + 1) * per);
+    const themeKey = studioState.pageThemes[page] || "";
+    const themeLabel = themeKey ? (THEMES[themeKey]?.n || themeKey) : "Global";
+    const isActive = page === studioState.activePage;
+    return `<button type="button" class="page-list-item${isActive ? " is-active" : ""}" data-jump-page="${page}">
+      <span class="page-list-meta">
+        <span class="page-list-title">Page ${page + 1}</span>
+        <span class="page-list-sub">Cards ${start}–${end}</span>
+      </span>
+      <span class="page-theme-pill">${escapeHtml(themeLabel)}</span>
+    </button>`;
+  }).join("");
+  listEl.innerHTML = items;
+  listEl.querySelectorAll("[data-jump-page]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const target = Number(btn.dataset.jumpPage);
+      studioState.activePage = target;
+      syncPageTools(pageCount);
+      scrollStageToPage(target);
+      if (historyReady) history.refresh(captureSnapshot());
+    });
+  });
+}
+
 function syncPageTools(pageCount) {
   const select = $("page-select");
   const themeSelect = $("page-theme");
@@ -5257,12 +7131,14 @@ function syncPageTools(pageCount) {
   studioState.activePage = Math.max(0, Math.min(studioState.activePage, pageCount - 1));
   if (select.options.length !== pageCount) {
     select.innerHTML = Array.from({ length: pageCount }, (_, page) =>
-      `<option value="${page}"${page === studioState.activePage ? " selected" : ""}>Page ${page + 1}</option>`
+      `<option value="${page}"${page === studioState.activePage ? " selected" : ""}>Page ${page + 1} / ${pageCount}</option>`
     ).join("");
   } else if (select.value !== String(studioState.activePage)) {
     select.value = String(studioState.activePage);
   }
   $("page-count-label").textContent = `Page ${studioState.activePage + 1} of ${pageCount}`;
+  if ($("prev-page-btn")) $("prev-page-btn").disabled = studioState.activePage <= 0;
+  if ($("next-page-btn")) $("next-page-btn").disabled = studioState.activePage >= pageCount - 1;
   if (!themeSelect.options.length || themeSelect.options.length === 1) {
     themeSelect.innerHTML = `<option value="">Use global</option>${getGroupedThemes().map(([lbl, entries]) =>
       `<optgroup label="${escapeHtml(lbl)}">${entries.map(([key, theme]) => `<option value="${key}">${escapeHtml(theme.n)}</option>`).join("")}</optgroup>`
@@ -5276,6 +7152,14 @@ function syncPageTools(pageCount) {
       "aria-label",
       pageCount <= 1 ? "Need at least 2 pages to delete a page" : `Delete page ${studioState.activePage + 1}`
     );
+  }
+  if ($("pages-delete-btn")) $("pages-delete-btn").disabled = pageCount <= 1;
+  renderPagesList(pageCount);
+  const expSummary = $("export-summary");
+  if (expSummary) {
+    const paperName = $("paper")?.value === "letter" ? "US Letter" : "A4";
+    const backNote = $("card-back")?.checked ? " · Mirrored backs on" : "";
+    expSummary.textContent = `${pageCount} card page${pageCount === 1 ? "" : "s"} (${paperName})${backNote}. Ready at 300 dpi.`;
   }
   markActiveSheetClass(studioState.activePage);
 }
@@ -5305,7 +7189,10 @@ function deleteActivePage(perPage) {
   ];
   const nextPageCount = Math.ceil(studioState.count / perPage);
   studioState.activePage = Math.max(0, Math.min(targetPage, nextPageCount - 1));
-  studioState.selectedCard = Math.max(0, Math.min(studioState.selectedCard, studioState.count - 1));
+  if (studioState.selectedCard >= 0) {
+    studioState.selectedCard = Math.min(studioState.selectedCard, studioState.count - 1);
+  }
+  pruneSelectedCards();
   $("count").value = studioState.count;
   buildRows();
   recordDiscrete("delete page");
@@ -5353,6 +7240,9 @@ async function init() {
   populateSubtitleFontSelect();
   populateThemeSelect($("style"));
   populateFilteredThemeSelects();
+  populateInspectorSelects();
+  syncPreviewSelects(true);
+  initVisualSelectPickers();
   buildThemeDropdown();
   syncThemeDropdown();
   buildBorderPicker();

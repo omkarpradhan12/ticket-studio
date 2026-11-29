@@ -4,7 +4,7 @@ import { FONTCSS, injectFonts } from "./fonts.js?v=phase10j";
 import { processImageFile, processImageUrl } from "./image-utils.js?v=phase10j";
 import { CW, abbr, computeLayout, hueOf, renderCard } from "./svg-engine.js?v=phase10j";
 import { rasterizeSvg, triggerDownload } from "./export.js?v=phase10j";
-import { bindTapTooltips, hydrateIcons } from "./icons.mjs?v=phase10j";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=v2p1";
 import {
   ALBUM_LOOKUP_CONFIG,
   fetchAlbumCoverArt,
@@ -25,6 +25,11 @@ let draftCover = null; // { img, imgUrl, corsLimited, h, s, iw, ih }
 let lastTransfer = null;
 let sessionState = { existing: null, cards: DEFAULT_CARDS.map(c => ({ ...c })), count: DEFAULT_CARDS.length, settings: undefined };
 let lastSearchQuery = "";
+let searchPhase = "idle"; // "idle" | "loading" | "results" | "empty" | "error"
+let lastErrorMessage = "";
+let activeAlbumFilter = "all"; // "all" | "studio" | "live-comp" | "ep-single"
+let activeAlbumSort = "default"; // "default" | "year-desc" | "year-asc" | "title"
+let inlineAlbumFilterText = "";
 
 function escapeHtml(text) {
   return String(text ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -33,6 +38,45 @@ function escapeHtml(text) {
 function setStatus(text, { showRetry = false } = {}) {
   $("alb-status").textContent = text;
   $("alb-recovery").hidden = !showRetry;
+}
+
+function syncToolbarQuery() {
+  const pill = $("alb-toolbar-query");
+  if (!pill) return;
+  if (lastSearchQuery) {
+    pill.hidden = false;
+    pill.textContent = `“${lastSearchQuery}”`;
+  } else {
+    pill.hidden = true;
+    pill.textContent = "";
+  }
+}
+
+function syncClearButton() {
+  const btn = $("alb-clear-btn");
+  const q = $("alb-query");
+  const a = $("alb-artist");
+  if (btn) btn.hidden = !((q?.value.trim().length || 0) || (a?.value.trim().length || 0));
+}
+
+function renderSelectedSummary(item) {
+  const summary = $("alb-detail-summary");
+  if (!summary) return;
+  if (!item) {
+    summary.hidden = true;
+    summary.replaceChildren();
+    return;
+  }
+  const pills = [
+    item.artistName && `<span class="lk-meta-chip">${escapeHtml(item.artistName)}</span>`,
+    item.year && `<span class="lk-meta-chip">${escapeHtml(item.year)}</span>`,
+    item.releaseType && `<span class="lk-meta-chip">${escapeHtml(item.releaseType)}</span>`,
+    item.disambiguation && `<span class="lk-meta-chip">${escapeHtml(item.disambiguation)}</span>`
+  ].filter(Boolean).join("");
+  summary.hidden = false;
+  summary.innerHTML = `
+    <div class="lk-summary-title">${escapeHtml(item.albumName)}</div>
+    ${pills ? `<div class="lk-summary-chips">${pills}</div>` : ""}`;
 }
 
 function setBusy(busy) {
@@ -116,6 +160,7 @@ function populateDraftFromAlbum(item) {
   $("alb-code").value = item.code || abbr(item.artistName || item.albumName || "");
   $("alb-source-pill").hidden = false;
   $("alb-source-pill").textContent = item.licenseNote || item.source || "";
+  renderSelectedSummary(item);
   const hasManualUpload = Boolean(String(draftCover?.img || "").startsWith("data:"));
   if (item.coverUrl && !hasManualUpload && $("alb-url").value.trim() !== item.coverUrl) {
     $("alb-url").value = item.coverUrl;
@@ -125,26 +170,156 @@ function populateDraftFromAlbum(item) {
   refreshLivePreview();
 }
 
+function classifyReleaseBucket(item) {
+  const rt = String(item?.releaseType || "Album").toLowerCase();
+  if (/\b(ep|single)\b/.test(rt)) return "ep-single";
+  if (/\b(live|compilation|remix|soundtrack|demo|dj-mix)\b/.test(rt) || rt.includes("·")) return "live-comp";
+  return "studio";
+}
+
+function getFilteredAlbumResults() {
+  const needle = inlineAlbumFilterText.trim().toLowerCase();
+  let list = activeResults.filter(item => {
+    if (activeAlbumFilter !== "all" && classifyReleaseBucket(item) !== activeAlbumFilter) return false;
+    if (!needle) return true;
+    return [item.albumName, item.artistName, item.releaseType, item.genre, item.disambiguation, item.year]
+      .some(v => String(v || "").toLowerCase().includes(needle));
+  });
+  if (activeAlbumSort === "year-desc") {
+    list = list.slice().sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0));
+  } else if (activeAlbumSort === "year-asc") {
+    list = list.slice().sort((a, b) => (Number(a.year) || 9999) - (Number(b.year) || 9999));
+  } else if (activeAlbumSort === "title") {
+    list = list.slice().sort((a, b) => String(a.albumName || "").localeCompare(String(b.albumName || "")));
+  }
+  return list;
+}
+
+function syncAlbumFilterBar() {
+  const bar = $("alb-filter-bar");
+  if (!bar) return;
+  bar.hidden = !(searchPhase === "results" && activeResults.length > 0);
+  if (bar.hidden) return;
+  const labelMap = { all: "All", studio: "Studio Albums", "live-comp": "Live / Compilations", "ep-single": "EPs & Singles" };
+  bar.querySelectorAll("[data-alb-filter]").forEach(btn => {
+    const key = btn.dataset.albFilter;
+    const count = key === "all"
+      ? activeResults.length
+      : activeResults.filter(item => classifyReleaseBucket(item) === key).length;
+    btn.textContent = `${labelMap[key] || key} (${count})`;
+    btn.setAttribute("aria-pressed", String(key === activeAlbumFilter));
+  });
+}
+
+function resetAlbumResultFilters() {
+  activeAlbumFilter = "all";
+  activeAlbumSort = "default";
+  inlineAlbumFilterText = "";
+  if ($("alb-inline-filter")) $("alb-inline-filter").value = "";
+  if ($("alb-sort")) $("alb-sort").value = "default";
+}
+
 function renderResults() {
-  $("alb-match-count").textContent = activeResults.length;
+  syncAlbumFilterBar();
+  syncToolbarQuery();
   const container = $("alb-results");
-  if (!activeResults.length) {
-    container.innerHTML = lastSearchQuery
-      ? `<p class="hint">No album matches found for “${escapeHtml(lastSearchQuery)}”. Edit your query or try Wikipedia fallback.</p>`
-      : `<p class="hint">Enter an album name, an artist name, or both above and click Search albums.</p>`;
+  if (searchPhase === "loading") {
+    $("alb-match-count").textContent = "0";
+    container.innerHTML = `
+      <div class="lk-state-box is-loading">
+        <div class="lk-spinner" aria-hidden="true"></div>
+        <div class="lk-state-title">Searching albums for “${escapeHtml(lastSearchQuery)}”…</div>
+        <p class="lk-state-text">Querying ${escapeHtml(ALBUM_PROVIDER_NAMES[$("alb-provider")?.value] || "provider")} for matching releases &amp; artwork.</p>
+      </div>
+      <div class="lk-skeleton-list" aria-hidden="true">
+        ${Array.from({ length: 3 }, () => `
+          <div class="lk-skeleton-card">
+            <div class="lk-skeleton-art"></div>
+            <div class="lk-skeleton-lines">
+              <div class="lk-skeleton-line w-60"></div>
+              <div class="lk-skeleton-line w-85"></div>
+              <div class="lk-skeleton-line w-40"></div>
+            </div>
+          </div>`).join("")}
+      </div>`;
     return;
   }
-  container.innerHTML = activeResults.map(item => {
-    const selected = item.id === selectedMatchId;
-    const metaBits = [item.artistName, item.year, item.releaseType].filter(Boolean).join(" · ");
-    return `
-      <button type="button" class="lookup-result-card${selected ? " is-selected" : ""}" data-match-id="${escapeHtml(item.id)}" aria-pressed="${selected}">
-        <div class="lookup-result-top">
-          <strong>${escapeHtml(item.albumName)}</strong>
-          <span class="lookup-pill">${escapeHtml(item.source)}${item.score ? ` · ${item.score}%` : ""}</span>
+  if (searchPhase === "error") {
+    $("alb-match-count").textContent = "0";
+    container.innerHTML = `
+      <div class="lk-state-box is-error" role="alert">
+        <span class="lk-state-icon">${iconMarkup("close")}</span>
+        <div class="lk-state-title">Album search failed</div>
+        <p class="lk-state-text">${escapeHtml(lastErrorMessage || "Album lookup failed.")}</p>
+        <div class="lk-state-actions">
+          <button class="g sm" type="button" data-alb-retry>${iconMarkup("reset")} Retry</button>
+          <button class="g sm" type="button" data-alb-fast>Try iTunes</button>
+          <button class="g sm" type="button" data-alb-wiki>Try Wikipedia</button>
         </div>
-        ${item.disambiguation ? `<div class="lookup-result-sub">${escapeHtml(item.disambiguation)}</div>` : ""}
-        <div class="lookup-result-meta">${escapeHtml(metaBits || "Click to load album details")}</div>
+      </div>`;
+    return;
+  }
+  if (!activeResults.length) {
+    $("alb-match-count").textContent = "0";
+    if (searchPhase === "empty" && lastSearchQuery) {
+      container.innerHTML = `
+        <div class="lk-state-box is-empty-results">
+          <span class="lk-state-icon">${iconMarkup("album")}</span>
+          <div class="lk-state-title">No albums matched “${escapeHtml(lastSearchQuery)}”</div>
+          <p class="lk-state-text">Try searching by artist name alone (leaving Album blank) or switch to iTunes or Wikipedia.</p>
+          <div class="lk-state-actions">
+            <button class="g sm" type="button" data-alb-fast>Try iTunes</button>
+            <button class="g sm" type="button" data-alb-wiki>Try Wikipedia</button>
+          </div>
+        </div>`;
+      return;
+    }
+    container.innerHTML = `
+      <div class="lk-state-box is-empty">
+        <span class="lk-state-icon">${iconMarkup("album")}</span>
+        <div class="lk-state-title">Search for albums &amp; cover art</div>
+        <p class="lk-state-text">Enter an album name, an artist name, or pick a popular search on the left to inspect releases and preview live Album Cards.</p>
+      </div>`;
+    return;
+  }
+  const filtered = getFilteredAlbumResults();
+  const isFiltered = activeAlbumFilter !== "all" || Boolean(inlineAlbumFilterText.trim());
+  $("alb-match-count").textContent = isFiltered ? `${filtered.length} of ${activeResults.length}` : String(activeResults.length);
+  if (!filtered.length) {
+    container.innerHTML = `
+      <div class="lk-state-box is-empty-results">
+        <span class="lk-state-icon">${iconMarkup("album")}</span>
+        <div class="lk-state-title">No loaded albums fit your active filter</div>
+        <p class="lk-state-text">Try clearing the text filter or switching back to All (${activeResults.length}).</p>
+        <div class="lk-state-actions">
+          <button class="g sm" type="button" data-alb-reset-filter>Show all albums</button>
+        </div>
+      </div>`;
+    return;
+  }
+  container.innerHTML = filtered.map(item => {
+    const selected = item.id === selectedMatchId;
+    const genreLabel = item.genre || (item.source === "iTunes" ? item.disambiguation : "");
+    const tags = [
+      item.year ? `<span class="lk-result-tag">${escapeHtml(item.year)}</span>` : `<span class="lk-result-tag is-muted">Year unlisted</span>`,
+      item.releaseType && `<span class="lk-result-tag is-type">${escapeHtml(item.releaseType)}</span>`,
+      genreLabel && `<span class="lk-result-tag">${escapeHtml(genreLabel)}</span>`,
+      item.trackCount ? `<span class="lk-result-tag">${item.trackCount} tracks</span>` : ""
+    ].filter(Boolean);
+    const artMarkup = item.coverUrl
+      ? `<div class="lk-result-art lk-result-art--album"><img src="${escapeHtml(item.coverUrl)}" alt="${escapeHtml(item.albumName)} cover" loading="lazy" onerror="this.parentElement.classList.add('is-missing');this.remove()"></div>`
+      : `<div class="lk-result-art lk-result-art--album is-missing" aria-hidden="true">${iconMarkup("album")}</div>`;
+    return `
+      <button type="button" class="lookup-result-card lk-result-item${selected ? " is-selected" : ""}" data-match-id="${escapeHtml(item.id)}" aria-pressed="${selected}">
+        ${artMarkup}
+        <div class="lk-result-body">
+          <div class="lookup-result-top">
+            <strong class="lk-result-title">${escapeHtml(item.albumName)}</strong>
+            <span class="lookup-pill">${escapeHtml(item.source)}${item.score ? ` · ${item.score}%` : ""}</span>
+          </div>
+          <div class="lk-result-artist">${escapeHtml(item.artistName || "Unknown artist")}</div>
+          <div class="lk-result-tags">${tags.join("")}</div>
+        </div>
       </button>`;
   }).join("");
 }
@@ -153,16 +328,21 @@ async function runAlbumSearch(overrideProvider = null) {
   if (!ALBUM_LOOKUP_CONFIG.enabled) return;
   const query = $("alb-query").value.trim();
   const artist = $("alb-artist").value.trim();
+  syncClearButton();
   if (!query && !artist) {
     setStatus("Type an album name or artist name before searching.");
     $("alb-artist").focus();
     return;
   }
   if (overrideProvider) $("alb-provider").value = overrideProvider;
+  resetAlbumResultFilters();
   const provider = $("alb-provider").value || "musicbrainz";
   const providerLabel = ALBUM_PROVIDER_NAMES[provider] || provider;
   const displayQuery = query && artist ? `${query} — ${artist}` : (query || artist);
   lastSearchQuery = displayQuery;
+  lastErrorMessage = "";
+  searchPhase = "loading";
+  renderResults();
   setBusy(true);
   setStatus(
     !query && artist
@@ -172,8 +352,10 @@ async function runAlbumSearch(overrideProvider = null) {
   try {
     const res = await searchOnlineAlbums(query, { artist, provider });
     activeResults = res.results;
+    searchPhase = res.results.length ? "results" : "empty";
     renderResults();
     if (!res.results.length) {
+      renderSelectedSummary(null);
       setStatus(`No albums matched “${displayQuery}”.`, { showRetry: true });
     } else {
       setStatus(`Found ${res.results.length} album${res.results.length === 1 ? "" : "s"}${!query && artist ? ` by ${artist}` : ""}${res.fromCache ? " (cached)" : ""}.`);
@@ -181,8 +363,11 @@ async function runAlbumSearch(overrideProvider = null) {
     }
   } catch (err) {
     activeResults = [];
+    searchPhase = "error";
+    lastErrorMessage = err instanceof Error ? err.message : "Album lookup failed.";
+    renderSelectedSummary(null);
     renderResults();
-    setStatus(err instanceof Error ? err.message : "Album lookup failed.", { showRetry: true });
+    setStatus(lastErrorMessage, { showRetry: true });
   } finally {
     setBusy(false);
   }
@@ -370,10 +555,59 @@ function init() {
   $("alb-fast-fallback-btn")?.addEventListener("click", () => runAlbumSearch("itunes"));
   $("alb-wiki-fallback-btn").addEventListener("click", () => runAlbumSearch("wikipedia"));
   $("alb-results").addEventListener("click", event => {
+    if (event.target.closest("[data-alb-retry]")) { runAlbumSearch(); return; }
+    if (event.target.closest("[data-alb-fast]")) { runAlbumSearch("itunes"); return; }
+    if (event.target.closest("[data-alb-wiki]")) { runAlbumSearch("wikipedia"); return; }
+    if (event.target.closest("[data-alb-reset-filter]")) { resetAlbumResultFilters(); renderResults(); return; }
     const btn = event.target.closest("[data-match-id]");
     if (!btn) return;
     const found = activeResults.find(r => r.id === btn.dataset.matchId);
     if (found) populateDraftFromAlbum(found);
+  });
+  $("alb-filter-bar")?.addEventListener("click", event => {
+    const pill = event.target.closest("[data-alb-filter]");
+    if (!pill) return;
+    activeAlbumFilter = pill.dataset.albFilter || "all";
+    renderResults();
+  });
+  $("alb-inline-filter")?.addEventListener("input", event => {
+    inlineAlbumFilterText = event.target.value;
+    renderResults();
+  });
+  $("alb-sort")?.addEventListener("change", event => {
+    activeAlbumSort = event.target.value || "default";
+    renderResults();
+  });
+  ["alb-query", "alb-artist"].forEach(id => $(id)?.addEventListener("input", syncClearButton));
+  $("alb-clear-btn")?.addEventListener("click", () => {
+    $("alb-query").value = "";
+    $("alb-artist").value = "";
+    lastSearchQuery = "";
+    lastErrorMessage = "";
+    activeResults = [];
+    selectedMatchId = "";
+    searchPhase = "idle";
+    resetAlbumResultFilters();
+    syncClearButton();
+    renderSelectedSummary(null);
+    renderResults();
+    setStatus("Ready. Enter an album title, an artist, or both and search.");
+    $("alb-query").focus();
+  });
+  document.querySelectorAll("[data-suggest-album]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      $("alb-query").value = btn.dataset.suggestAlbum || "";
+      $("alb-artist").value = btn.dataset.suggestArtist || "";
+      syncClearButton();
+      runAlbumSearch();
+    });
+  });
+  $("alb-mobile-toggle")?.addEventListener("click", () => {
+    const panel = $("alb-search-panel");
+    const collapsed = panel?.classList.toggle("is-collapsed");
+    $("alb-mobile-toggle").setAttribute("aria-expanded", String(!collapsed));
+    const hint = $("alb-mobile-toggle").querySelector(".lk-collapse-hint");
+    if (hint) hint.textContent = collapsed ? "Show" : "Hide";
   });
   ["alb-title", "alb-artist-field", "alb-year", "alb-code"].forEach(id => {
     $(id).addEventListener("input", () => {
@@ -427,6 +661,8 @@ function init() {
   $("alb-fill-btn").addEventListener("click", commitFillExisting);
   $("alb-undo-transfer").addEventListener("click", undoLastTransfer);
   $("alb-open-editor").addEventListener("click", () => { window.location.href = "index.html"; });
+  syncClearButton();
+  renderResults();
   refreshSheetPreview();
 }
 

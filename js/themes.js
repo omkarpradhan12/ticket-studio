@@ -118,6 +118,9 @@ export function compileCustomTheme(cfg, grp = "Custom") {
   const C = { ...DEFAULT_CUSTOM, ...cfg };
   const isGrad = Boolean(C.grad);
   const gradStops = Array.isArray(C.gradStops) && C.gradStops.length >= 2 ? C.gradStops.slice(0, 4) : undefined;
+  const gradStopOffsets = Array.isArray(C.gradStopOffsets) && C.gradStopOffsets.length >= 2
+    ? C.gradStopOffsets.slice(0, 4).map(n => Math.max(0, Math.min(100, Math.round(Number(n) || 0))))
+    : undefined;
   const baseBg = isGrad ? ((gradStops && gradStops[0]) || C.gs || C.bg) : C.bg;
 
   return {
@@ -127,6 +130,7 @@ export function compileCustomTheme(cfg, grp = "Custom") {
     grad: isGrad ? 1 : 0,
     ...(C.gradType ? { gradType: C.gradType } : {}),
     ...(gradStops ? { gradStops } : {}),
+    ...(gradStopOffsets ? { gradStopOffsets } : {}),
     gs: (gradStops && gradStops[0]) || C.gs || baseBg,
     gl: Number(C.gl) || 0.45,
     ink: C.ink,
