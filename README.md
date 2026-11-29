@@ -62,7 +62,7 @@ run-ticket-studio.bat
 ### Python HTTP server (macOS / Linux / Windows)
 
 ```bash
-python serve.py 8000
+python serve/serve.py 8000
 ```
 
 Then open [http://127.0.0.1:8000](http://127.0.0.1:8000).
@@ -112,6 +112,9 @@ ticket-studio/
 │   └── ...                       # Borders, stamps, corners, QR, history, search, icons
 ├── tests/                        # Node.js unit test suites (*.test.mjs)
 ├── docs/screenshots/             # Workspace screenshots for documentation
-├── serve.py                      # Local development HTTP server
+├── saves/                        # Local JSON project save repository (*.json ignored)
+├── serve/
+│   ├── serve.py                  # Local development HTTP server
+│   └── saves_routes.py           # /api/saves JSON repository routes
 └── run-ticket-studio.bat         # Windows one-click server launcher
 ```
