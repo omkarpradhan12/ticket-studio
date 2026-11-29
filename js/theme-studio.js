@@ -4,7 +4,7 @@ import { computeLayout, renderCard } from "./svg-engine.js?v=phase10j";
 import { triggerDownload } from "./export.js?v=phase10j";
 import { FONTCSS } from "./fonts.js?v=phase10j";
 import { History } from "./history.mjs?v=phase10j";
-import { bindTapTooltips, hydrateIcons } from "./icons.mjs?v=phase10j";
+import { bindTapTooltips, hydrateIcons } from "./icons.mjs?v=v2p1";
 import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase10j";
 import { configForTheme, nextCustomThemeName, PREVIEW_OPTIONS, uniqueThemeName } from "./theme-studio-utils.mjs?v=phase10j";
 
@@ -23,6 +23,12 @@ let draftOriginTheme = null;
 let draftPreviewUrl = "";
 let selectedThemeKey = "";
 let editingId = "";
+let draftGradStops = null;
+let draftGradOffsets = null;
+let draftGradType = "";
+let activeSourceFilter = "all";
+let activeCategoryFilter = "all";
+let searchFilterQuery = "";
 let intersectionObserver;
 
 const draftHistory = new History({ limit: DRAFT_HISTORY_LIMIT, onChange: updateHistoryControls });
@@ -35,6 +41,15 @@ function escapeHtml(text) {
   return String(text ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 }
 
+function blendHex(a, b, t = 0.5) {
+  const pa = String(a || "#000000").match(/^#([0-9a-f]{6})$/i)?.[1] || "000000";
+  const pb = String(b || "#000000").match(/^#([0-9a-f]{6})$/i)?.[1] || "000000";
+  const mixCh = i => Math.round(
+    Number.parseInt(pa.slice(i, i + 2), 16) * (1 - t) + Number.parseInt(pb.slice(i, i + 2), 16) * t
+  ).toString(16).padStart(2, "0");
+  return `#${mixCh(0)}${mixCh(2)}${mixCh(4)}`;
+}
+
 function readForm() {
   const config = {};
   for (const [key, id] of Object.entries(FIELD_MAP)) {
@@ -42,6 +57,15 @@ function readForm() {
     config[key] = element.type === "checkbox" ? element.checked : element.value;
   }
   config.gl = Number(config.gl);
+  if (Array.isArray(draftGradStops) && draftGradStops.length >= 2) {
+    config.gradStops = draftGradStops.slice(0, 4);
+  }
+  if (Array.isArray(draftGradOffsets) && draftGradOffsets.length >= 2) {
+    config.gradStopOffsets = draftGradOffsets.slice(0, 4);
+  }
+  if (draftGradType) {
+    config.gradType = draftGradType;
+  }
   return config;
 }
 
@@ -53,20 +77,107 @@ function writeForm(config) {
     if (element.type === "checkbox") element.checked = Boolean(value);
     else element.value = value ?? DEFAULT_CUSTOM[key] ?? "";
   }
+  draftGradStops = Array.isArray(config?.gradStops) && config.gradStops.length >= 2
+    ? config.gradStops.slice(0, 4)
+    : null;
+  draftGradOffsets = Array.isArray(config?.gradStopOffsets) && config.gradStopOffsets.length >= 2
+    ? config.gradStopOffsets.slice(0, 4).map(n => Math.max(0, Math.min(100, Math.round(Number(n) || 0))))
+    : null;
+  draftGradType = typeof config?.gradType === "string" ? config.gradType : "";
   syncColorHexFields();
-  updateGradientControls();
+  updateGradientControls(true);
 }
 
-function updateGradientControls() {
+function updateGradientControls(rebuildSwatches = false) {
   const enabled = $("ts_grad").checked;
   $("grad-opts").hidden = !enabled;
-  const value = `${Math.round(Number($("ts_gl").value) * 100)}%`;
+  if ($("ts-sec-gradient") && enabled) $("ts-sec-gradient").open = true;
+  const glVal = Number($("ts_gl").value);
+  const value = `${Math.round(glVal * 100)}%`;
   $("ts_gl_value").textContent = value;
   $("ts_gl").setAttribute("aria-valuetext", value);
+  if (enabled) renderTsGradSliderBar({ rebuildSwatches });
+}
+
+let tsActiveGradStop = 0;
+
+function resolveTsStopsAndOffsets(config) {
+  const activeRecord = tileRecords.get(selectedThemeKey);
+  const stops = Array.isArray(draftGradStops) && draftGradStops.length >= 2
+    ? draftGradStops.slice(0, 4)
+    : (Array.isArray(activeRecord?.themeObj?.gradStops) && activeRecord.themeObj.gradStops.length >= 2
+      ? activeRecord.themeObj.gradStops.slice(0, 4)
+      : [config.gs || "#0b0b10", config.acc || "#ff5a36"]);
+  const offsets = Array.isArray(draftGradOffsets) && draftGradOffsets.length === stops.length
+    ? draftGradOffsets.slice()
+    : stops.map((_, idx) => Math.round((idx / Math.max(1, stops.length - 1)) * 100));
+  return { stops, offsets, activeRecord };
+}
+
+function renderTsGradSliderBar({ rebuildSwatches = false } = {}) {
+  const bar = $("ts-grad-slider-bar");
+  const stopsRow = $("ts-grad-stops-row");
+  if (!bar) return;
+  const config = readForm();
+  const { stops, offsets, activeRecord } = resolveTsStopsAndOffsets(config);
+  tsActiveGradStop = Math.max(0, Math.min(stops.length - 1, tsActiveGradStop));
+
+  const paired = stops.map((hex, idx) => ({ hex, pct: offsets[idx], idx })).sort((a, b) => a.pct - b.pct);
+  bar.style.background = `linear-gradient(90deg, ${paired.map(p => `${p.hex} ${p.pct}%`).join(", ")})`;
+
+  const themeType = draftGradType || activeRecord?.themeObj?.gradType || (stops.length >= 4 ? "multi" : (stops.length === 3 ? "triple" : ""));
+  if ($("ts_grad_type_label")) {
+    $("ts_grad_type_label").textContent = themeType === "radial"
+      ? "Radial"
+      : (stops.length >= 4 ? "4-stop" : (stops.length === 3 ? "3-stop" : "Linear"));
+  }
+  if ($("ts_grad_add")) $("ts_grad_add").disabled = stops.length >= 4;
+  if ($("ts_grad_remove")) $("ts_grad_remove").disabled = stops.length <= 2;
+
+  bar.replaceChildren();
+  for (let idx = 0; idx < stops.length - 1; idx++) {
+    const midPct = Math.round((offsets[idx] + offsets[idx + 1]) / 2);
+    const diamond = document.createElement("button");
+    diamond.type = "button";
+    diamond.className = "grad-midpoint-diamond";
+    diamond.dataset.tsGradMid = String(idx);
+    diamond.style.left = `${midPct}%`;
+    diamond.setAttribute("aria-label", `Gradient midpoint between stop ${idx + 1} and ${idx + 2} (${midPct}%)`);
+    bar.append(diamond);
+  }
+
+  stops.forEach((hex, idx) => {
+    const thumb = document.createElement("button");
+    thumb.type = "button";
+    thumb.className = `grad-stop-thumb${idx === tsActiveGradStop ? " is-active" : ""}`;
+    thumb.dataset.tsGradThumb = String(idx);
+    thumb.style.left = `${offsets[idx]}%`;
+    thumb.style.backgroundColor = hex;
+    thumb.setAttribute("aria-label", `Gradient stop ${idx + 1} (${offsets[idx]}%)`);
+    bar.append(thumb);
+  });
+
+  if (stopsRow) {
+    const existingInputs = [...stopsRow.querySelectorAll("input[data-ts-grad-stop]")];
+    if (rebuildSwatches || existingInputs.length !== stops.length) {
+      stopsRow.innerHTML = stops.map((hex, idx) =>
+        `<label class="swatch-control"><span>Stop ${idx + 1}</span><input type="color" data-ts-grad-stop="${idx}" aria-label="Gradient stop ${idx + 1}" value="${hex}"></label>`
+      ).join("");
+      attachColorHexFields(stopsRow);
+    } else {
+      stops.forEach((hex, idx) => {
+        if (existingInputs[idx] && existingInputs[idx].value !== hex) existingInputs[idx].value = hex;
+      });
+      syncColorHexFields(stopsRow);
+    }
+  }
 }
 
 function samePalette(left, right) {
-  return PALETTE_KEYS.every(key => left[key] === right[key]);
+  return PALETTE_KEYS.every(key => left[key] === right[key])
+    && JSON.stringify(left.gradStops || null) === JSON.stringify(right.gradStops || null)
+    && JSON.stringify(left.gradStopOffsets || null) === JSON.stringify(right.gradStopOffsets || null)
+    && (left.gradType || "") === (right.gradType || "");
 }
 
 function isDraftDirty() {
@@ -111,24 +222,65 @@ function clearCoalescing() {
   coalescingTimers.clear();
 }
 
+function inferThemeCategory(config, themeObj) {
+  const isGrad = Boolean(themeObj?.grad || config?.grad);
+  const cat = String(themeObj?.cat || "");
+  if (isGrad) {
+    if (/\(Light\)|Light Presets/i.test(cat)) return "Light Gradient";
+    if (/\(Dark\)|Dark Presets/i.test(cat)) return "Dark Gradient";
+  } else if (themeObj?.grp === "Light" || themeObj?.grp === "Dark") {
+    return themeObj.grp;
+  }
+  const sampleHex = themeObj?.bg || (isGrad ? (config?.gs || config?.bg) : config?.bg) || "";
+  const hex = String(sampleHex).match(/^#([0-9a-f]{6})$/i)?.[1];
+  const lumVal = hex
+    ? (0.299 * Number.parseInt(hex.slice(0, 2), 16) + 0.587 * Number.parseInt(hex.slice(2, 4), 16) + 0.114 * Number.parseInt(hex.slice(4, 6), 16)) / 255
+    : 0.2;
+  if (isGrad) return lumVal > 0.54 ? "Light Gradient" : "Dark Gradient";
+  return lumVal > 0.54 ? "Light" : "Dark";
+}
+
+function shortCategoryBadge(category) {
+  if (category === "Light Gradient") return "Light Grad";
+  if (category === "Dark Gradient") return "Dark Grad";
+  return category;
+}
+
 function getThemeItems() {
-  const builtins = Object.entries(BUILTIN_THEMES).map(([id, theme], index) => ({
-    key: `builtin:${id}`,
-    id,
-    type: "builtin",
-    index,
-    name: theme.n,
-    config: configForTheme(id, theme, DEFAULT_CUSTOM),
-    themeObj: theme
-  }));
-  const saved = getSavedCustomThemes().map((item, index) => ({
-    key: `saved:${item.id}`,
-    id: item.id,
-    type: "saved",
-    index: builtins.length + index,
-    name: String(item.config?.name || "Untitled theme"),
-    config: configForTheme(item.id, { config: item.config || {} }, DEFAULT_CUSTOM)
-  }));
+  const builtins = Object.entries(BUILTIN_THEMES).map(([id, theme], index) => {
+    const config = configForTheme(id, theme, DEFAULT_CUSTOM);
+    return {
+      key: `builtin:${id}`,
+      id,
+      type: "builtin",
+      index,
+      name: theme.n,
+      category: inferThemeCategory(config, theme),
+      catLabel: theme.cat || theme.grp || "Preset",
+      config,
+      themeObj: theme
+    };
+  });
+  const saved = getSavedCustomThemes().map((item, index) => {
+    const rawCfg = item.config || {};
+    const config = {
+      ...configForTheme(item.id, { config: rawCfg }, DEFAULT_CUSTOM),
+      ...(Array.isArray(rawCfg.gradStops) && rawCfg.gradStops.length >= 2 ? { gradStops: rawCfg.gradStops.slice(0, 4) } : {}),
+      ...(Array.isArray(rawCfg.gradStopOffsets) && rawCfg.gradStopOffsets.length >= 2 ? { gradStopOffsets: rawCfg.gradStopOffsets.slice(0, 4) } : {}),
+      ...(typeof rawCfg.gradType === "string" && rawCfg.gradType ? { gradType: rawCfg.gradType } : {})
+    };
+    const category = inferThemeCategory(config, null);
+    return {
+      key: `saved:${item.id}`,
+      id: item.id,
+      type: "saved",
+      index: builtins.length + index,
+      name: String(item.config?.name || "Untitled theme"),
+      category,
+      catLabel: `Saved · ${category}`,
+      config
+    };
+  });
   return [...builtins, ...saved];
 }
 
@@ -198,12 +350,13 @@ function nearViewport(element) {
 function updateSelectionStyles() {
   for (const [key, record] of tileRecords) {
     const selected = key === selectedThemeKey;
-    record.button.classList.toggle("is-selected", selected);
-    record.button.setAttribute("aria-pressed", String(selected));
+    record.button?.classList.toggle("is-selected", selected);
+    record.button?.setAttribute("aria-pressed", String(selected));
   }
-  $("theme-editor").hidden = !$("theme-editor").dataset.open;
-  $("theme-workspace").classList.toggle("editor-open", Boolean($("theme-editor").dataset.open));
-  document.body.classList.toggle("theme-editor-open", Boolean($("theme-editor").dataset.open));
+  const isOpen = Boolean($("theme-editor").dataset.open);
+  $("theme-editor").hidden = false;
+  $("theme-workspace").classList.toggle("editor-open", isOpen);
+  document.body.classList.toggle("theme-editor-open", isOpen && window.matchMedia("(max-width: 960px)").matches);
 }
 
 function openEditor() {
@@ -216,9 +369,49 @@ function closeEditor() {
   updateSelectionStyles();
 }
 
+function syncNavAndFilterUi(items, visibleItems) {
+  const builtinCount = items.filter(i => i.type === "builtin").length;
+  const savedCount = items.filter(i => i.type === "saved").length;
+  const setCount = (id, n) => { if ($(id)) $(id).textContent = String(n); };
+  setCount("ts-count-all", items.length);
+  setCount("ts-count-builtin", builtinCount);
+  setCount("ts-count-saved", savedCount);
+  setCount("ts-count-light", items.filter(i => i.category === "Light").length);
+  setCount("ts-count-dark", items.filter(i => i.category === "Dark").length);
+  setCount("ts-count-light-grad", items.filter(i => i.category === "Light Gradient").length);
+  setCount("ts-count-dark-grad", items.filter(i => i.category === "Dark Gradient").length);
+  setCount("ts-visible-count", `${visibleItems.length} ${visibleItems.length === 1 ? "theme" : "themes"}`);
+
+  document.querySelectorAll("[data-ts-filter]").forEach(btn => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.tsFilter === activeSourceFilter));
+  });
+  document.querySelectorAll("[data-ts-cat]").forEach(btn => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.tsCat === activeCategoryFilter));
+  });
+
+  const sourceTitles = { all: "All Themes", builtin: "Built-in Themes", saved: "Saved Themes" };
+  const catSuffix = activeCategoryFilter !== "all" ? ` · ${activeCategoryFilter}` : "";
+  if ($("theme-studio-title")) {
+    $("theme-studio-title").textContent = `${sourceTitles[activeSourceFilter] || "All Themes"}${catSuffix}`;
+  }
+  if ($("ts_search_clear")) $("ts_search_clear").hidden = !searchFilterQuery.trim();
+}
+
+function itemMatchesFilters(item) {
+  if (activeSourceFilter !== "all" && item.type !== activeSourceFilter) return false;
+  if (activeCategoryFilter !== "all" && item.category !== activeCategoryFilter) return false;
+  const q = searchFilterQuery.trim().toLowerCase();
+  if (q) {
+    const hay = `${item.name} ${item.category} ${item.catLabel} ${item.type}`.toLowerCase();
+    if (!q.split(/\s+/).every(tok => hay.includes(tok))) return false;
+  }
+  return true;
+}
+
 function renderGallery() {
   intersectionObserver?.disconnect();
   const items = getThemeItems();
+  const visibleItems = items.filter(itemMatchesFilters);
   const liveKeys = new Set(items.map(item => item.key));
   for (const [key, record] of tileRecords) {
     if (!liveKeys.has(key)) {
@@ -231,7 +424,6 @@ function renderGallery() {
   const savedGallery = $("saved-gallery");
   builtinGallery.replaceChildren();
   savedGallery.replaceChildren();
-  $("saved-gallery-group").hidden = !items.some(item => item.type === "saved");
 
   intersectionObserver = "IntersectionObserver" in window
     ? new IntersectionObserver(entries => {
@@ -250,43 +442,105 @@ function renderGallery() {
     } else {
       Object.assign(record, item);
     }
+  });
+
+  const createTileButton = item => {
+    const record = tileRecords.get(item.key);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "theme-tile";
     button.dataset.themeKey = item.key;
     button.setAttribute("aria-label", `${item.name} theme${item.type === "saved" ? ", Custom" : ""}`);
     button.setAttribute("aria-pressed", String(item.key === selectedThemeKey));
-    button.innerHTML = `<span class="theme-tile-image"><img alt="" loading="lazy" decoding="async"></span><span class="theme-tile-name">${escapeHtml(item.name)}</span>${item.type === "saved" ? '<span class="theme-custom-badge">Custom</span>' : ""}`;
+    button.innerHTML = `<span class="theme-tile-image"><img alt="" loading="lazy" decoding="async"></span><div class="theme-tile-meta"><span class="theme-tile-name">${escapeHtml(item.name)}</span><span class="theme-tile-sub">${escapeHtml(shortCategoryBadge(item.category))}</span></div>${item.type === "saved" ? '<span class="theme-custom-badge">Custom</span>' : ""}`;
     record.button = button;
     record.image = button.querySelector("img");
     if (record.url) record.image.src = record.url;
     button.addEventListener("click", () => selectTheme(item.key));
-    (item.type === "saved" ? savedGallery : builtinGallery).append(button);
+    return { button, record };
+  };
+
+  visibleItems.filter(i => i.type === "saved").forEach(item => {
+    const { button, record } = createTileButton(item);
+    savedGallery.append(button);
     if (intersectionObserver) intersectionObserver.observe(button);
     else renderTile(record);
   });
+
+  const visibleBuiltin = visibleItems.filter(i => i.type === "builtin");
+  const builtinSections = activeCategoryFilter === "all"
+    ? [
+        ["Light & Paper", visibleBuiltin.filter(i => i.category === "Light")],
+        ["Dark & Neon", visibleBuiltin.filter(i => i.category === "Dark")],
+        ["Light Gradients", visibleBuiltin.filter(i => i.category === "Light Gradient")],
+        ["Dark Gradients", visibleBuiltin.filter(i => i.category === "Dark Gradient")]
+      ].filter(([, list]) => list.length > 0)
+    : [[null, visibleBuiltin]];
+
+  builtinSections.forEach(([subTitle, list]) => {
+    if (subTitle) {
+      const sub = document.createElement("div");
+      sub.className = "ts-gallery-subhead";
+      sub.innerHTML = `<span>${escapeHtml(subTitle)}</span><span class="ts-subhead-count">${list.length}</span>`;
+      builtinGallery.append(sub);
+    }
+    list.forEach(item => {
+      const { button, record } = createTileButton(item);
+      builtinGallery.append(button);
+      if (intersectionObserver) intersectionObserver.observe(button);
+      else renderTile(record);
+    });
+  });
+
+  const hasSaved = savedGallery.children.length > 0;
+  const hasBuiltin = builtinGallery.children.length > 0;
+  if ($("saved-gallery-group")) $("saved-gallery-group").hidden = !hasSaved;
+  if ($("builtin-gallery-group")) $("builtin-gallery-group").hidden = !hasBuiltin;
+  if ($("ts-empty-state")) {
+    $("ts-empty-state").hidden = hasSaved || hasBuiltin;
+    if ($("ts-empty-text")) {
+      $("ts-empty-text").textContent = (activeSourceFilter === "saved" && !items.some(i => i.type === "saved") && !searchFilterQuery.trim())
+        ? "You haven't saved any custom themes yet."
+        : "No themes match your current filter.";
+    }
+  }
+
+  syncNavAndFilterUi(items, visibleItems);
   updateSelectionStyles();
-  for (const record of tileRecords.values()) {
-    if (nearViewport(record.button) && record.fingerprint) renderTile(record);
+  for (const item of visibleItems) {
+    const record = tileRecords.get(item.key);
+    if (record?.button && nearViewport(record.button) && record.fingerprint) renderTile(record);
   }
 }
 
-function setDraft(config, { baseline = config, originTheme = null, themeKey = "", savedId = "" } = {}) {
+function setDraft(config, { baseline = config, originTheme = null, themeKey = "", savedId = "", openPanel = true } = {}) {
   clearCoalescing();
   selectedThemeKey = themeKey;
   editingId = savedId;
   draftOriginTheme = originTheme;
+  tsActiveGradStop = 0;
   writeForm(config);
-  draftBaseline = readForm();
   const normalizedBaseline = { ...DEFAULT_CUSTOM, ...baseline };
-  draftBaseline = Object.fromEntries(Object.keys(FIELD_MAP).map(key => [key, normalizedBaseline[key]]));
+  draftBaseline = {
+    ...Object.fromEntries(Object.keys(FIELD_MAP).map(key => [key, normalizedBaseline[key]])),
+    ...(Array.isArray(normalizedBaseline.gradStops) && normalizedBaseline.gradStops.length >= 2 ? { gradStops: normalizedBaseline.gradStops.slice(0, 4) } : {}),
+    ...(Array.isArray(normalizedBaseline.gradStopOffsets) && normalizedBaseline.gradStopOffsets.length >= 2 ? { gradStopOffsets: normalizedBaseline.gradStopOffsets.slice(0, 4) } : {}),
+    ...(normalizedBaseline.gradType ? { gradType: normalizedBaseline.gradType } : {})
+  };
   draftHistory.initialize(readForm());
   $("theme-editor-title").textContent = String(config.name || "New theme");
+  const activeRecord = tileRecords.get(themeKey);
+  if ($("ts-editor-kicker")) {
+    $("ts-editor-kicker").textContent = savedId ? "Saved Theme" : (themeKey ? "Built-in Preset" : "New Draft");
+  }
+  if ($("ts-editor-meta")) {
+    $("ts-editor-meta").textContent = activeRecord?.catLabel || (savedId ? "Saved Custom Theme" : "Unsaved Draft");
+  }
   $("ts_update").hidden = !editingId;
   $("ts_duplicate").hidden = !editingId;
   $("ts_delete").hidden = !editingId;
   updateSelectionStyles();
-  openEditor();
+  if (openPanel) openEditor();
   renderDraftPreview();
 }
 
@@ -335,6 +589,9 @@ function bindDraftControls() {
           : `change ${element.labels?.[0]?.textContent?.trim().toLowerCase() || "theme colour"}`;
     const historyKey = key || element.id;
     element.addEventListener("input", () => {
+      if (element.id === "ts_name" && $("theme-editor-title")) {
+        $("theme-editor-title").textContent = element.value.trim() || "Untitled theme";
+      }
       renderDraftPreview();
       recordDraftChange(historyKey, label);
     });
@@ -386,16 +643,22 @@ function afterSave(item, status) {
   selectedThemeKey = `saved:${item.id}`;
   draftOriginTheme = null;
   $("theme-editor-title").textContent = String(item.config.name || "New theme");
-  $("theme-editor-title").textContent = String(item.config.name || "New theme");
+  if ($("ts-editor-kicker")) $("ts-editor-kicker").textContent = "Saved Theme";
   $("ts_update").hidden = false;
   $("ts_duplicate").hidden = false;
   $("ts_delete").hidden = false;
   draftBaseline = { ...item.config };
   writeForm(item.config);
   draftHistory.initialize(readForm());
+  if (activeSourceFilter === "builtin") activeSourceFilter = "all";
+  if (activeCategoryFilter !== "all" && inferThemeCategory(item.config, null) !== activeCategoryFilter) {
+    activeCategoryFilter = "all";
+  }
   renderGallery();
+  if ($("ts-editor-meta")) $("ts-editor-meta").textContent = tileRecords.get(selectedThemeKey)?.catLabel || "Saved Custom Theme";
   openEditor();
   renderDraftPreview();
+  tileRecords.get(selectedThemeKey)?.button?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   message(status);
 }
 
@@ -480,6 +743,16 @@ function normalizeImportedTheme(config) {
   normalized.gl = Math.max(0.2, Math.min(0.85, normalized.gl));
   normalized.pa = normalized.pa === true || normalized.pa === "true" || normalized.pa === 1 || normalized.pa === "1";
   normalized.grad = normalized.grad === true || normalized.grad === "true" || normalized.grad === 1 || normalized.grad === "1";
+  if (Array.isArray(config.gradStops) && config.gradStops.length >= 2) {
+    const validStops = config.gradStops.filter(s => typeof s === "string" && /^#[0-9a-f]{6}$/i.test(s)).slice(0, 4);
+    if (validStops.length >= 2) normalized.gradStops = validStops;
+  }
+  if (Array.isArray(config.gradStopOffsets) && config.gradStopOffsets.length >= 2) {
+    normalized.gradStopOffsets = config.gradStopOffsets.slice(0, 4).map(n => Math.max(0, Math.min(100, Math.round(Number(n) || 0))));
+  }
+  if (typeof config.gradType === "string" && ["radial", "triple", "multi", ""].includes(config.gradType)) {
+    if (config.gradType) normalized.gradType = config.gradType;
+  }
   normalized.name = uniqueThemeName(normalized.name, existingThemeNames());
   return normalized;
 }
@@ -541,12 +814,198 @@ function redoDraft() {
 }
 
 function bind() {
+  document.querySelectorAll("[data-ts-filter]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeSourceFilter = btn.dataset.tsFilter || "all";
+      renderGallery();
+    });
+  });
+  document.querySelectorAll("[data-ts-cat]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeCategoryFilter = btn.dataset.tsCat || "all";
+      renderGallery();
+    });
+  });
+  $("ts_search")?.addEventListener("input", event => {
+    searchFilterQuery = event.target.value;
+    renderGallery();
+  });
+  $("ts_search_clear")?.addEventListener("click", () => {
+    searchFilterQuery = "";
+    if ($("ts_search")) {
+      $("ts_search").value = "";
+      $("ts_search").focus();
+    }
+    renderGallery();
+  });
+  $("ts_clear_filters")?.addEventListener("click", () => {
+    activeSourceFilter = "all";
+    activeCategoryFilter = "all";
+    searchFilterQuery = "";
+    if ($("ts_search")) $("ts_search").value = "";
+    renderGallery();
+  });
+  $("ts_empty_new")?.addEventListener("click", newTheme);
+
+  const ensureDraftGradientArrays = () => {
+    const config = readForm();
+    const { stops, offsets, activeRecord } = resolveTsStopsAndOffsets(config);
+    draftGradStops = stops.slice();
+    draftGradOffsets = offsets.slice();
+    if (!draftGradType) {
+      draftGradType = activeRecord?.themeObj?.gradType || (stops.length >= 4 ? "multi" : (stops.length === 3 ? "triple" : ""));
+    }
+    return { stops: draftGradStops, offsets: draftGradOffsets };
+  };
+
+  $("ts-grad-stops-row")?.addEventListener("input", event => {
+    const input = event.target.closest?.("input[data-ts-grad-stop]");
+    if (!input) return;
+    const idx = Number(input.dataset.tsGradStop);
+    if (!/^#[0-9a-f]{6}$/i.test(input.value)) return;
+    const { stops } = ensureDraftGradientArrays();
+    stops[idx] = input.value.toLowerCase();
+    if (idx === 0 && $("ts_gs")) $("ts_gs").value = stops[0];
+    renderTsGradSliderBar({ rebuildSwatches: false });
+    renderDraftPreview();
+    recordDraftChange(`grad-stop:${idx}`, "change gradient colour");
+  });
+  $("ts-grad-stops-row")?.addEventListener("change", event => {
+    const input = event.target.closest?.("input[data-ts-grad-stop]");
+    if (!input) return;
+    finishDraftChange(`grad-stop:${input.dataset.tsGradStop}`);
+  });
+
+  $("ts_grad_add")?.addEventListener("click", () => {
+    const { stops, offsets } = ensureDraftGradientArrays();
+    if (stops.length >= 4) return;
+    const insertAfter = Math.max(0, Math.min(stops.length - 2, tsActiveGradStop));
+    const midHex = blendHex(stops[insertAfter], stops[insertAfter + 1], 0.5);
+    const midPct = Math.round((offsets[insertAfter] + offsets[insertAfter + 1]) / 2);
+    stops.splice(insertAfter + 1, 0, midHex);
+    offsets.splice(insertAfter + 1, 0, midPct);
+    tsActiveGradStop = insertAfter + 1;
+    if (draftGradType !== "radial") {
+      draftGradType = stops.length >= 4 ? "multi" : (stops.length === 3 ? "triple" : "");
+    }
+    renderTsGradSliderBar({ rebuildSwatches: true });
+    renderDraftPreview();
+    recordDraftChange("grad-add", "add gradient colour");
+    finishDraftChange("grad-add");
+  });
+
+  $("ts_grad_remove")?.addEventListener("click", () => {
+    const { stops, offsets } = ensureDraftGradientArrays();
+    if (stops.length <= 2) return;
+    const rmIdx = Math.max(0, Math.min(stops.length - 1, tsActiveGradStop));
+    stops.splice(rmIdx, 1);
+    offsets.splice(rmIdx, 1);
+    tsActiveGradStop = Math.max(0, Math.min(stops.length - 1, rmIdx));
+    if ($("ts_gs")) $("ts_gs").value = stops[0];
+    if (draftGradType !== "radial") {
+      draftGradType = stops.length >= 4 ? "multi" : (stops.length === 3 ? "triple" : "");
+    }
+    renderTsGradSliderBar({ rebuildSwatches: true });
+    renderDraftPreview();
+    recordDraftChange("grad-rem", "remove gradient colour");
+    finishDraftChange("grad-rem");
+  });
+
+  $("ts-grad-slider-bar")?.addEventListener("pointerdown", event => {
+    const bar = $("ts-grad-slider-bar");
+    const midEl = event.target.closest?.("[data-ts-grad-mid]");
+    const thumbEl = event.target.closest?.("[data-ts-grad-thumb]");
+    const rect = bar.getBoundingClientRect();
+    const { stops, offsets } = ensureDraftGradientArrays();
+
+    if (midEl) {
+      const mIdx = Number(midEl.dataset.tsGradMid);
+      const startLeft = offsets[mIdx];
+      const startRight = offsets[mIdx + 1];
+      const initialMid = (startLeft + startRight) / 2;
+      const updateMid = clientX => {
+        const pct = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+        const delta = pct - initialMid;
+        offsets[mIdx] = Math.max(0, Math.min(100, Math.round(startLeft + delta)));
+        offsets[mIdx + 1] = Math.max(0, Math.min(100, Math.round(startRight + delta)));
+        renderTsGradSliderBar({ rebuildSwatches: false });
+        renderDraftPreview();
+        recordDraftChange("grad-mid", "adjust gradient midpoint");
+      };
+      bar.setPointerCapture?.(event.pointerId);
+      const onMove = ev => updateMid(ev.clientX);
+      const onUp = () => {
+        bar.removeEventListener("pointermove", onMove);
+        bar.removeEventListener("pointerup", onUp);
+        bar.removeEventListener("pointercancel", onUp);
+        finishDraftChange("grad-mid");
+      };
+      bar.addEventListener("pointermove", onMove);
+      bar.addEventListener("pointerup", onUp);
+      bar.addEventListener("pointercancel", onUp);
+      return;
+    }
+
+    if (!thumbEl && stops.length < 4) {
+      const clickPct = Math.max(0, Math.min(100, Math.round(((event.clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+      let insertAt = stops.length;
+      for (let i = 0; i < offsets.length; i++) {
+        if (clickPct < offsets[i]) { insertAt = i; break; }
+      }
+      const leftIdx = Math.max(0, insertAt - 1);
+      const rightIdx = Math.min(stops.length - 1, insertAt);
+      const span = Math.max(1, offsets[rightIdx] - offsets[leftIdx]);
+      const t = Math.max(0, Math.min(1, (clickPct - offsets[leftIdx]) / span));
+      const newHex = blendHex(stops[leftIdx], stops[rightIdx], t);
+      stops.splice(insertAt, 0, newHex);
+      offsets.splice(insertAt, 0, clickPct);
+      tsActiveGradStop = insertAt;
+      if (draftGradType !== "radial") {
+        draftGradType = stops.length >= 4 ? "multi" : (stops.length === 3 ? "triple" : "");
+      }
+      renderTsGradSliderBar({ rebuildSwatches: true });
+      renderDraftPreview();
+      recordDraftChange("grad-add", "add gradient colour");
+      finishDraftChange("grad-add");
+      return;
+    }
+
+    let idx = thumbEl ? Number(thumbEl.dataset.tsGradThumb) : 0;
+    if (!thumbEl) {
+      const clickPct = Math.max(0, Math.min(100, Math.round(((event.clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+      let bestDist = Infinity;
+      offsets.forEach((p, i) => {
+        const d = Math.abs(p - clickPct);
+        if (d < bestDist) { bestDist = d; idx = i; }
+      });
+    }
+    tsActiveGradStop = idx;
+    renderTsGradSliderBar({ rebuildSwatches: false });
+    const updatePos = clientX => {
+      const pct = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+      offsets[idx] = pct;
+      renderTsGradSliderBar({ rebuildSwatches: false });
+      renderDraftPreview();
+      recordDraftChange("grad-pos", "slide gradient colour");
+    };
+    bar.setPointerCapture?.(event.pointerId);
+    const onMove = ev => updatePos(ev.clientX);
+    const onUp = () => {
+      bar.removeEventListener("pointermove", onMove);
+      bar.removeEventListener("pointerup", onUp);
+      bar.removeEventListener("pointercancel", onUp);
+      finishDraftChange("grad-pos");
+    };
+    bar.addEventListener("pointermove", onMove);
+    bar.addEventListener("pointerup", onUp);
+    bar.addEventListener("pointercancel", onUp);
+  });
   $("ts_sample").addEventListener("change", () => {
     for (const record of tileRecords.values()) {
-      if (nearViewport(record.button) || record.key === selectedThemeKey) renderTile(record);
+      if (record.button?.isConnected && (nearViewport(record.button) || record.key === selectedThemeKey)) renderTile(record);
     }
     if (selectedThemeKey) renderDraftPreview();
-    else if (!$("theme-editor").hidden) renderDraftPreview();
+    else renderDraftPreview();
   });
   $("ts_new_btn").addEventListener("click", newTheme);
   $("ts_save_new").addEventListener("click", saveAsNewTheme);
@@ -563,6 +1022,7 @@ function bind() {
     if (file) importTheme(file);
     event.target.value = "";
   });
+  window.addEventListener("resize", updateSelectionStyles);
   window.addEventListener("beforeunload", event => {
     if (!isDraftDirty()) return;
     event.preventDefault();
@@ -582,6 +1042,16 @@ function init() {
   draftHistory.initialize(readForm());
   bind();
   renderGallery();
+  const initialRecord = tileRecords.get("builtin:cream") || tileRecords.values().next().value;
+  if (initialRecord) {
+    setDraft({ ...initialRecord.config }, {
+      baseline: { ...initialRecord.config },
+      originTheme: initialRecord.type === "builtin" ? initialRecord.themeObj : null,
+      themeKey: initialRecord.key,
+      savedId: initialRecord.type === "saved" ? initialRecord.id : "",
+      openPanel: !window.matchMedia("(max-width: 960px)").matches
+    });
+  }
   updateHistoryControls();
 }
 

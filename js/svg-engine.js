@@ -9,6 +9,81 @@ import { renderQrSvgMarkup } from "./qr.mjs?v=phase10j";
 export { SKINDS, STAMPS };
 
 export const CW = 170;
+export const PAPER_PATTERNS = Object.freeze([
+  { id: "none", name: "None" },
+  { id: "wave", name: "Waves" },
+  { id: "halftone", name: "Halftone" },
+  { id: "hatching", name: "Hatching" },
+  { id: "crosshatch", name: "Crosshatch" },
+  { id: "linen", name: "Linen" },
+  { id: "stripes", name: "Stripes" },
+  { id: "grid", name: "Grid" },
+  { id: "herringbone", name: "Chevron" }
+]);
+const VALID_PAPER_PATTERNS = new Set(PAPER_PATTERNS.map(p => p.id));
+
+function paperPatternMarkup(patternId, pid, strokeCol, strokeScale = 1) {
+  const sw = (w) => (w * strokeScale).toFixed(2);
+  switch (patternId) {
+    case "wave":
+      return `<pattern id="${pid}" width="18" height="8" patternUnits="userSpaceOnUse"><path d="M0 4Q4.5 1 9 4T18 4" fill="none" stroke="${strokeCol}" stroke-width="${sw(.45)}"/></pattern>`;
+    case "halftone":
+      return `<pattern id="${pid}" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="${sw(.72)}" fill="${strokeCol}"/><circle cx="4.5" cy="4.5" r="${sw(.72)}" fill="${strokeCol}"/></pattern>`;
+    case "hatching":
+      return `<pattern id="${pid}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 3H6" stroke="${strokeCol}" stroke-width="${sw(.42)}" fill="none"/></pattern>`;
+    case "crosshatch":
+      return `<pattern id="${pid}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 3.5H7M3.5 0V7" stroke="${strokeCol}" stroke-width="${sw(.38)}" fill="none"/></pattern>`;
+    case "linen":
+      return `<pattern id="${pid}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 2H4M4 6H8M2 4V8M6 0V4" stroke="${strokeCol}" stroke-width="${sw(.45)}" fill="none" stroke-linecap="square"/></pattern>`;
+    case "stripes":
+      return `<pattern id="${pid}" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M2.5 0V5" stroke="${strokeCol}" stroke-width="${sw(.42)}" fill="none"/></pattern>`;
+    case "grid":
+      return `<pattern id="${pid}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M8 0H0V8" stroke="${strokeCol}" stroke-width="${sw(.35)}" fill="none"/></pattern>`;
+    case "herringbone":
+      return `<pattern id="${pid}" width="10" height="8" patternUnits="userSpaceOnUse"><path d="M0 6L5 2L10 6" stroke="${strokeCol}" stroke-width="${sw(.45)}" fill="none" stroke-linejoin="round"/></pattern>`;
+    default:
+      return "";
+  }
+}
+
+export function renderPaperPatternSwatchSvg(patternId, theme = {}, scope = "sw") {
+  const bg = theme.bg || "#f2eadb";
+  const isDark = lum(bg) < 0.45;
+  const strokeCol = isDark ? "#ffffff" : "#261b12";
+  const pid = `pp-${scope}-${patternId}-${isDark ? "d" : "l"}`;
+  if (patternId === "none" || !VALID_PAPER_PATTERNS.has(patternId)) {
+    return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true"><rect width="48" height="34" rx="3" fill="${bg}"/><path d="M12 25L36 9" stroke="${strokeCol}" stroke-opacity=".45" stroke-width="1.4" stroke-dasharray="3 2.5"/></svg>`;
+  }
+  const def = paperPatternMarkup(patternId, pid, strokeCol, 1.5);
+  return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true"><defs>${def}</defs><rect width="48" height="34" rx="3" fill="${bg}"/><rect width="48" height="34" rx="3" fill="url(#${pid})" opacity=".65"/></svg>`;
+}
+
+function renderPaperPatternBg({ uid, CW, CH, bl = 0, bgHex = "#f2eadb", paperPattern = "none", paperPatternOpacity = 24 }) {
+  const pat = VALID_PAPER_PATTERNS.has(paperPattern) ? paperPattern : "none";
+  const patOp = Math.max(0, Math.min(100, Number(paperPatternOpacity ?? 24) || 0));
+  if (pat === "none" || patOp <= 0) return { def: "", overlay: "" };
+  const dkp = lum(bgHex) < 0.45;
+  const patCol = dkp ? "#ffffff" : "#261b12";
+  const bx = -bl, by = -bl, bw = CW + 2 * bl, bh = CH + 2 * bl;
+  return {
+    def: paperPatternMarkup(pat, `ppat${uid}`, patCol),
+    overlay: `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="url(#ppat${uid})" opacity="${(patOp / 100 * 0.42).toFixed(2)}" pointer-events="none"/>`
+  };
+}
+
+function renderPaperSurfaceFx({ uid, CW, CH, bgHex = "#f2eadb", grain = 0, edgeWear = 0, scuffs = 0, scuffRotation = 0, seedBase = 5 }) {
+  if (!grain && !edgeWear && !scuffs) return "";
+
+  const dkp = lum(bgHex) < 0.45;
+  const tcol = dkp ? "#fff" : "#3a2a18";
+  const tr = dkp ? 1 : 0.15, tg = dkp ? 1 : 0.1, tb = dkp ? 1 : 0.05;
+  let texDefs = "";
+  if (grain) texDefs += `<filter id="gr${uid}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="${seedBase}" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 ${tr} 0 0 0 0 ${tg} 0 0 0 0 ${tb} 1.6 0 0 0 -.45"/><feComposite in2="SourceAlpha" operator="in"/></filter>`;
+  if (scuffs) texDefs += `<filter id="sc${uid}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".012 .7" numOctaves="2" seed="${seedBase + 4}" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 ${tr} 0 0 0 0 ${tg} 0 0 0 0 ${tb} 7 0 0 0 -4.1"/><feComposite in2="SourceAlpha" operator="in"/></filter>`;
+  if (edgeWear) texDefs += `<filter id="ew${uid}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter>`;
+
+  return `<g clip-path="url(#ck${uid})" pointer-events="none">${texDefs ? `<defs>${texDefs}</defs>` : ""}${grain ? `<rect width="${CW}" height="${CH}" fill="#000" filter="url(#gr${uid})" opacity="${(grain / 100 * 0.55).toFixed(2)}"/>` : ""}${edgeWear ? `<rect width="${CW}" height="${CH}" fill="none" stroke="${tcol}" stroke-width="12" filter="url(#ew${uid})" opacity="${(edgeWear / 100 * 0.55).toFixed(2)}"/>` : ""}${scuffs ? `<g transform="rotate(${scuffRotation} ${CW / 2} ${CH / 2})"><rect x="-60" y="-60" width="${CW + 120}" height="${CH + 120}" fill="#000" filter="url(#sc${uid})" opacity="${(scuffs / 100 * 0.7).toFixed(2)}"/></g>` : ""}</g>`;
+}
 export const SIZES = {
   ticket: [59.97, 84.31],
   poker:  [63.5, 88.9],
@@ -79,27 +154,21 @@ export function titleLayout(title, font, maxWidth = 136, scale = 1) {
   return { lines: twoLines, size, wrapped };
 }
 
+export function separateSubtitleLinesLayout(line1, line2, maxSize = 5.8, maxWidth = 96, k = 0.64) {
+  const lines = [String(line1 || "").trim(), String(line2 || "").trim()].filter(Boolean);
+  if (!lines.length) return { lines: [""], size: maxSize, wrapped: false };
+  const size = Math.max(3.6, Math.min(maxSize, ...lines.map(l => Number(fit(l, maxSize, maxWidth, k)))));
+  return { lines, size, wrapped: lines.length > 1 };
+}
+
 export function subtitleLayout(text, maxSize = 5.8, maxWidth = 96, k = 0.64) {
   const clean = String(text || "").trim();
   if (!clean) return { lines: [""], size: maxSize, wrapped: false };
   const singleSize = Number(fit(clean, maxSize, maxWidth, k));
   if (singleSize >= maxSize - 0.35) return { lines: [clean], size: singleSize, wrapped: false };
 
-  // Target slightly relaxed ~4.9pt before wrapping; prefer clean break after " // " when both sides fit cleanly
   const targetSize = Math.max(4.6, maxSize - 0.6);
   const maxChars = Math.max(10, Math.floor(maxWidth / (targetSize * k)));
-  const sepIdx = clean.indexOf(" // ");
-  if (sepIdx > 0) {
-    const left = clean.slice(0, sepIdx + 3).trim();
-    const right = clean.slice(sepIdx + 4).trim();
-    if (left && right && left.length <= maxChars && right.length <= maxChars) {
-      const size = Math.max(3.6, Math.min(maxSize,
-        Number(fit(left, maxSize, maxWidth, k)),
-        Number(fit(right, maxSize, maxWidth, k))
-      ));
-      return { lines: [left, right], size, wrapped: true };
-    }
-  }
 
   const { lines, twoLines, wrapped } = wrapToTwoLines(clean, maxChars);
   // If remainder truncated beyond 2 lines at targetChars, relax per-line char capacity evenly across 2 lines
@@ -440,7 +509,9 @@ export function resolveCardRenderOptions(c0 = {}, cfg = {}) {
     : (Array.isArray(cfg.quickColors?.gradStops) && cfg.quickColors.gradStops.length >= 2 ? cfg.quickColors.gradStops : null);
   const gradOffsetsRaw = Array.isArray(c0.gradStopOffsets) && c0.gradStopOffsets.length >= 2
     ? c0.gradStopOffsets
-    : (Array.isArray(cfg.gradStopOffsets) && cfg.gradStopOffsets.length >= 2 ? cfg.gradStopOffsets : null);
+    : (Array.isArray(cfg.gradStopOffsets) && cfg.gradStopOffsets.length >= 2
+      ? cfg.gradStopOffsets
+      : (Array.isArray(theme?.gradStopOffsets) && theme.gradStopOffsets.length >= 2 ? theme.gradStopOffsets : null));
   return {
     theme,
     resolvedBorder,
@@ -467,6 +538,8 @@ export function resolveCardRenderOptions(c0 = {}, cfg = {}) {
     scuffRotation: c0.scuffRotation !== undefined && c0.scuffRotation !== "" && Number.isFinite(Number(c0.scuffRotation))
       ? Number(c0.scuffRotation)
       : (cfg.scuffRotation !== undefined && cfg.scuffRotation !== "" && Number.isFinite(Number(cfg.scuffRotation)) ? Number(cfg.scuffRotation) : null),
+    paperPattern: VALID_PAPER_PATTERNS.has(c0.paperPattern) ? c0.paperPattern : (VALID_PAPER_PATTERNS.has(cfg.paperPattern) ? cfg.paperPattern : "none"),
+    paperPatternOpacity: c0.paperPatternOpacity ?? cfg.paperPatternOpacity ?? 24,
     cornerHardware: normalizeCornerHardware(c0.cornerHardware || cfg.cornerHardware || "none", "none")
   };
 }
@@ -480,20 +553,32 @@ export function renderNfcBadge({ CW, D = 0, accent, theme = {}, style = "", with
     ? style
     : (withYt ? "ytmusic" : "nfc");
 
-  // Compact NFC contactless N-wave chip glyph (never plain Wi-Fi arcs)
-  const compactChip = `<rect x="6.8" y="-4.6" width="10.2" height="9.2" rx="2" fill="none" stroke="${accent}" stroke-width=".8"/><path d="M9.1 2V-2L12.1 2V-2" fill="none" stroke="${accent}" stroke-width=".85" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.6 -2.2A2.8 2.8 0 0 1 13.6 2.2" fill="none" stroke="${accent}" stroke-width=".8" stroke-linecap="round"/>`;
+  // Open circular ring + 3 contactless wave arcs matching the NFC reference mark.
+  // Outer ring R=8.0 centered at (0, 0); 3 waves centered at (-2.0, 0) sweeping +-44deg.
+  const waveArcs = [
+    "M-0.20 -1.74A2.5 2.5 0 0 1 -0.20 1.74",
+    "M1.24 -3.13A4.5 4.5 0 0 1 1.24 3.13",
+    "M2.68 -4.52A6.5 6.5 0 0 1 2.68 4.52"
+  ].map(d => `<path d="${d}" fill="none" stroke="${accent}" stroke-width=".92" stroke-linecap="round"/>`).join("");
 
+  const outerArc = mode === "nfc"
+    ? "M-6.30 -4.93A8.0 8.0 0 1 1 -6.30 4.93"
+    : "M-5.14 -6.13A8.0 8.0 0 1 1 -5.14 6.13";
+  const ringMarkup = `<path d="${outerArc}" fill="none" stroke="${accent}" stroke-width=".96" stroke-linecap="round"/>${waveArcs}`;
+
+  let leftMark = "";
   if (mode === "ytmusic") {
-    return `<g class="nfc-badge nfc-ytmusic" transform="translate(${anchorX} ${resolvedY})${scaleAttr} translate(-18 0)"><circle r="5.6" fill="${theme.nc || "#d9322f"}"/><circle r="4" fill="none" stroke="${theme.np || "#fff"}" stroke-width=".7"/><path d="M-1.2 -2L2 0L-1.2 2Z" fill="${theme.np || "#fff"}"/>${compactChip}</g>`;
+    leftMark = `<g transform="translate(-7.2 0)"><circle r="4.0" fill="${theme.nc || "#d9322f"}"/><circle r="2.82" fill="none" stroke="${theme.np || "#fff"}" stroke-width=".58"/><path d="M-.88 -1.42L1.52 0L-.88 1.42Z" fill="${theme.np || "#fff"}"/></g>`;
+  } else if (mode === "spotify") {
+    leftMark = `<g transform="translate(-7.2 0)"><circle r="4.0" fill="#1db954"/><path d="M-1.95 -1.08Q.1 -1.92 2.05 -.7" fill="none" stroke="#fff" stroke-width=".8" stroke-linecap="round"/><path d="M-1.62 .14Q.1 -.56 1.75 .44" fill="none" stroke="#fff" stroke-width=".68" stroke-linecap="round"/><path d="M-1.26 1.28Q.1 .72 1.42 1.5" fill="none" stroke="#fff" stroke-width=".58" stroke-linecap="round"/></g>`;
+  } else if (mode === "applemusic") {
+    leftMark = `<g transform="translate(-7.2 0)"><rect x="-3.9" y="-3.9" width="7.8" height="7.8" rx="1.9" fill="#fa243c"/><path d="M-.8 1.55V-1.5L1.82 -2.0V1.05" fill="none" stroke="#fff" stroke-width=".78" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="-1.38" cy="1.6" rx=".92" ry=".68" fill="#fff"/><ellipse cx="1.22" cy="1.1" rx=".92" ry=".68" fill="#fff"/></g>`;
+  } else {
+    leftMark = `<text x="-1.8" y="1.8" text-anchor="end" fill="${accent}" stroke="none" font-size="5.2" font-weight="800" letter-spacing=".22" ${FT}>NFC</text>`;
   }
-  if (mode === "spotify") {
-    return `<g class="nfc-badge nfc-spotify" transform="translate(${anchorX} ${resolvedY})${scaleAttr} translate(-18 0)"><circle r="5.6" fill="#1db954"/><path d="M-2.7 -1.5Q.1 -2.7 2.9 -1.0" fill="none" stroke="#fff" stroke-width="1.05" stroke-linecap="round"/><path d="M-2.3 .2Q.1 -.8 2.5 .6" fill="none" stroke="#fff" stroke-width=".9" stroke-linecap="round"/><path d="M-1.8 1.8Q.1 1.0 2.0 2.1" fill="none" stroke="#fff" stroke-width=".78" stroke-linecap="round"/>${compactChip}</g>`;
-  }
-  if (mode === "applemusic") {
-    return `<g class="nfc-badge nfc-applemusic" transform="translate(${anchorX} ${resolvedY})${scaleAttr} translate(-18 0)"><rect x="-5.6" y="-5.6" width="11.2" height="11.2" rx="2.6" fill="#fa243c"/><path d="M-1.1 2.2V-2.1L2.6 -2.8V1.5" fill="none" stroke="#fff" stroke-width="1.0" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="-1.9" cy="2.3" rx="1.25" ry=".95" fill="#fff"/><ellipse cx="1.8" cy="1.6" rx="1.25" ry=".95" fill="#fff"/>${compactChip}</g>`;
-  }
-  // Standalone fixed NFC tag badge: [ (∿N) NFC ]
-  return `<g class="nfc-badge nfc-only" transform="translate(${anchorX} ${resolvedY})${scaleAttr}"><rect x="-18.5" y="-5.2" width="19" height="10.4" rx="2.4" fill="none" stroke="${accent}" stroke-width=".9"/><path d="M-15.6 2.3V-2.3L-12.1 2.3V-2.3" fill="none" stroke="${accent}" stroke-width=".9" stroke-linecap="round" stroke-linejoin="round"/><path d="M-10.7 -2.4A3.1 3.1 0 0 1 -10.7 2.4" fill="none" stroke="${accent}" stroke-width=".85" stroke-linecap="round"/><text x="-1.3" y="1.6" text-anchor="end" fill="${accent}" stroke="none" font-size="4.3" font-weight="800" letter-spacing=".25" ${FT}>NFC</text></g>`;
+
+  const cls = mode === "nfc" ? "nfc-only" : `nfc-${mode}`;
+  return `<g class="nfc-badge ${cls}" transform="translate(${(anchorX - 8.0).toFixed(2)} ${resolvedY})${scaleAttr}">${ringMarkup}${leftMark}</g>`;
 }
 
 function cropMarksSvg({ CW, CH, bl, isVisiting = false, MX = 24, MY = 24 }) {
@@ -669,19 +754,28 @@ export function renderCard(c0, i, cfg) {
   const tf = resolved.titleFont;
   const sf = resolved.subFont;
   const subScale = resolved.subScale || 1;
-  const lumB = lum(T.bg), dkp = lumB < 0.45, tcol = dkp ? "#fff" : "#3a2a18";
-  const tr = dkp ? 1 : 0.15, tg = dkp ? 1 : 0.1, tb = dkp ? 1 : 0.05;
-
   const grVal = resolved.grain, ewVal = resolved.edgeWear, scVal = resolved.scuffs;
   const scAngle = resolved.scuffRotation !== null ? resolved.scuffRotation : Math.round(rn(5) * 60 - 30);
-  let texDefs = "";
-  if (grVal) texDefs += `<filter id="gr${i}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="${i + 5}" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 ${tr} 0 0 0 0 ${tg} 0 0 0 0 ${tb} 1.6 0 0 0 -.45"/><feComposite in2="SourceAlpha" operator="in"/></filter>`;
-  if (scVal) texDefs += `<filter id="sc${i}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".012 .7" numOctaves="2" seed="${i + 9}" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 ${tr} 0 0 0 0 ${tg} 0 0 0 0 ${tb} 7 0 0 0 -4.1"/><feComposite in2="SourceAlpha" operator="in"/></filter>`;
-  if (ewVal) texDefs += `<filter id="ew${i}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter>`;
-
-  const tex = (grVal || ewVal || scVal)
-    ? `<g clip-path="url(#ck${i})" pointer-events="none">${texDefs ? `<defs>${texDefs}</defs>` : ""}${grVal ? `<rect width="${CW}" height="${CH}" fill="#000" filter="url(#gr${i})" opacity="${(grVal / 100 * 0.55).toFixed(2)}"/>` : ""}${ewVal ? `<rect width="${CW}" height="${CH}" fill="none" stroke="${tcol}" stroke-width="12" filter="url(#ew${i})" opacity="${(ewVal / 100 * 0.55).toFixed(2)}"/>` : ""}${scVal ? `<g transform="rotate(${scAngle} ${CW / 2} ${CH / 2})"><rect x="-60" y="-60" width="${CW + 120}" height="${CH + 120}" fill="#000" filter="url(#sc${i})" opacity="${(scVal / 100 * 0.7).toFixed(2)}"/></g>` : ""}</g>`
-    : "";
+  const paperPat = renderPaperPatternBg({
+    uid: i,
+    CW,
+    CH,
+    bl,
+    bgHex: T.bg,
+    paperPattern: resolved.paperPattern,
+    paperPatternOpacity: resolved.paperPatternOpacity
+  });
+  const tex = renderPaperSurfaceFx({
+    uid: i,
+    CW,
+    CH,
+    bgHex: T.bg,
+    grain: grVal,
+    edgeWear: ewVal,
+    scuffs: scVal,
+    scuffRotation: scAngle,
+    seedBase: i + 5
+  });
 
   let nfc = cardNfc
     ? renderNfcBadge({
@@ -706,7 +800,7 @@ export function renderCard(c0, i, cfg) {
   const isAlbum = c0.kind === "album";
   const gl = isAlbum
     ? (String(c0.loc || "").trim() || String(c0.genre || "").trim() || "Artist")
-    : `${c.genre} // ${c.loc}`;
+    : `${c.genre} · ${c.loc}`;
   const defaultLeftMargin = `${c0.year || "0000"}-${c0.code || abbr(isAlbum ? (c0.loc || c0.title) : c0.title) || "XXXX"}`;
   const customLeft = c0.leftMargin !== undefined ? String(c0.leftMargin) : (cfg.leftMargin !== undefined ? String(cfg.leftMargin) : "");
   const leftMarginText = customLeft.trim() ? customLeft.trim() : defaultLeftMargin;
@@ -864,10 +958,10 @@ export function renderCard(c0, i, cfg) {
       ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="none" stroke="${T.frame}" stroke-width=".85"/>`
       : "";
     return `<g data-ci="${i}" data-kind="visiting" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})">
-     <defs>${gradDef}${inkFilter("ink" + i, i + 3, resolved.stampWear)}${borderDefs}${grayDef}${halftoneDef}
+     <defs>${gradDef}${paperPat.def}${inkFilter("ink" + i, i + 3, resolved.stampWear)}${borderDefs}${grayDef}${halftoneDef}
      <clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath>
      <clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs>
-     <g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}</g>
+     <g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>
      ${borderRendered.markup}${sc}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}${vcPhotoBorder}${tp}
      ${vcTextMarkup}${vcQr}${vcNfc}${tex}${stamp}${extraStampsMarkup}${drag}${mk}${stampUi}</g>`;
   }
@@ -883,13 +977,15 @@ export function renderCard(c0, i, cfg) {
       ? titleLines.map((line, lineIndex) => `<text x="${tx}" y="${(185 + lineIndex * 12 + D).toFixed(1)}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}">${esc(line)}</text>`).join("")
       : `<text x="${tx}" y="${187 + D}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}">${esc(titleLines[0])}</text>`;
     const minimalSubY = titleLayoutResult.wrapped ? 210 + D : 200 + D;
-    const minSubLayout = subtitleLayout(gl, 5.4 * subScale, tcn ? 120 : 136, sf.k || 0.64);
+    const minSubLayout = isAlbum
+      ? subtitleLayout(gl, 5.4 * subScale, tcn ? 120 : 136, sf.k || 0.64)
+      : separateSubtitleLinesLayout(c.genre, c.loc, 5.4 * subScale, tcn ? 120 : 136, sf.k || 0.64);
     const minimalSubMarkup = minSubLayout.wrapped
       ? minSubLayout.lines.map((line, li) => `<text x="${tx}" y="${(minimalSubY + li * 7.5).toFixed(1)}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${minSubLayout.size.toFixed(1)}" font-weight="${sf.w || 500}" letter-spacing=".3">${esc(line)}</text>`).join("")
-      : `<text x="${tx}" y="${minimalSubY}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${fit(gl, 5.4 * subScale, tcn ? 120 : 136, sf.k || 0.64)}" font-weight="${sf.w || 500}" letter-spacing=".3">${esc(gl)}</text>`;
+      : `<text x="${tx}" y="${minimalSubY}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${minSubLayout.size.toFixed(1)}" font-weight="${sf.w || 500}" letter-spacing=".3">${esc(minSubLayout.lines[0])}</text>`;
     const minimalAccentLine = `<path d="M${tcn ? CW / 2 - 10 : 17} ${169 + D}h20" stroke="${ink}" stroke-opacity=".28" stroke-width=".6" fill="none"/>`;
     const minimalCornerHw = c0.cornerHardware ? renderCornerHardware({ style: c0.cornerHardware, index: i, CW, CH, accent: A, theme: T }) : "";
-    return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${minimalBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}</g>${minimalBorderMarkup}${minimalCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}${minimalAccentLine}${minimalTitleMarkup}${minimalSubMarkup}<text x="${tx}" y="${CH - 14}"${ta} fill="${mute}" font-size="5" font-weight="500" letter-spacing=".6" ${FT}>${esc(c.year)}</text>${nfc}${tex}${drag}${mk}</g>`;
+    return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${minimalBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${minimalBorderMarkup}${minimalCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}${minimalAccentLine}${minimalTitleMarkup}${minimalSubMarkup}<text x="${tx}" y="${CH - 14}"${ta} fill="${mute}" font-size="5" font-weight="500" letter-spacing=".6" ${FT}>${esc(c.year)}</text>${nfc}${tex}${drag}${mk}</g>`;
   }
 
   if (isPolaroid) {
@@ -913,21 +1009,23 @@ export function renderCard(c0, i, cfg) {
       : (c0.year === "" ? "" : String(c.year));
     const yearMarkup = polaroidBottomText ? `<text x="${CW / 2}" y="${yearY}" text-anchor="middle" fill="${mute}" opacity=".85" font-family="${sf.f || tf.f}" font-weight="${sf.w || tf.w}" font-size="${((tf.ys || 8) * subScale).toFixed(1)}" letter-spacing="1.2">${esc(polaroidBottomText)}</text>` : "";
     const polaroidCornerHw = c0.cornerHardware ? renderCornerHardware({ style: c0.cornerHardware, index: i, CW, CH, accent: A, theme: T }) : "";
-    return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${polaroidBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}</g>${polaroidBorderMarkup}${polaroidCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="none" stroke="${T.frame}" stroke-width=".7"/><path d="M${PX + 0.5} ${PB - 0.5}V${PY + 0.5}H${PX + PS - 0.5}" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1.1"/>${polaroidTitleMarkup}${yearMarkup}${nfc}${tex}${drag}${mk}</g>`;
+    return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${polaroidBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${polaroidBorderMarkup}${polaroidCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="none" stroke="${T.frame}" stroke-width=".7"/><path d="M${PX + 0.5} ${PB - 0.5}V${PY + 0.5}H${PX + PS - 0.5}" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1.1"/>${polaroidTitleMarkup}${yearMarkup}${nfc}${tex}${drag}${mk}</g>`;
   }
 
-  const subLayout = subtitleLayout(gl, 5.8 * subScale, tcn ? 72 : 96, sf.k || 0.64);
+  const subLayout = isAlbum
+    ? subtitleLayout(gl, 5.8 * subScale, tcn ? 72 : 96, sf.k || 0.64)
+    : separateSubtitleLinesLayout(c.genre, c.loc, 5.8 * subScale, tcn ? 72 : 96, sf.k || 0.64);
   const subMarkup = subLayout.wrapped
     ? subLayout.lines.map((line, li) => `<text x="${tx}" y="${(213 + li * 8).toFixed(1)}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${subLayout.size.toFixed(1)}" font-weight="${sf.w || 700}" letter-spacing=".4">${U(line)}</text>`).join("")
-    : `<text x="${tx}" y="214"${ta} fill="${mute}" font-family="${sf.f}" font-size="${fit(gl, 5.8 * subScale, tcn ? 72 : 96, sf.k || 0.64)}" font-weight="${sf.w || 700}" letter-spacing=".4">${U(gl)}</text>`;
+    : `<text x="${tx}" y="214"${ta} fill="${mute}" font-family="${sf.f}" font-size="${subLayout.size.toFixed(1)}" font-weight="${sf.w || 700}" letter-spacing=".4">${U(subLayout.lines[0])}</text>`;
 
   const passLabel = cardPass.trim() ? cardPass.trim() : (isAlbum ? "ALBUM PASS" : "AUDIO PASS");
 
   return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})">
-   <defs>${gradDef}${inkFilter("ink" + i, i + 3, resolved.stampWear)}${borderDefs}${grayDef}${halftoneDef}
+   <defs>${gradDef}${paperPat.def}${inkFilter("ink" + i, i + 3, resolved.stampWear)}${borderDefs}${grayDef}${halftoneDef}
    <clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath>
    <clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs>
-   <g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}</g>
+   <g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>
    ${borderRendered.markup}${sc}
    <text x="17" y="11.5" fill="${A}" font-size="5.2" font-weight="800" letter-spacing=".5" ${FT}>${U(cardAdmit)}</text>
    <text x="${CW - 17}" y="11.5" text-anchor="end" fill="${ink}" font-size="5.2" font-weight="800" letter-spacing=".4" ${FT}>${U(cardDoors)}</text>
@@ -960,80 +1058,143 @@ export function renderCardBack(slotIndex, cfg) {
   const T = resolved.theme;
   const U = T.fixed || T.frame || T.ink;
   const uid = `bk${slotIndex}`;
-  const bgF = T.grad ? `url(#bgg${uid})` : T.bg;
-  const gradDef = T.grad
-    ? renderGradDef(T, uid, CH, resolved.gradientAngle, resolved.gradientSpread, 35, 0.72, resolved.gradEnd, true, resolved.gradMode, resolved.gradStops, resolved.gradStopOffsets)
-    : "";
-  const waveMarkup = renderWaveOverlay(T, resolved.gradMode, CH, bl, U);
 
-  // Unified border & stamp colour selection for card backs
-  const colorMode = cfg.cardBackLogoColorMode || "theme";
-  const customHex = HEX6_RE.test(String(cfg.cardBackLogoColor || "").trim())
-    ? String(cfg.cardBackLogoColor).trim().toLowerCase()
-    : U;
-  const stampInkFallback = HEX6_RE.test(String(cfg.stampColor || "").trim())
-    ? String(cfg.stampColor).trim().toLowerCase()
-    : U;
-  const stampModeColor = cfg.stampAuto ? (T.fixed || stampInkFallback) : stampInkFallback;
-  const unifiedBackColor = colorMode === "custom"
-    ? customHex
-    : (colorMode === "ink"
-        ? (T.ink || U)
-        : (colorMode === "frame"
-            ? (T.frame || U)
-            : (colorMode === "mute"
-                ? (T.mute || U)
-                : (colorMode === "stamp" ? stampModeColor : U))));
+  // Back background colour: theme paper/gradient, solid custom hex, or custom back gradient
+  const backBgMode = cfg.cardBackBgMode || "theme";
+  const customBgHex = HEX6_RE.test(String(cfg.cardBackBgColor || "").trim())
+    ? String(cfg.cardBackBgColor).trim().toLowerCase()
+    : T.bg;
+  const backGradStops = Array.isArray(cfg.cardBackGradStops) && cfg.cardBackGradStops.length >= 2
+    ? cfg.cardBackGradStops.map(s => String(s || "").trim().toLowerCase()).filter(s => HEX6_RE.test(s)).slice(0, 4)
+    : [];
+  const validBackStops = backGradStops.length >= 2 ? backGradStops : [T.gs || "#0b0b10", U || "#ff5a36"];
+  const backGradOffsets = Array.isArray(cfg.cardBackGradStopOffsets) && cfg.cardBackGradStopOffsets.length === validBackStops.length
+    ? cfg.cardBackGradStopOffsets
+    : null;
+  const backGradMode = cfg.cardBackGradMode || "linear";
+  const backGradAngle = cfg.cardBackGradAngle ?? resolved.gradientAngle ?? 180;
+  const backGradSpread = cfg.cardBackGradSpread ?? resolved.gradientSpread ?? 32;
+
+  const useCustomBg = backBgMode === "custom";
+  const useCustomGrad = backBgMode === "gradient";
+  const effectivePaperHex = useCustomBg ? customBgHex : (useCustomGrad ? validBackStops[0] : T.bg);
+  const effectiveBackTheme = useCustomBg
+    ? { ...T, bg: customBgHex }
+    : (useCustomGrad ? { ...T, bg: validBackStops[0], grad: 1, gradStops: validBackStops, gs: validBackStops[0], gradType: backGradMode === "linear" ? "" : backGradMode } : T);
+  const bgF = useCustomBg ? customBgHex : ((useCustomGrad || T.grad) ? `url(#bgg${uid})` : T.bg);
+  const gradDef = useCustomGrad
+    ? renderGradDef(effectiveBackTheme, uid, CH, backGradAngle, backGradSpread, 35, 0.72, "", true, backGradMode === "linear" ? "" : backGradMode, validBackStops, backGradOffsets)
+    : ((!useCustomBg && T.grad)
+      ? renderGradDef(T, uid, CH, resolved.gradientAngle, resolved.gradientSpread, 35, 0.72, resolved.gradEnd, true, resolved.gradMode, resolved.gradStops, resolved.gradStopOffsets)
+      : "");
+  const waveMarkup = useCustomBg ? "" : renderWaveOverlay(effectiveBackTheme, useCustomGrad ? backGradMode : resolved.gradMode, CH, bl, U);
+
+  const resolveBackModeColor = (mode, customVal, fallback) => {
+    const cleanCustom = HEX6_RE.test(String(customVal || "").trim())
+      ? String(customVal).trim().toLowerCase()
+      : fallback;
+    const stampInkFallback = HEX6_RE.test(String(cfg.stampColor || "").trim())
+      ? String(cfg.stampColor).trim().toLowerCase()
+      : U;
+    const stampModeColor = cfg.stampAuto ? (T.fixed || stampInkFallback) : stampInkFallback;
+    if (mode === "custom") return cleanCustom;
+    if (mode === "ink") return T.ink || U;
+    if (mode === "frame") return T.frame || U;
+    if (mode === "mute") return T.mute || U;
+    if (mode === "stamp") return stampModeColor;
+    return U;
+  };
+
+  // Back stamp colour & independent back border colour
+  const backStampColor = resolveBackModeColor(cfg.cardBackLogoColorMode || "theme", cfg.cardBackLogoColor, U);
+  const borderMode = cfg.cardBackBorderColorMode || "";
+  const backBorderColor = borderMode
+    ? resolveBackModeColor(borderMode, cfg.cardBackBorderColor, backStampColor)
+    : backStampColor;
 
   const baseBorder = resolveBorderConfig(cfg, null);
-  const uniformBorder = { ...baseBorder, colorMode: "custom", color: unifiedBackColor, innerColorMode: "custom", innerColor: unifiedBackColor };
+  const backBorderOverride = cfg.cardBackBorderStyle !== undefined && cfg.cardBackBorderStyle !== "" && Number.isFinite(Number(cfg.cardBackBorderStyle))
+    ? { style: Number(cfg.cardBackBorderStyle) }
+    : {};
+  const uniformBorder = { ...baseBorder, ...backBorderOverride, colorMode: "custom", color: backBorderColor, innerColorMode: "custom", innerColor: backBorderColor };
   const borderRendered = renderBorder({
     index: slotIndex,
     CW,
     CH,
-    accent: unifiedBackColor,
-    theme: T,
+    accent: backBorderColor,
+    theme: effectiveBackTheme,
     border: uniformBorder,
     scope: "bk",
     seed: 42
   });
   const borderDefs = borderRendered.defs || "";
 
-  // Fixed seed paper texture/wear retaining sheet paper grain/edge/scuff
-  const lumB = lum(T.bg), dkp = lumB < 0.45, tcol = dkp ? "#fff" : "#3a2a18";
-  const tr = dkp ? 1 : 0.15, tg = dkp ? 1 : 0.1, tb = dkp ? 1 : 0.05;
+  // Fixed seed paper texture/wear & surface pattern
   const rn = k => { const v = Math.sin(43 * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
-  const grVal = resolved.grain, ewVal = resolved.edgeWear, scVal = resolved.scuffs;
   const scAngle = resolved.scuffRotation !== null ? resolved.scuffRotation : Math.round(rn(5) * 60 - 30);
-  let texDefs = "";
-  if (grVal) texDefs += `<filter id="gr${uid}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="47" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 ${tr} 0 0 0 0 ${tg} 0 0 0 0 ${tb} 1.6 0 0 0 -.45"/><feComposite in2="SourceAlpha" operator="in"/></filter>`;
-  if (scVal) texDefs += `<filter id="sc${uid}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".012 .7" numOctaves="2" seed="51" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 ${tr} 0 0 0 0 ${tg} 0 0 0 0 ${tb} 7 0 0 0 -4.1"/><feComposite in2="SourceAlpha" operator="in"/></filter>`;
-  if (ewVal) texDefs += `<filter id="ew${uid}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter>`;
-  const tex = (grVal || ewVal || scVal)
-    ? `<g clip-path="url(#ck${uid})" pointer-events="none">${texDefs ? `<defs>${texDefs}</defs>` : ""}${grVal ? `<rect width="${CW}" height="${CH}" fill="#000" filter="url(#gr${uid})" opacity="${(grVal / 100 * 0.55).toFixed(2)}"/>` : ""}${ewVal ? `<rect width="${CW}" height="${CH}" fill="none" stroke="${tcol}" stroke-width="12" filter="url(#ew${uid})" opacity="${(ewVal / 100 * 0.55).toFixed(2)}"/>` : ""}${scVal ? `<g transform="rotate(${scAngle} ${CW / 2} ${CH / 2})"><rect x="-60" y="-60" width="${CW + 120}" height="${CH + 120}" fill="#000" filter="url(#sc${uid})" opacity="${(scVal / 100 * 0.7).toFixed(2)}"/></g>` : ""}</g>`
-    : "";
+  const backPat = VALID_PAPER_PATTERNS.has(cfg.cardBackPaperPattern) ? cfg.cardBackPaperPattern : resolved.paperPattern;
+  const backPatOp = (cfg.cardBackPaperPattern && cfg.cardBackPaperPattern !== "none" && cfg.cardBackPaperPatternOpacity !== undefined && cfg.cardBackPaperPatternOpacity !== null)
+    ? cfg.cardBackPaperPatternOpacity
+    : resolved.paperPatternOpacity;
+  const backPaperPat = renderPaperPatternBg({
+    uid,
+    CW,
+    CH,
+    bl,
+    bgHex: effectivePaperHex,
+    paperPattern: backPat,
+    paperPatternOpacity: backPatOp
+  });
+  const tex = renderPaperSurfaceFx({
+    uid,
+    CW,
+    CH,
+    bgHex: effectivePaperHex,
+    grain: resolved.grain,
+    edgeWear: resolved.edgeWear,
+    scuffs: resolved.scuffs,
+    scuffRotation: scAngle,
+    seedBase: 47
+  });
 
-  // Clean vector centerpiece stamp logo (slightly rotated, no ink wear/bleed)
-  const skRaw = cfg.stampShape || "round";
-  const sk = skRaw === "mixed" ? "round" : skRaw;
-  const centerScale = Number(Math.max(1.45, Math.min(2.85, Math.min(CW, CH) * 0.0162)).toFixed(2));
-  const cleanStyle = { ...resolveStampStyle(cfg, null), wear: 0, opacity: 100 };
+  // Always centered stamp logo: rotatable, resizable, with configurable ink wash/wear & style
+  const rawShape = cfg.cardBackStampShape || cfg.stampShape || "round";
+  const sk = rawShape === "mixed" ? "round" : rawShape;
+  const baseCenterScale = Math.max(1.45, Math.min(2.85, Math.min(CW, CH) * 0.0162));
+  const scaleMult = Math.max(0.5, Math.min(2, (Number(cfg.cardBackStampScale ?? 100) || 100) / 100));
+  const centerScale = Number((baseCenterScale * scaleMult).toFixed(2));
+  const stampRot = Number.isFinite(Number(cfg.cardBackStampRotation)) ? Number(cfg.cardBackStampRotation) : -14;
+  const stampWear = Math.max(0, Math.min(100, Number(cfg.cardBackStampWear ?? 0) || 0));
+  const stampOpacity = Math.max(20, Math.min(100, Number(cfg.cardBackStampOpacity ?? 100) || 100));
+  const resolvedStyle = resolveStampStyle(cfg, null);
+  const cleanStyle = {
+    ...resolvedStyle,
+    ...(cfg.cardBackStampFill ? { fillMode: cfg.cardBackStampFill } : {}),
+    wear: stampWear,
+    opacity: stampOpacity
+  };
+  const backStampText = (cfg.cardBackStampText !== undefined && cfg.cardBackStampText !== "") ? cfg.cardBackStampText : (cfg.stamp || "Soul Fuel");
+  const backStampYear = (cfg.cardBackStampYear !== undefined && cfg.cardBackStampYear !== "") ? cfg.cardBackStampYear : (cfg.stampYear || "2026");
+  const stampWearFilterId = stampWear > 0 ? `bsw${uid}` : "";
+  const stampWearFilterDef = stampWear > 0
+    ? `<filter id="${stampWearFilterId}" x="-12%" y="-12%" width="124%" height="124%"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="42" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="${(stampWear / 100 * 1.4).toFixed(2)}"/></filter>`
+    : "";
   const centerStamp = sk === "none"
     ? ""
     : renderStampMarkup({
         shapeKey: sk,
-        text: cfg.stamp || "Soul Fuel",
-        year: cfg.stampYear || "2026",
+        text: backStampText,
+        year: backStampYear,
         scale: centerScale,
         px: CW / 2,
         py: CH / 2,
-        rotation: -14,
-        color: unifiedBackColor,
-        wear: 0,
-        filterId: "",
+        rotation: stampRot,
+        color: backStampColor,
+        wear: stampWear,
+        filterId: stampWearFilterId,
         idAttr: "",
         style: cleanStyle,
-        themeBg: T.bg
+        themeBg: effectivePaperHex
       });
 
   const mk = (cfg.cropMarks && !cfg.one)
@@ -1041,8 +1202,8 @@ export function renderCardBack(slotIndex, cfg) {
     : "";
 
   return `<g class="card-back" data-bi="${slotIndex}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})">
-   <defs>${gradDef}${borderDefs}<clipPath id="ck${uid}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs>
-   <g clip-path="url(#ck${uid})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}</g>
+   <defs>${gradDef}${backPaperPat.def}${borderDefs}${stampWearFilterDef}<clipPath id="ck${uid}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs>
+   <g clip-path="url(#ck${uid})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${backPaperPat.overlay}</g>
    ${borderRendered.markup}${centerStamp}${tex}${mk}</g>`;
 }
 

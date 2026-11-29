@@ -168,6 +168,8 @@ export function exportProjectJson(settings, cards, count) {
       if (c.edgeWear !== undefined) r.edgeWear = c.edgeWear;
       if (c.scuffs !== undefined) r.scuffs = c.scuffs;
       if (c.scuffRotation !== undefined) r.scuffRotation = c.scuffRotation;
+      if (c.paperPattern) r.paperPattern = c.paperPattern;
+      if (c.paperPatternOpacity !== undefined) r.paperPatternOpacity = c.paperPatternOpacity;
       if (c.photoFilter !== undefined) r.photoFilter = c.photoFilter;
       if (c.halftone !== undefined) r.halftone = Boolean(c.halftone);
       if (c.gradMode) r.gradMode = c.gradMode;

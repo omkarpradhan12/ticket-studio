@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Theme Studio — Ticket Card Studio</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase10j">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=v2p1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
-<link rel="stylesheet" href="css/tokens.css?v=phase10j">
-<link rel="stylesheet" href="css/app.css?v=phase10j">
+<link rel="stylesheet" href="css/tokens.css?v=v2p1">
+<link rel="stylesheet" href="css/app.css?v=v2p1">
 </head>
-<body>
+<body class="ts-page">
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="index.html">
@@ -17,20 +17,23 @@
       <span class="brand-title">Ticket Card Studio</span>
     </a>
     <nav class="nav-tabs" aria-label="Workspace pages">
-      <a class="nav-tab" href="index.html">Sheet Editor</a>
-      <a class="nav-tab active" href="theme-studio.html"><span data-icon="palette"></span> Theme Studio</a>
+      <a class="nav-tab" href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
+      <a class="nav-tab active" href="theme-studio.html" aria-current="page"><span data-icon="palette"></span> Theme Studio</a>
       <a class="nav-tab" href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
       <a class="nav-tab" href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
-      <a class="nav-tab" href="album-lookup.html"><span data-icon="view"></span> Album Lookup</a>
+      <a class="nav-tab" href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
     </nav>
+    <div class="topbar-actions">
+      <a class="btn accent" href="index.html"><span data-icon="sheet"></span> Open Sheet Editor</a>
+    </div>
     <details class="mobile-nav">
       <summary aria-label="Open workspace menu" data-tooltip="Open workspace menu"><span data-icon="menu"></span></summary>
       <div class="menu-panel">
-        <a href="index.html"><span data-icon="view"></span> Sheet Editor</a>
+        <a href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
         <a href="theme-studio.html" aria-current="page"><span data-icon="palette"></span> Theme Studio</a>
         <a href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
         <a href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
-        <a href="album-lookup.html"><span data-icon="view"></span> Album Lookup</a>
+        <a href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
       </div>
     </details>
   </div>
@@ -38,85 +41,219 @@
 
 <main class="studio-wrap theme-studio">
   <div class="theme-workspace" id="theme-workspace">
-    <section class="theme-library panel" aria-labelledby="theme-studio-title">
-      <header class="theme-gallery-header">
-        <div>
-          <h1 id="theme-studio-title">Theme Studio</h1>
-          <p class="subtitle">Choose a palette to preview and fine-tune. Saved themes are available in the Sheet Editor.</p>
+    <!-- ZONE A: LEFT THEME NAVIGATION -->
+    <aside class="ts-nav" aria-label="Theme library navigation">
+      <div class="ts-nav-scroll">
+        <div class="ts-nav-section">
+          <div class="ts-nav-heading">Theme Library</div>
+          <div class="ts-nav-list" role="group" aria-label="Filter by source">
+            <button class="ts-nav-item" type="button" data-ts-filter="all" aria-pressed="true">
+              <span class="ts-nav-label"><span data-icon="palette"></span> All Themes</span>
+              <span class="ts-nav-count" id="ts-count-all">0</span>
+            </button>
+            <button class="ts-nav-item" type="button" data-ts-filter="builtin" aria-pressed="false">
+              <span class="ts-nav-label"><span data-icon="cards"></span> Built-in Themes</span>
+              <span class="ts-nav-count" id="ts-count-builtin">0</span>
+            </button>
+            <button class="ts-nav-item" type="button" data-ts-filter="saved" aria-pressed="false">
+              <span class="ts-nav-label"><span data-icon="sliders"></span> Saved Themes</span>
+              <span class="ts-nav-count" id="ts-count-saved">0</span>
+            </button>
+          </div>
         </div>
-        <div class="theme-gallery-actions">
-          <label class="fld theme-sample-control">
-            <span>Sample card</span>
-            <select id="ts_sample" aria-label="Sample card">
-              <option value="auto" selected>Auto</option>
-            </select>
-          </label>
-          <button class="accent" type="button" id="ts_new_btn"><span data-icon="plus"></span> New Theme</button>
-          <button class="g" type="button" id="ts_export_btn"><span data-icon="download"></span> Export JSON</button>
-          <button class="g" type="button" id="ts_import_btn"><span data-icon="upload"></span> Import JSON</button>
+
+        <div class="ts-nav-section">
+          <div class="ts-nav-heading">Categories</div>
+          <div class="ts-nav-list" role="group" aria-label="Filter by category">
+            <button class="ts-nav-item ts-cat-item" type="button" data-ts-cat="all" aria-pressed="true">
+              <span class="ts-nav-label">All Styles</span>
+            </button>
+            <button class="ts-nav-item ts-cat-item" type="button" data-ts-cat="Light" aria-pressed="false">
+              <span class="ts-nav-label">Light &amp; Paper</span>
+              <span class="ts-nav-count" id="ts-count-light">0</span>
+            </button>
+            <button class="ts-nav-item ts-cat-item" type="button" data-ts-cat="Dark" aria-pressed="false">
+              <span class="ts-nav-label">Dark &amp; Neon</span>
+              <span class="ts-nav-count" id="ts-count-dark">0</span>
+            </button>
+            <button class="ts-nav-item ts-cat-item" type="button" data-ts-cat="Light Gradient" aria-pressed="false">
+              <span class="ts-nav-label">Light Gradients</span>
+              <span class="ts-nav-count" id="ts-count-light-grad">0</span>
+            </button>
+            <button class="ts-nav-item ts-cat-item" type="button" data-ts-cat="Dark Gradient" aria-pressed="false">
+              <span class="ts-nav-label">Dark Gradients</span>
+              <span class="ts-nav-count" id="ts-count-dark-grad">0</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="ts-nav-section">
+          <div class="ts-nav-heading">Create Theme</div>
+          <button class="accent ts-nav-btn" type="button" id="ts_new_btn"><span data-icon="plus"></span> New Theme</button>
+        </div>
+
+        <div class="ts-nav-section">
+          <div class="ts-nav-heading">Import / Export</div>
+          <div class="ts-nav-btn-stack">
+            <button class="g ts-nav-btn" type="button" id="ts_import_btn"><span data-icon="upload"></span> Import JSON</button>
+            <button class="g ts-nav-btn" type="button" id="ts_export_btn"><span data-icon="download"></span> Export JSON</button>
+          </div>
           <input type="file" id="ts_import_file" accept=".json,application/json" hidden>
         </div>
-      </header>
-      <div id="st-msg" class="hint theme-status" aria-live="polite" aria-atomic="true"></div>
+      </div>
 
-      <section class="theme-group" aria-labelledby="builtin-themes-title">
-        <h2 id="builtin-themes-title">Built-in themes</h2>
-        <div class="theme-gallery" id="builtin-gallery"></div>
-      </section>
-      <section class="theme-group" id="saved-gallery-group" aria-labelledby="saved-themes-title" hidden>
-        <h2 id="saved-themes-title">Saved themes</h2>
-        <div class="theme-gallery" id="saved-gallery"></div>
-      </section>
+      <div class="ts-nav-footer">
+        <p class="hint ts-nav-note">Saved themes appear automatically in Sheet Editor dropdowns.</p>
+      </div>
+    </aside>
+
+    <!-- ZONE B: CENTER THEME GALLERY -->
+    <section class="theme-library" aria-labelledby="theme-studio-title">
+      <div class="ts-gallery-toolbar">
+        <div class="ts-toolbar-left">
+          <h1 id="theme-studio-title">All Themes</h1>
+          <span class="ts-count-pill" id="ts-visible-count">0</span>
+          <span id="st-msg" class="hint theme-status" aria-live="polite" aria-atomic="true"></span>
+        </div>
+        <div class="ts-toolbar-right">
+          <div class="ts-search-box">
+            <span class="ts-search-icon" data-icon="search" aria-hidden="true"></span>
+            <input id="ts_search" type="search" placeholder="Search themes…" aria-label="Search themes" autocomplete="off" spellcheck="false">
+            <button class="g icon-only ts-search-clear" id="ts_search_clear" type="button" aria-label="Clear theme search" hidden><span data-icon="close"></span></button>
+          </div>
+          <label class="theme-sample-control">
+            <span class="sr-only">Sample card</span>
+            <select id="ts_sample" aria-label="Sample card">
+              <option value="auto" selected>Auto sample</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="ts-gallery-scroll" id="ts-gallery-scroll">
+        <section class="theme-group" id="saved-gallery-group" aria-labelledby="saved-themes-title" hidden>
+          <div class="theme-group-head">
+            <h2 id="saved-themes-title">Saved Custom Themes</h2>
+          </div>
+          <div class="theme-gallery" id="saved-gallery"></div>
+        </section>
+
+        <section class="theme-group" id="builtin-gallery-group" aria-labelledby="builtin-themes-title">
+          <div class="theme-group-head">
+            <h2 id="builtin-themes-title">Built-in Themes</h2>
+          </div>
+          <div class="theme-gallery" id="builtin-gallery"></div>
+        </section>
+
+        <div class="ts-empty-state" id="ts-empty-state" hidden>
+          <p id="ts-empty-text">No themes match your current filter.</p>
+          <div class="ts-empty-actions">
+            <button class="g sm" type="button" id="ts_clear_filters">Reset filters</button>
+            <button class="accent sm" type="button" id="ts_empty_new">+ New Theme</button>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <aside class="theme-editor" id="theme-editor" aria-labelledby="theme-editor-title" hidden>
+    <!-- ZONE C: RIGHT THEME INSPECTOR -->
+    <aside class="theme-editor" id="theme-editor" aria-labelledby="theme-editor-title">
       <header class="theme-editor-header">
-        <div>
-          <p class="section-kicker">Fine-tune palette</p>
+        <div class="ts-inspector-title-wrap">
+          <p class="section-kicker" id="ts-editor-kicker">Theme Inspector</p>
           <h2 id="theme-editor-title">Theme preview</h2>
         </div>
         <div class="theme-editor-header-actions">
           <button class="g icon-btn" type="button" id="ts_undo" aria-label="Undo" data-tooltip="Undo" disabled><span data-icon="undo"></span></button>
           <button class="g icon-btn" type="button" id="ts_redo" aria-label="Redo" data-tooltip="Redo" disabled><span data-icon="redo"></span></button>
-          <button class="g icon-btn" type="button" id="ts_close" aria-label="Close theme editor" data-tooltip="Close theme editor"><span data-icon="close"></span></button>
+          <button class="g icon-btn ts-mobile-close" type="button" id="ts_close" aria-label="Close theme inspector" data-tooltip="Close inspector"><span data-icon="close"></span></button>
         </div>
       </header>
+
       <div class="theme-editor-preview">
         <img id="ts-preview-image" alt="Live ticket theme preview">
-      </div>
-      <div class="ctrl-grid theme-editor-fields">
-        <label class="fld full">
-          <span>Theme name</span>
-          <input type="text" id="ts_name" data-ts maxlength="60" value="My theme" placeholder="e.g. Cyberpunk Gold">
-        </label>
-        <div class="theme-colours ctrl-flex full">
-          <label class="colour-control"><span>Paper</span><input type="color" id="ts_bg" data-ts value="#1f2430"></label>
-          <label class="colour-control"><span>Text</span><input type="color" id="ts_ink" data-ts value="#ffffff"></label>
-          <label class="colour-control"><span>Accent</span><input type="color" id="ts_acc" data-ts value="#ff5a36"></label>
-          <label class="colour-control"><span>Photo frame</span><input type="color" id="ts_frame" data-ts value="#ffffff"></label>
-          <label class="colour-control"><span>Tape</span><input type="color" id="ts_tape" data-ts value="#d8b46b"></label>
-        </div>
-        <label class="chk"><input type="checkbox" id="ts_pa" data-ts> Auto-accent from photo</label>
-        <label class="chk"><input type="checkbox" id="ts_grad" data-ts> Gradient background</label>
-        <div class="ctrl-grid gradient-options full" id="grad-opts" hidden>
-          <label class="colour-control"><span>Gradient start</span><input type="color" id="ts_gs" data-ts value="#0b0b10"></label>
-          <label class="fld">
-            <span class="lbl-row"><span>Accent lightness</span><output id="ts_gl_value" for="ts_gl">45%</output></span>
-            <input type="range" id="ts_gl" data-ts min="0.2" max="0.85" step="0.01" value="0.45" aria-valuetext="45%">
-          </label>
+        <div class="ts-preview-meta-row">
+          <span class="ts-editor-badge" id="ts-editor-meta">Built-in Preset</span>
         </div>
       </div>
-      <div class="theme-editor-actions">
-        <button class="accent" type="button" id="ts_save_new"><span data-icon="plus"></span> Save as new theme</button>
-        <button class="g" type="button" id="ts_update" hidden><span data-icon="upload"></span> Update this theme</button>
-        <button class="g" type="button" id="ts_duplicate" hidden><span data-icon="duplicate"></span> Duplicate</button>
-        <button class="danger" type="button" id="ts_delete" hidden><span data-icon="delete"></span> Delete</button>
+
+      <div class="ts-inspector-scroll">
+        <details class="insp-sec" open>
+          <summary><span>Theme Details</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
+          <div class="insp-sec-body">
+            <div class="ctrl-grid">
+              <label class="fld full">
+                <span>Theme name</span>
+                <input type="text" id="ts_name" data-ts maxlength="60" value="My theme" placeholder="e.g. Cyberpunk Gold">
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <details class="insp-sec" open>
+          <summary><span>Palette Colours</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
+          <div class="insp-sec-body">
+            <div class="ctrl-grid ts-palette-grid">
+              <label class="fld colour-control"><span>Paper</span><input type="color" id="ts_bg" data-ts value="#1f2430"></label>
+              <label class="fld colour-control"><span>Text</span><input type="color" id="ts_ink" data-ts value="#ffffff"></label>
+              <label class="fld colour-control"><span>Accent</span><input type="color" id="ts_acc" data-ts value="#ff5a36"></label>
+              <label class="fld colour-control"><span>Photo frame</span><input type="color" id="ts_frame" data-ts value="#ffffff"></label>
+              <label class="fld colour-control full"><span>Tape</span><input type="color" id="ts_tape" data-ts value="#d8b46b"></label>
+            </div>
+            <label class="switch-row ts-switch-row">
+              <input type="checkbox" role="switch" class="switch-input" id="ts_pa" data-ts>
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="switch-text">Auto-accent from photo</span>
+            </label>
+          </div>
+        </details>
+
+        <details class="insp-sec" id="ts-sec-gradient">
+          <summary><span>Background Gradient</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
+          <div class="insp-sec-body">
+            <label class="switch-row ts-switch-row">
+              <input type="checkbox" role="switch" class="switch-input" id="ts_grad" data-ts>
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="switch-text">Enable gradient background</span>
+            </label>
+            <div class="ctrl-grid gradient-options" id="grad-opts" hidden>
+              <div class="grad-slider-wrap full">
+                <div class="lbl-row">
+                  <span>Gradient Slider</span>
+                  <div class="grad-stops-actions">
+                    <span class="hint" id="ts_grad_type_label">Linear</span>
+                    <button class="g sm" type="button" id="ts_grad_add" title="Add gradient colour stop">+ Stop</button>
+                  </div>
+                </div>
+                <div class="grad-slider-row">
+                  <div class="grad-bar-track" id="ts-grad-slider-bar" role="group" aria-label="Interactive gradient stops slider"></div>
+                  <button class="g icon-only sm grad-trash-btn" type="button" id="ts_grad_remove" title="Delete selected gradient stop" aria-label="Delete selected gradient stop"><span data-icon="delete"></span></button>
+                </div>
+                <div class="swatch-row grad-stops-row" id="ts-grad-stops-row"></div>
+                <p class="hint ts-grad-hint">Drag pins to slide stops, drag ◇ midpoints, or click bar to add.</p>
+              </div>
+              <div class="ts-hidden-gs" hidden aria-hidden="true"><input type="color" id="ts_gs" data-ts value="#0b0b10" tabindex="-1"></div>
+              <label class="fld full">
+                <span class="lbl-row"><span>Accent lightness</span><output id="ts_gl_value" for="ts_gl">45%</output></span>
+                <input type="range" id="ts_gl" data-ts min="0.2" max="0.85" step="0.01" value="0.45" aria-valuetext="45%">
+              </label>
+            </div>
+          </div>
+        </details>
       </div>
-      <p class="hint theme-history-note">Theme draft undo is in memory only and clears when you switch themes or reload.</p>
+
+      <footer class="ts-inspector-footer">
+        <div class="theme-editor-actions">
+          <button class="accent" type="button" id="ts_save_new"><span data-icon="plus"></span> Save as new theme</button>
+          <button class="g" type="button" id="ts_update" hidden><span data-icon="upload"></span> Update this theme</button>
+          <button class="g" type="button" id="ts_duplicate" hidden><span data-icon="duplicate"></span> Duplicate</button>
+          <button class="danger" type="button" id="ts_delete" hidden><span data-icon="delete"></span> Delete</button>
+        </div>
+        <p class="hint theme-history-note">Draft undo stays active until you switch themes or leave.</p>
+      </footer>
     </aside>
   </div>
 </main>
 
-<script type="module" src="js/theme-studio.js?v=phase10j"></script>
+<script type="module" src="js/theme-studio.js?v=v2p1"></script>
 </body>
 </html>
