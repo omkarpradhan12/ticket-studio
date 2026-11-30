@@ -42,7 +42,7 @@
           <button class="g" id="rnd" type="button"><span data-icon="randomise"></span> Randomise all</button>
           <button class="g" id="smp" type="button"><span data-icon="bulkUpload"></span> Load samples</button>
           <button class="g" id="smp-visiting" type="button"><span data-icon="bulkUpload"></span> Load visiting samples</button>
-          <button class="g" id="data-open" type="button"><span data-icon="upload"></span> Data import / export</button>
+          <button class="g" id="data-open" type="button"><span data-icon="folder"></span> Save / Open JSON</button>
           <button class="danger" id="rst" type="button"><span data-icon="reset"></span> Reset all</button>
         </div>
       </details>
@@ -361,7 +361,7 @@
             <button class="g tool-row-btn" type="button" data-jump-doc="typography"><span data-icon="sliders"></span> Typography &amp; margin labels</button>
             <button class="g tool-row-btn" type="button" data-jump-doc="decorations"><span data-icon="cards"></span> Borders, hardware &amp; stamps</button>
             <div class="insp-sub-divider"></div>
-            <button class="g tool-row-btn" type="button" id="settings-data-open"><span data-icon="upload"></span> JSON import / export</button>
+            <button class="g tool-row-btn" type="button" id="settings-data-open"><span data-icon="folder"></span> Save Library / JSON</button>
             <button class="danger tool-row-btn" type="button" id="settings-rst"><span data-icon="reset"></span> Reset entire sheet</button>
           </div>
         </div>
@@ -393,8 +393,8 @@
       <div class="section-divider"></div>
 
       <div class="tool-group">
-        <div class="rail-subhead">Project backup</div>
-        <button class="g tool-row-btn" type="button" id="export-data-btn"><span data-icon="upload"></span> Import / Export JSON</button>
+        <div class="rail-subhead">Project saves &amp; backup</div>
+        <button class="g tool-row-btn" type="button" id="export-data-btn"><span data-icon="folder"></span> Save Library / JSON</button>
       </div>
     </section>
   </aside>
@@ -1462,24 +1462,61 @@
 
 <dialog id="data-dialog" aria-labelledby="data-dialog-title">
   <form method="dialog" class="dialog-header">
-    <h2 id="data-dialog-title">Sheet data</h2>
+    <h2 id="data-dialog-title">Save Library &amp; JSON</h2>
     <button class="g" type="submit" aria-label="Close data dialog"><span data-icon="close"></span> Close</button>
   </form>
-  <p>Import or export sheet data as JSON. You can also paste a card list below.</p>
-  <div class="data-actions">
-    <button class="g" id="imp" type="button"><span data-icon="upload"></span> Import JSON file</button>
-    <button class="g" id="exp" type="button"><span data-icon="download"></span> Export JSON</button>
-    <input type="file" id="jf" accept=".json,application/json" hidden>
+
+  <div class="data-tabs" role="tablist" aria-label="Save and JSON workspace">
+    <button class="data-tab is-active" id="data-tab-library" type="button" role="tab" aria-selected="true" aria-controls="data-panel-library">Save Library</button>
+    <button class="data-tab" id="data-tab-raw" type="button" role="tab" aria-selected="false" aria-controls="data-panel-raw">Import / Export</button>
   </div>
-  <label class="fld" for="jt">
-    <span>Paste JSON</span>
-    <textarea id="jt" rows="8" placeholder='[{"name": "Band Name", "year": "2026", "genre": "Rock", "place": "City", "photo": "https://..."}]'></textarea>
-  </label>
-  <button class="accent" id="jl" type="button">Import pasted JSON</button>
-  <details class="json-help">
-    <summary><span>JSON format help</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
-    <div class="json-popover">
-    <pre>[
+
+  <section id="data-panel-library" class="data-panel" role="tabpanel" aria-labelledby="data-tab-library">
+    <p class="data-lead">Save your current sheet locally without browser downloads, then reopen it full-sheet or load <strong>Cards Only</strong> into any other format or layout.</p>
+
+    <form id="save-project-form" class="save-form">
+      <label class="fld save-name-fld" for="save-project-name">
+        <span>Project name</span>
+        <input id="save-project-name" type="text" maxlength="100" placeholder="e.g. Indie Tour Set">
+      </label>
+      <button class="accent" id="save-project-btn" type="submit"><span data-icon="save"></span> Save JSON</button>
+    </form>
+
+    <div id="saves-backend-bar" class="saves-backend-bar">
+      <div class="saves-backend-info">
+        <span class="saves-backend-pill" id="saves-backend-pill">Checking…</span>
+        <span class="saves-backend-detail" id="saves-backend-detail"></span>
+      </div>
+      <div class="saves-backend-actions">
+        <button class="g sm" id="saves-reconnect-btn" type="button" hidden>Reconnect folder</button>
+        <button class="g sm" id="saves-pick-folder-btn" type="button" hidden><span data-icon="folder"></span> Choose folder…</button>
+        <button class="g sm" id="saves-disconnect-btn" type="button" hidden>Use default</button>
+      </div>
+    </div>
+
+    <div class="saves-list-head">
+      <span>Saved projects</span>
+      <span class="saves-count" id="saves-count">0 saved</span>
+    </div>
+    <div id="saves-list" class="saves-list" aria-live="polite"></div>
+  </section>
+
+  <section id="data-panel-raw" class="data-panel" role="tabpanel" aria-labelledby="data-tab-raw" hidden>
+    <p class="data-lead">Import or download raw JSON files, or paste a card array below.</p>
+    <div class="data-actions">
+      <button class="g" id="imp" type="button"><span data-icon="upload"></span> Import JSON file</button>
+      <button class="g" id="exp" type="button"><span data-icon="download"></span> Download JSON</button>
+      <input type="file" id="jf" accept=".json,application/json" hidden>
+    </div>
+    <label class="fld" for="jt">
+      <span>Paste JSON</span>
+      <textarea id="jt" rows="8" placeholder='[{"name": "Band Name", "year": "2026", "genre": "Rock", "place": "City", "photo": "https://..."}]'></textarea>
+    </label>
+    <button class="accent" id="jl" type="button">Import pasted JSON</button>
+    <details class="json-help">
+      <summary><span>JSON format help</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
+      <div class="json-popover">
+      <pre>[
   {
     "name": "Three Days Grace",
     "year": "1997",
@@ -1489,9 +1526,10 @@
     "photo": "https://example.com/band.jpg"
   }
 ]</pre>
-    Only <b>name</b> is required. <b>photo</b> accepts <code>data:image/...</code> and <code>https://...</code> URLs. Optional fields include <b>accent</b>, <b>photoZoom</b>, <b>photoX</b>/<b>photoY</b>, <b>theme</b>, <b>stampShape</b>, <b>stampText</b>, or a full <b>settings</b> + <b>cards</b> payload. Maximum 300 cards.
-    </div>
-  </details>
+      Only <b>name</b> is required. <b>photo</b> accepts <code>data:image/...</code> and <code>https://...</code> URLs. Optional fields include <b>accent</b>, <b>photoZoom</b>, <b>photoX</b>/<b>photoY</b>, <b>theme</b>, <b>stampShape</b>, <b>stampText</b>, or a full <b>settings</b> + <b>cards</b> payload. Maximum 300 cards.
+      </div>
+    </details>
+  </section>
 </dialog>
 
 <dialog id="surprise-dialog" class="surprise-dialog" aria-labelledby="surprise-dialog-title">

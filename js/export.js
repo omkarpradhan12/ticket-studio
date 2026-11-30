@@ -101,8 +101,11 @@ export async function exportPdf(sheets, W, H, onStatus) {
   }
 }
 
-export function exportProjectJson(settings, cards, count) {
+export function buildProjectPayload(settings, cards, count, meta = {}) {
   const payload = {
+    version: 1,
+    ...(meta?.name ? { name: String(meta.name).trim() } : {}),
+    ...(meta?.savedAt ? { savedAt: String(meta.savedAt) } : {}),
     settings,
     cards: cards.slice(0, count).map(c => {
       const r = {
@@ -182,5 +185,10 @@ export function exportProjectJson(settings, cards, count) {
       return r;
     })
   };
-  triggerDownload(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), "ticket-cards.json");
+  return payload;
+}
+
+export function exportProjectJson(settings, cards, count, filename = "ticket-cards.json") {
+  const payload = buildProjectPayload(settings, cards, count);
+  triggerDownload(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), filename);
 }

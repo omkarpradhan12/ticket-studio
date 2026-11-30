@@ -2,7 +2,8 @@ import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, per
 import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase10j";
 import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase10j";
 import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase10j";
-import { exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase10j";
+import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase10j";
+import { createProjectSaveStore } from "./project-saves.mjs";
 import { FONTCSS, injectFonts } from "./fonts.js?v=phase10j";
 import { History } from "./history.mjs?v=phase10j";
 import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=v2p1";
@@ -3202,14 +3203,14 @@ function photoForJson(entry) {
   return photo.startsWith("data:") ? photo : imageDataFromJson(entry?.photoUrl || photo);
 }
 
-async function importJson(text) {
+async function importJson(text, { cardsOnly = false } = {}) {
   let data;
   try { data = JSON.parse(text); }
-  catch (error) { message("Invalid JSON: " + error.message); return; }
+  catch (error) { message("Invalid JSON: " + error.message); return false; }
   const entries = Array.isArray(data) ? data : data?.cards;
   if (!Array.isArray(entries) || !entries.length) {
     message('No cards found. Use an array of cards or an object with a "cards" array.');
-    return;
+    return false;
   }
   const imported = entries.slice(0, MAX_CARDS).map(entry => {
     const item = entry && typeof entry === "object" ? entry : {};
@@ -3252,9 +3253,9 @@ async function importJson(text) {
   studioState.selectedCard = 0;
   selectedCards = new Set([0]);
   $("count").value = studioState.count;
-  if (!Array.isArray(data) && data.settings) applySettings(data.settings);
+  if (!cardsOnly && !Array.isArray(data) && data.settings) applySettings(data.settings);
   buildRows();
-  recordDiscrete("import card data");
+  recordDiscrete(cardsOnly ? "import cards into current layout" : "import card data");
   render();
   batchImportInProgress = true;
   try {
@@ -3271,8 +3272,10 @@ async function importJson(text) {
     batchImportInProgress = false;
     if (historyReady) history.refresh(captureSnapshot());
   }
-  message(`Loaded ${imported.length} card${imported.length === 1 ? "" : "s"}${entries.length > MAX_CARDS ? ` (first ${MAX_CARDS} only)` : ""}.`);
-  showUndoToast("Card data imported.");
+  const layoutSuffix = cardsOnly ? " into current layout" : "";
+  message(`Loaded ${imported.length} card${imported.length === 1 ? "" : "s"}${entries.length > MAX_CARDS ? ` (first ${MAX_CARDS} only)` : ""}${layoutSuffix}.`);
+  showUndoToast(cardsOnly ? "Cards loaded into current layout." : "Card data imported.");
+  return true;
 }
 
 function hydrateDataImage(card) {
@@ -5463,7 +5466,281 @@ function bindEvents() {
   $("smp-visiting")?.addEventListener("click", loadVisitingSamples);
   $("rst").addEventListener("click", async () => { await clearSession(); resetDefaults(); });
   $("exp").addEventListener("click", () => exportProjectJson(readSettings(), studioState.cards, studioState.count));
-  $("data-open").addEventListener("click", () => $("data-dialog").showModal());
+
+  const projectSaveStore = createProjectSaveStore();
+  let preferCustomFolder = false;
+
+  function switchDataDialogTab(tabName) {
+    const isLibrary = tabName !== "raw";
+    const libTab = $("data-tab-library");
+    const rawTab = $("data-tab-raw");
+    const libPanel = $("data-panel-library");
+    const rawPanel = $("data-panel-raw");
+    if (libTab && rawTab && libPanel && rawPanel) {
+      libTab.classList.toggle("is-active", isLibrary);
+      rawTab.classList.toggle("is-active", !isLibrary);
+      libTab.setAttribute("aria-selected", String(isLibrary));
+      rawTab.setAttribute("aria-selected", String(!isLibrary));
+      libPanel.hidden = !isLibrary;
+      rawPanel.hidden = isLibrary;
+    }
+  }
+
+  function formatSaveLayoutMeta(save) {
+    const parts = [];
+    const n = Number(save.cardCount) || 0;
+    parts.push(`${n} card${n === 1 ? "" : "s"}`);
+    if (save.cardSize) {
+      const sizeLabel = SIZES[save.cardSize]?.name || save.cardSize;
+      parts.push(sizeLabel);
+    }
+    if (save.cardOrientation) {
+      parts.push(save.cardOrientation === "portrait" ? "Portrait" : "Landscape");
+    }
+    if (save.style && THEMES[save.style]?.name) {
+      parts.push(THEMES[save.style].name);
+    }
+    if (save.updatedAt) {
+      const d = new Date(save.updatedAt);
+      if (!Number.isNaN(d.getTime())) {
+        parts.push(d.toLocaleDateString(undefined, { month: "short", day: "numeric" }));
+      }
+    }
+    return parts;
+  }
+
+  function renderSavesBackendStatus(status) {
+    const pill = $("saves-backend-pill");
+    const detail = $("saves-backend-detail");
+    const reconnectBtn = $("saves-reconnect-btn");
+    const pickBtn = $("saves-pick-folder-btn");
+    const disconnectBtn = $("saves-disconnect-btn");
+    if (!pill || !detail) return;
+
+    pill.dataset.mode = status.mode;
+    if (status.mode === "python") {
+      pill.textContent = "Repo saves/ folder";
+      detail.textContent = "Saving directly as .json files via local serve.py";
+    } else if (status.mode === "fs") {
+      pill.textContent = `Folder: ${status.folderName || "Connected"}`;
+      detail.textContent = "Reading & writing real .json files in your chosen folder";
+    } else if (status.mode === "fs-needs-permission") {
+      pill.textContent = "Folder paused";
+      detail.textContent = `Reconnect "${status.folderName || "saves folder"}" to read local .json files`;
+    } else {
+      pill.textContent = "Browser storage";
+      detail.textContent = status.fsSupported
+        ? "Saved in browser — or choose a local folder for .json files"
+        : "Saved locally in this browser's IndexedDB";
+    }
+
+    if (reconnectBtn) reconnectBtn.hidden = status.mode !== "fs-needs-permission";
+    if (pickBtn) pickBtn.hidden = !status.fsSupported;
+    if (disconnectBtn) {
+      disconnectBtn.hidden = !(status.mode === "fs" || status.mode === "fs-needs-permission");
+      disconnectBtn.textContent = status.pythonAvailable ? "Use repo saves/" : "Use browser storage";
+    }
+  }
+
+  function renderSavesList(saves) {
+    const list = $("saves-list");
+    const countEl = $("saves-count");
+    if (!list) return;
+    if (countEl) countEl.textContent = `${saves.length} saved`;
+    list.replaceChildren();
+
+    if (!saves.length) {
+      const empty = document.createElement("div");
+      empty.className = "saves-empty";
+      empty.textContent = "No saved projects yet. Enter a name above and click Save JSON to keep a copy you can reopen in any layout.";
+      list.appendChild(empty);
+      return;
+    }
+
+    for (const save of saves) {
+      const row = document.createElement("article");
+      row.className = "save-row";
+      row.dataset.saveFile = save.file;
+
+      const main = document.createElement("div");
+      main.className = "save-row-main";
+
+      const titleLine = document.createElement("div");
+      titleLine.className = "save-row-title-line";
+      const title = document.createElement("strong");
+      title.className = "save-row-title";
+      title.textContent = save.name || save.file;
+      const fileChip = document.createElement("span");
+      fileChip.className = "save-row-file";
+      fileChip.textContent = save.file;
+      titleLine.append(title, fileChip);
+
+      const meta = document.createElement("div");
+      meta.className = "save-row-meta";
+      const parts = formatSaveLayoutMeta(save);
+      parts.forEach((part, idx) => {
+        if (idx > 0) {
+          const sep = document.createElement("span");
+          sep.className = "save-meta-sep";
+          sep.textContent = "·";
+          meta.appendChild(sep);
+        }
+        const span = document.createElement("span");
+        span.textContent = part;
+        meta.appendChild(span);
+      });
+
+      main.append(titleLine, meta);
+
+      const actions = document.createElement("div");
+      actions.className = "save-row-actions";
+
+      const openFullBtn = document.createElement("button");
+      openFullBtn.type = "button";
+      openFullBtn.className = "accent";
+      openFullBtn.dataset.saveAction = "open-full";
+      openFullBtn.dataset.saveFile = save.file;
+      openFullBtn.dataset.saveName = save.name || save.file;
+      openFullBtn.textContent = "Open Full";
+
+      const cardsOnlyBtn = document.createElement("button");
+      cardsOnlyBtn.type = "button";
+      cardsOnlyBtn.className = "g";
+      cardsOnlyBtn.dataset.saveAction = "cards-only";
+      cardsOnlyBtn.dataset.saveFile = save.file;
+      cardsOnlyBtn.dataset.saveName = save.name || save.file;
+      cardsOnlyBtn.title = "Load only the cards & photos into your current sheet format";
+      cardsOnlyBtn.textContent = "Cards Only";
+
+      const deleteBtn = document.createElement("button");
+      deleteBtn.type = "button";
+      deleteBtn.className = "danger";
+      deleteBtn.dataset.saveAction = "delete";
+      deleteBtn.dataset.saveFile = save.file;
+      deleteBtn.dataset.saveName = save.name || save.file;
+      deleteBtn.ariaLabel = `Delete ${save.name || save.file}`;
+      deleteBtn.textContent = "Delete";
+
+      actions.append(openFullBtn, cardsOnlyBtn, deleteBtn);
+      row.append(main, actions);
+      list.appendChild(row);
+    }
+  }
+
+  async function refreshSaveLibrary() {
+    try {
+      const status = await projectSaveStore.detectBackend({ preferFolder: preferCustomFolder });
+      renderSavesBackendStatus(status);
+      const saves = await projectSaveStore.listSaves();
+      renderSavesList(saves);
+    } catch (error) {
+      message("Could not refresh saved projects: " + error.message);
+    }
+  }
+
+  async function openDataDialog() {
+    switchDataDialogTab("library");
+    const nameInput = $("save-project-name");
+    if (nameInput && !nameInput.value.trim()) {
+      const sizeName = SIZES[readSettings().cardSize]?.name || "Sheet";
+      nameInput.value = `${sizeName} (${studioState.count} cards)`;
+    }
+    $("data-dialog").showModal();
+    await refreshSaveLibrary();
+  }
+
+  $("data-open").addEventListener("click", openDataDialog);
+  $("data-tab-library")?.addEventListener("click", () => switchDataDialogTab("library"));
+  $("data-tab-raw")?.addEventListener("click", () => switchDataDialogTab("raw"));
+
+  $("save-project-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const nameInput = $("save-project-name");
+    const submitBtn = $("save-project-btn");
+    const name = (nameInput?.value || "").trim() || `Sheet ${studioState.count} cards`;
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const payload = buildProjectPayload(readSettings(), studioState.cards, studioState.count, { name });
+      const saved = await projectSaveStore.saveProject({ name, payload });
+      if (nameInput && !nameInput.value.trim()) nameInput.value = name;
+      await refreshSaveLibrary();
+      message(`Saved "${saved?.name || name}" (${saved?.file || "project.json"}).`);
+      showUndoToast("Project saved to Save Library.");
+    } catch (error) {
+      message("Save failed: " + error.message);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  $("saves-pick-folder-btn")?.addEventListener("click", async () => {
+    try {
+      preferCustomFolder = true;
+      const status = await projectSaveStore.pickFolder();
+      renderSavesBackendStatus(status);
+      const saves = await projectSaveStore.listSaves();
+      renderSavesList(saves);
+      message(`Connected saves folder "${status.folderName}".`);
+    } catch (error) {
+      if (error?.name !== "AbortError") {
+        message("Could not open folder: " + error.message);
+      }
+    }
+  });
+
+  $("saves-reconnect-btn")?.addEventListener("click", async () => {
+    try {
+      preferCustomFolder = true;
+      const status = await projectSaveStore.reconnectFolder();
+      renderSavesBackendStatus(status);
+      const saves = await projectSaveStore.listSaves();
+      renderSavesList(saves);
+    } catch (error) {
+      if (error?.name !== "AbortError") {
+        message("Could not reconnect folder: " + error.message);
+      }
+    }
+  });
+
+  $("saves-disconnect-btn")?.addEventListener("click", async () => {
+    preferCustomFolder = false;
+    const status = await projectSaveStore.disconnectFolder();
+    renderSavesBackendStatus(status);
+    const saves = await projectSaveStore.listSaves();
+    renderSavesList(saves);
+  });
+
+  $("saves-list")?.addEventListener("click", async event => {
+    const btn = event.target.closest?.("button[data-save-action]");
+    if (!btn) return;
+    const action = btn.dataset.saveAction;
+    const file = btn.dataset.saveFile;
+    const name = btn.dataset.saveName || file;
+    if (!file) return;
+
+    btn.disabled = true;
+    try {
+      if (action === "open-full" || action === "cards-only") {
+        const text = await projectSaveStore.readSaveText(file);
+        const cardsOnly = action === "cards-only";
+        const ok = await importJson(text, { cardsOnly });
+        if (ok) {
+          if (!cardsOnly && $("save-project-name")) {
+            $("save-project-name").value = name;
+          }
+          $("data-dialog")?.close();
+        }
+      } else if (action === "delete") {
+        await projectSaveStore.deleteSave(file);
+        await refreshSaveLibrary();
+        message(`Deleted saved project "${name}".`);
+      }
+    } catch (error) {
+      message(`Save Library error: ${error.message}`);
+    } finally {
+      if (btn.isConnected) btn.disabled = false;
+    }
+  });
   document.querySelectorAll(".action-menu").forEach(menu => {
     menu.querySelectorAll("button").forEach(button => button.addEventListener("click", () => { menu.open = false; }));
   });

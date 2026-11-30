@@ -23,7 +23,7 @@ if errorlevel 1 (
 )
 
 start "" /B powershell -NoProfile -Command "$url='http://127.0.0.1:8000'; $ready=$false; for($i=0;$i -lt 100 -and -not $ready;$i++){ $ready=Test-NetConnection 127.0.0.1 -Port 8000 -InformationLevel Quiet -WarningAction SilentlyContinue; if(-not $ready){Start-Sleep -Milliseconds 300} }; if($ready){Start-Process $url}"
-%PYTHON% serve.py
+%PYTHON% serve\serve.py
 
 echo.
 echo Ticket Studio server stopped.
