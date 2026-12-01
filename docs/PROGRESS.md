@@ -3,7 +3,7 @@
 ## Resume status
 - Current branch: `feature/mirrored-back-customizations`
 - Current phase: **Phase 10C Complete** (global solid-base-colour toggle, matching card borders, and per-sheet theme-keyed back-border colours; `?v=phase10n`).
-- Next step: commit the verified Phase 10C implementation and record its commit reference.
+- Next step: awaiting owner review/feedback on the completed mirrored-back customization phase.
 
 ## Task conventions
 - Status values: `todo`, `in_progress`, `done`, `blocked`, `not an issue`.
@@ -76,7 +76,7 @@
 | P9-03 | PDF 300 dpi primary export + Advanced SVG & copyable page SVG code dialog | S | low | done | 6ea940f | `#pdf` primary CTA (`#mobile-export` -> PDF), `#svg` in `Advanced` menu, `#svg-code-dialog` per-page SVG blocks + `@font-face` toggle; mobile `.export-menu > summary` padding fix |
 | P10-01 | Visiting card layout & optional mirrored card back (+ 2 reference borders `16..17`) | L | high | done | 2dd7072 | Pure-JS QR (`js/qr.mjs`), `vc_eu`/`vc_us`/`vc_90` landscape & portrait, mirrored uniform `renderCardBack()`, 3 visiting samples (`#smp-visiting`), Bulk Import support, `tests/phase10.test.mjs`, browser & physical mm measurements passed |
 | P10-02 | Applying matching card themes to mirrored backs | S | low | done | d7099a3 | Each back follows its card's theme/palette; matching card gradients remain per-card; cards without a theme/palette retain the page/sheet theme |
-| P10-03 | Matching back colours and adding theme border overrides | M | medium | done | pending | Global solid-base-colour toggle; card border style/colours inherited by default; optional per-sheet theme-keyed back-border colour; back patterns and stamp colour remain adjustable; 7 browser checks, UI colour override/reset and save/reload verification, zero console errors, and all 12 Node suites passed |
+| P10-03 | Matching back colours and adding theme border overrides | M | medium | done | 2403940 | Global solid-base-colour toggle; card border style/colours inherited by default; optional per-sheet theme-keyed back-border colour; back patterns and stamp colour remain adjustable; 7 browser checks, UI colour override/reset and save/reload verification, zero console errors, and all 12 Node suites passed |
 
 ## Known issue disposition
 - Phase 3 verified and addressed B4, B5, B14, and U1-U8 at desktop and 390px. U6's Surprise me/search controls are intentionally disabled placeholders for Phases 8-9.
