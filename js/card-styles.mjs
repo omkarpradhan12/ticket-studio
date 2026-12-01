@@ -1,6 +1,6 @@
 // Per-card optional style override schema, sanitization & WCAG contrast helpers
-import { sanitizeBorderPatch } from "./borders.mjs?v=phase10j";
-import { sanitizeExtraStamps, sanitizeStampOverride, sanitizeStampStyle } from "./stamps.mjs?v=phase10j";
+import { sanitizeBorderPatch } from "./borders.mjs?v=phase10n";
+import { sanitizeExtraStamps, sanitizeStampOverride, sanitizeStampStyle } from "./stamps.mjs?v=phase10n";
 
 export const MAX_CARDS_LIMIT = 300;
 

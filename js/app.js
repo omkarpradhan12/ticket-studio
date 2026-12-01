@@ -1,13 +1,13 @@
-import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase10j";
-import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase10j";
-import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase10j";
-import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase10j";
-import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase10j";
+import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase10n";
+import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase10n";
+import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase10n";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase10n";
+import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase10n";
 import { createProjectSaveStore } from "./project-saves.mjs";
-import { FONTCSS, injectFonts } from "./fonts.js?v=phase10j";
-import { History } from "./history.mjs?v=phase10j";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=v2p1";
-import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase10j";
+import { FONTCSS, injectFonts } from "./fonts.js?v=phase10n";
+import { History } from "./history.mjs?v=phase10n";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase10n";
+import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase10n";
 import {
   BORDER_STYLES,
   compactBorderOverrides,
@@ -16,10 +16,11 @@ import {
   hasBorderOverrides,
   renderBorderSwatchSvg,
   resolveBorderConfig,
+  resolveBorderColor,
   sanitizeBorderPatch,
   saveBorderPresetsList,
   uniquePresetName
-} from "./borders.mjs?v=phase10j";
+} from "./borders.mjs?v=phase10n";
 import {
   EXTRA_STAMP_MAX,
   SKINDS,
@@ -41,7 +42,7 @@ import {
   saveStampPresetsList,
   snapStampNorm,
   uniqueStampPresetName
-} from "./stamps.mjs?v=phase10j";
+} from "./stamps.mjs?v=phase10n";
 import {
   MAX_CARDS_LIMIT,
   blendHex,
@@ -50,19 +51,19 @@ import {
   hslObjectToHex,
   normalizeHex,
   sanitizeCardStyleOverrides
-} from "./card-styles.mjs?v=phase10j";
+} from "./card-styles.mjs?v=phase10n";
 import {
   generateSeed,
   getSurprisePrefs,
   saveSurprisePrefs,
   surpriseCardsBatch
-} from "./randomiser.mjs?v=phase10j";
+} from "./randomiser.mjs?v=phase10n";
 import {
   cardSearchHaystack,
   debounce,
   filterCardIndices,
   formatSearchCount
-} from "./search.mjs?v=phase10j";
+} from "./search.mjs?v=phase10n";
 
 const MOUNT_NAMES = {
   "0": "Tape",
@@ -108,7 +109,7 @@ const SETTINGS_FIELDS = {
   cardBackStampScale: "card-back-stamp-scale", cardBackStampRotation: "card-back-stamp-rotation"
 };
 const CHECK_FIELDS = {
-  cropMarks: "marks", bleed: "bleed", cardBack: "card-back", nfc: "nfc", cutTemplate: "tpl",
+  cropMarks: "marks", bleed: "bleed", cardBack: "card-back", cardBackUseBaseColor: "card-back-use-base-color", nfc: "nfc", cutTemplate: "tpl",
   stampAuto: "sauto", regMarks: "regmarks", punchHole: "punch",
   centerTitle: "design-center", yearBadgeWashed: "design-badge-washed",
   tearNotches: "design-notches", halftone: "design-halftone"
@@ -126,6 +127,7 @@ const studioState = {
   gradStopOffsets: [],
   cardBackGradStops: SET0.cardBackGradStops.slice(),
   cardBackGradStopOffsets: SET0.cardBackGradStopOffsets.slice(),
+  cardBackBorderColorsByTheme: {},
   borderStyle: SET0.borderStyle,
   borderConfig: undefined,
   stampShape: SET0.stampShape,
@@ -282,6 +284,7 @@ function readSettings() {
   settings.cardBackGradStopOffsets = Array.isArray(studioState.cardBackGradStopOffsets) && studioState.cardBackGradStopOffsets.length === settings.cardBackGradStops.length
     ? studioState.cardBackGradStopOffsets.slice(0, 4)
     : settings.cardBackGradStops.map((_, i) => Math.round((i / Math.max(1, settings.cardBackGradStops.length - 1)) * 100));
+  settings.cardBackBorderColorsByTheme = { ...studioState.cardBackBorderColorsByTheme };
   settings.borderStyle = studioState.borderStyle;
   if (studioState.borderConfig) settings.border = { ...studioState.borderConfig };
   settings.stampShape = studioState.stampShape;
@@ -324,6 +327,16 @@ function readSettings() {
   settings.vcBadge = settings.vcBadge || "qr-nfc";
   studioState.settings = settings;
   return settings;
+}
+
+function sanitizeBackBorderColorsByTheme(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const colors = {};
+  for (const [themeKey, value] of Object.entries(raw)) {
+    const color = normalizeHex(value, "");
+    if (/^[\w-]{1,128}$/.test(themeKey) && color) colors[themeKey] = color;
+  }
+  return colors;
 }
 
 function layoutFromControls() {
@@ -429,6 +442,7 @@ function applySettings(settings = {}) {
   studioState.cardBackGradStopOffsets = Array.isArray(normalizedSettings.cardBackGradStopOffsets) && normalizedSettings.cardBackGradStopOffsets.length === studioState.cardBackGradStops.length
     ? normalizedSettings.cardBackGradStopOffsets.map(n => Math.max(0, Math.min(100, Math.round(Number(n) || 0))))
     : studioState.cardBackGradStops.map((_, i) => Math.round((i / Math.max(1, studioState.cardBackGradStops.length - 1)) * 100));
+  studioState.cardBackBorderColorsByTheme = sanitizeBackBorderColorsByTheme(normalizedSettings.cardBackBorderColorsByTheme);
   if (normalizedSettings.borderStyle !== undefined) {
     const styleId = Number.parseInt(normalizedSettings.borderStyle, 10);
     studioState.borderStyle = Number.isInteger(styleId) && styleId >= 0 && styleId < BORDER_STYLES.length ? styleId : 0;
@@ -523,6 +537,7 @@ function renderConfig(one = false, interactive = false) {
     nfcScale: settings.nfcScale ?? 100,
     vcBadge: settings.vcBadge || "qr-nfc",
     cardBack: Boolean(settings.cardBack),
+    cardBackUseBaseColor: Boolean(settings.cardBackUseBaseColor),
     cardBackBgMode: settings.cardBackBgMode || "theme",
     cardBackBgColor: settings.cardBackBgColor || "#1b1a19",
     cardBackGradMode: settings.cardBackGradMode || "linear",
@@ -535,6 +550,7 @@ function renderConfig(one = false, interactive = false) {
     cardBackBorderStyle: settings.cardBackBorderStyle ?? "",
     cardBackBorderColorMode: settings.cardBackBorderColorMode || "",
     cardBackBorderColor: settings.cardBackBorderColor || "#1b1a19",
+    cardBackBorderColorsByTheme: settings.cardBackBorderColorsByTheme,
     cardBackLogoColorMode: settings.cardBackLogoColorMode || "theme",
     cardBackLogoColor: settings.cardBackLogoColor || "#1b1a19",
     cardBackStampShape: settings.cardBackStampShape || "",
@@ -1217,6 +1233,7 @@ function bindHistoryControlEvents() {
     bleed: "toggle bleed",
     bleedMm: "change bleed size",
     cardBack: "toggle mirrored card backs",
+    cardBackUseBaseColor: "toggle solid card-back colour",
     cardBackBgMode: "change card back background mode",
     cardBackBgColor: "change card back background colour",
     cardBackGradMode: "change card back gradient style",
@@ -1257,6 +1274,34 @@ function bindHistoryControlEvents() {
   controls.forEach((label, id) => {
     const element = $(id);
     if (element) bindContinuousHistory(element, label, `setting:${id}`);
+  });
+  const backBorderThemeColor = $("card-back-theme-border-color");
+  if (backBorderThemeColor) {
+    bindContinuousHistory(backBorderThemeColor, "change theme-specific back border colour", "setting:card-back-theme-border-color");
+    backBorderThemeColor.addEventListener("input", () => {
+      const layout = currentLayout || layoutFromControls();
+      const page = Math.floor(Math.max(0, pvbSlotIndex) / Math.max(1, layout.PER));
+      const card = studioState.cards[pvbSlotIndex] || null;
+      const themeKey = cardVisualRenderContext(card, renderConfig(), page).cardThemeKey;
+      const color = normalizeHex(backBorderThemeColor.value, "");
+      if (!color) return;
+      studioState.cardBackBorderColorsByTheme = {
+        ...studioState.cardBackBorderColorsByTheme,
+        [themeKey]: color
+      };
+      scheduleRender();
+    });
+  }
+  $("card-back-theme-border-reset")?.addEventListener("click", () => {
+    const layout = currentLayout || layoutFromControls();
+    const page = Math.floor(Math.max(0, pvbSlotIndex) / Math.max(1, layout.PER));
+    const card = studioState.cards[pvbSlotIndex] || null;
+    const themeKey = cardVisualRenderContext(card, renderConfig(), page).cardThemeKey;
+    const colors = { ...studioState.cardBackBorderColorsByTheme };
+    delete colors[themeKey];
+    studioState.cardBackBorderColorsByTheme = colors;
+    recordDiscrete("clear theme-specific back border colour");
+    scheduleRender();
   });
   document.querySelectorAll("[data-quick-mount]").forEach(input => {
     const name = MOUNT_NAMES[input.value] || "mount";
@@ -1934,6 +1979,8 @@ function cardVisualRenderContext(card, cfg, pageIndex) {
   const resolvedStampStyle = resolveStampStyle(card || {}, cfg);
   return {
     pageThemeKey,
+    cardThemeKey: baseThemeKey,
+    themeName: (THEMES[baseThemeKey] || THEMES.cream || {}).n || baseThemeKey,
     mergedTheme,
     accentHex,
     stampAccent,
@@ -1974,14 +2021,19 @@ function syncCardVisualPickers(scope, cardIndex = -1) {
   }
   if (scope === "pvb") {
     const page = pvbSlotIndex >= 0 ? Math.floor(pvbSlotIndex / (currentLayout?.PER || 9)) : 0;
-    const baseThemeKey = studioState.pageThemes[page] || cfg.style || "cream";
-    const sheetTheme = THEMES[baseThemeKey] || THEMES.cream || {};
+    const backCard = studioState.cards[pvbSlotIndex] || null;
+    const backContext = cardVisualRenderContext(backCard, cfg, page);
+    const sheetTheme = backContext.mergedTheme;
     const backBgHex = cfg.cardBackBgMode === "custom"
       ? toHex6(cfg.cardBackBgColor, sheetTheme.bg || "#1b1a19")
       : (cfg.cardBackBgMode === "gradient" && Array.isArray(cfg.cardBackGradStops) && cfg.cardBackGradStops[0]
         ? toHex6(cfg.cardBackGradStops[0], sheetTheme.bg || "#1b1a19")
         : sheetTheme.bg);
-    const backThemeObj = { ...sheetTheme, bg: backBgHex };
+    const backThemeObj = {
+      ...sheetTheme,
+      bg: backBgHex,
+      ...(cfg.cardBackUseBaseColor ? { grad: 0, gradStops: undefined, gradType: "" } : {})
+    };
     const accent = sheetTheme.fixed || sheetTheme.frame || sheetTheme.ink || "#ff5a36";
     const resolveColor = (mode, customVal, fallback) => {
       if (mode === "custom") return toHex6(customVal, fallback);
@@ -1992,9 +2044,21 @@ function syncCardVisualPickers(scope, cardIndex = -1) {
       return accent;
     };
     const stampAccent = resolveColor(cfg.cardBackLogoColorMode || "theme", cfg.cardBackLogoColor, accent);
-    const borderAccent = cfg.cardBackBorderColorMode
-      ? resolveColor(cfg.cardBackBorderColorMode, cfg.cardBackBorderColor, stampAccent)
-      : stampAccent;
+    const inheritedBorder = resolveBorderConfig(cfg, backCard);
+    const borderBaseAccent = sheetTheme.fixed || normalizeHex(backCard?.accent, "") || backContext.accentHex || accent;
+    const inheritedBorderColor = resolveBorderColor(inheritedBorder.colorMode, inheritedBorder.color, borderBaseAccent, sheetTheme);
+    const themeBorderColor = normalizeHex(cfg.cardBackBorderColorsByTheme?.[backContext.cardThemeKey], "");
+    const borderAccent = themeBorderColor
+      || (cfg.cardBackBorderColorMode
+        ? resolveColor(cfg.cardBackBorderColorMode, cfg.cardBackBorderColor, stampAccent)
+        : inheritedBorderColor);
+    const themeBorderInput = $("card-back-theme-border-color");
+    if (themeBorderInput) themeBorderInput.value = borderAccent;
+    if ($("card-back-theme-border-label")) {
+      $("card-back-theme-border-label").textContent = `Back border colour for ${backContext.themeName}`;
+    }
+    if ($("card-back-theme-border-reset")) $("card-back-theme-border-reset").disabled = !themeBorderColor;
+    if (!document.activeElement?.classList?.contains("color-hex")) syncColorHexFields($("pvb-editor"));
     const stampStyle = {
       ...resolveStampStyle({}, cfg),
       ...(cfg.cardBackStampFill ? { fillMode: cfg.cardBackStampFill } : {})
@@ -2005,10 +2069,11 @@ function syncCardVisualPickers(scope, cardIndex = -1) {
       accentHex: stampAccent,
       fallbackLabel: sheetPatternName
     });
+    const inheritedBorderStyle = backCard?.border?.style ?? cfg.borderStyle ?? 0;
     visualSwatchControllers.get($("card-back-border-style"))?.sync({
       themeObj: backThemeObj,
       accentHex: borderAccent,
-      fallbackLabel: getBorderStyleMeta(cfg.borderStyle ?? 0).name
+      fallbackLabel: getBorderStyleMeta(inheritedBorderStyle).name
     });
     visualSwatchControllers.get($("card-back-stamp-shape"))?.sync({
       themeObj: backThemeObj,
@@ -2332,7 +2397,7 @@ function render() {
     );
     if (cfg.cardBack) {
       svgPages.push(
-        `<svg class="sheet sheet-back" data-name="ticket-cards-p${page + 1}-back" data-page="${page}-back" width="${width}" height="${height}" viewBox="0 0 ${currentLayout.W} ${currentLayout.H}" xmlns="http://www.w3.org/2000/svg"><rect width="${currentLayout.W}" height="${currentLayout.H}" fill="#fff"/>${regMarksSvg(currentLayout.W, currentLayout.H, cfg.regMarks)}${pageCards.map((_, i) => renderCardBack(page * currentLayout.PER + i, pageCfg)).join("")}</svg>`
+        `<svg class="sheet sheet-back" data-name="ticket-cards-p${page + 1}-back" data-page="${page}-back" width="${width}" height="${height}" viewBox="0 0 ${currentLayout.W} ${currentLayout.H}" xmlns="http://www.w3.org/2000/svg"><rect width="${currentLayout.W}" height="${currentLayout.H}" fill="#fff"/>${regMarksSvg(currentLayout.W, currentLayout.H, cfg.regMarks)}${pageCards.map((card, i) => renderCardBack(page * currentLayout.PER + i, pageCfg, card)).join("")}</svg>`
       );
     }
   }
@@ -4049,7 +4114,7 @@ function backCardPreviewSvg(slotIndex = pvbSlotIndex) {
     bleedMm: 0,
     ...(pageTheme ? { style: pageTheme, themeForce: pageTheme } : {})
   };
-  const backMarkup = renderCardBack(Math.max(0, slotIndex), fullCfg);
+  const backMarkup = renderCardBack(Math.max(0, slotIndex), fullCfg, studioState.cards[slotIndex] || null);
   const height = layout.CH;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 ${CW + 16} ${height + 16}" width="${(CW + 16) * 4}" height="${(height + 16) * 4}"><defs><style>${FONTCSS}</style></defs><rect x="-8" y="-8" width="${CW + 16}" height="${height + 16}" fill="#fff"/>${backMarkup}</svg>`;
 }
@@ -4078,7 +4143,7 @@ function refreshBackPreview() {
 }
 
 const BACK_SETTING_KEYS = [
-  "cardBackBgMode", "cardBackBgColor",
+  "cardBackUseBaseColor", "cardBackBgMode", "cardBackBgColor",
   "cardBackGradMode", "cardBackGradAngle", "cardBackGradSpread",
   "cardBackPaperPattern", "cardBackPaperPatternOpacity",
   "cardBackBorderStyle", "cardBackBorderColorMode", "cardBackBorderColor",
@@ -4090,8 +4155,15 @@ const BACK_SETTING_KEYS = [
 
 function applyBackSettings(backSettings = {}) {
   for (const key of BACK_SETTING_KEYS) {
+    if (key === "cardBackUseBaseColor") continue;
     const el = $(SETTINGS_FIELDS[key]);
     if (el && backSettings[key] !== undefined) el.value = String(backSettings[key]);
+  }
+  if (backSettings.cardBackUseBaseColor !== undefined && $("card-back-use-base-color")) {
+    $("card-back-use-base-color").checked = Boolean(backSettings.cardBackUseBaseColor);
+  }
+  if (backSettings.cardBackBorderColorsByTheme !== undefined) {
+    studioState.cardBackBorderColorsByTheme = sanitizeBackBorderColorsByTheme(backSettings.cardBackBorderColorsByTheme);
   }
   if (Array.isArray(backSettings.cardBackGradStops) && backSettings.cardBackGradStops.length >= 2) {
     studioState.cardBackGradStops = backSettings.cardBackGradStops.map(c => toHex6(c, "#111111")).slice(0, 4);
@@ -4104,6 +4176,8 @@ function applyBackSettings(backSettings = {}) {
 function captureBackSettingsSnapshot() {
   const s = readSettings();
   return {
+    cardBackUseBaseColor: s.cardBackUseBaseColor,
+    cardBackBorderColorsByTheme: { ...s.cardBackBorderColorsByTheme },
     cardBackBgMode: s.cardBackBgMode,
     cardBackBgColor: s.cardBackBgColor,
     cardBackGradStops: [...(s.cardBackGradStops || SET0.cardBackGradStops)],
@@ -4176,6 +4250,8 @@ function applyBackPreview() {
 
 function resetBackSettings() {
   applyBackSettings({
+    cardBackUseBaseColor: SET0.cardBackUseBaseColor,
+    cardBackBorderColorsByTheme: {},
     cardBackBgMode: SET0.cardBackBgMode,
     cardBackBgColor: SET0.cardBackBgColor,
     cardBackGradStops: SET0.cardBackGradStops.slice(),
@@ -4337,6 +4413,11 @@ function bindEvents() {
     scheduleRender();
   });
   $("card-back")?.addEventListener("change", syncCardBackControls);
+  $("card-back-use-base-color")?.addEventListener("change", () => {
+    if ($("card-back-bg-mode")) $("card-back-bg-mode").value = "theme";
+    syncCardBackControls();
+    scheduleRender();
+  });
   $("card-back-edit-btn")?.addEventListener("click", () => {
     const layout = currentLayout || layoutFromControls();
     const slotIdx = (studioState.activePage || 0) * Math.max(1, layout.PER);

@@ -1,0 +1,89 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mirrored card back theme tests</title>
+<style>
+  body { margin: 20px; background: #222; color: #fff; font: 14px sans-serif; }
+  #preview { width: 340px; margin-top: 16px; }
+  #preview svg { display: block; width: 340px; height: 478px; background: white; }
+</style>
+<pre id="result">Running…</pre>
+<div id="preview"></div>
+<script type="module">
+  import { renderCardBack } from "../js/svg-engine.js?v=phase10n";
+
+  const cfg = {
+    lay: { K: 1, CH: 239, COLS: 1, PER: 1, GX: 0, GY: 0, MX: 0, MY: 0, CWp: 170, CHp: 239 },
+    one: true,
+    style: "cream",
+    borderStyle: 0,
+    borderWear: 0,
+    stampShape: "round",
+    stamp: "Soul Fuel",
+    stampYear: "2026",
+    stampAuto: true,
+    stampColor: "#d9322f",
+    cardBackBgMode: "theme",
+    cardBackBorderStyle: "",
+    cardBackBorderColorMode: "",
+    cardBackLogoColorMode: "theme",
+    cardBackStampShape: "",
+    cardBackStampText: "",
+    cardBackStampYear: "",
+    cardBackStampScale: 100,
+    cardBackStampRotation: -14,
+    cardBackStampWear: 0,
+    cardBackStampOpacity: 100
+  };
+  const defaultBack = renderCardBack(0, cfg);
+  const cardTheme = {
+    theme: "cream",
+    palette: { bg: "#123456", fixed: "#fedcba" },
+    border: { style: 17, colorMode: "custom", color: "#abcdef", innerColorMode: "custom", innerColor: "#fedcba" }
+  };
+  const themedBack = renderCardBack(0, cfg, cardTheme);
+  const themeBorderBack = renderCardBack(0, {
+    ...cfg,
+    cardBackBorderColorsByTheme: { cream: "#998877" }
+  }, cardTheme);
+  const gradientCard = {
+    theme: "gradd",
+    palette: { bg: "#102030" },
+    gradMode: "linear",
+    gradStops: ["#123456", "#654321"],
+    gradientAngle: 75,
+    gradientSpread: 48
+  };
+  const gradientBack = renderCardBack(1, cfg, gradientCard);
+  const baseColorBack = renderCardBack(1, { ...cfg, cardBackUseBaseColor: true }, gradientCard);
+  const otherThemeBack = renderCardBack(1, {
+    ...cfg,
+    cardBackBorderColorsByTheme: { cream: "#998877" }
+  }, gradientCard);
+  const withBackControls = renderCardBack(0, {
+    ...cfg,
+    cardBackPaperPattern: "linen",
+    cardBackPaperPatternOpacity: 55,
+    cardBackBorderColorMode: "custom",
+    cardBackBorderColor: "#aabbcc",
+    cardBackStampShape: "seal",
+    cardBackStampText: "BACK ONLY",
+    cardBackLogoColorMode: "custom",
+    cardBackLogoColor: "#987654"
+  }, cardTheme);
+  const checks = [
+    ["content-only cards preserve legacy backs", renderCardBack(0, cfg, { title: "Content only" }) === defaultBack],
+    ["matching card theme and palette apply to its back", themedBack.includes('fill="#123456"') && themedBack.includes('stroke="#abcdef"') && themedBack.includes('stroke="#fedcba"')],
+    ["sheet theme-specific back border colour overrides the card", themeBorderBack.includes('stroke="#998877"') && !themeBorderBack.includes('stroke="#abcdef"')],
+    ["theme-specific border colour does not leak to other themes", !otherThemeBack.includes('stroke="#998877"')],
+    ["card-specific gradient theme and stops carry onto its back", gradientBack.includes('fill="url(#bggbk1)"') && gradientBack.includes("#123456") && gradientBack.includes("#654321")],
+    ["global base-colour toggle makes gradient backs solid", !baseColorBack.includes('url(#bggbk1)') && baseColorBack.includes('fill="#102030"')],
+    ["back-specific pattern, border override, and stamp colour remain adjustable", withBackControls.includes('id="ppatbk0"') && withBackControls.includes('stroke="#aabbcc"') && withBackControls.includes("#987654") && withBackControls.includes("BACK ONLY")]
+  ];
+
+  const failed = checks.filter(([, passed]) => !passed);
+  document.querySelector("#result").textContent = failed.length
+    ? `Failed: ${failed.map(([name]) => name).join(", ")}`
+    : `Passed ${checks.length} mirrored card back theme checks.`;
+  if (failed.length) throw new Error(document.querySelector("#result").textContent);
+  document.querySelector("#preview").innerHTML = `<svg viewBox="0 0 170 239" xmlns="http://www.w3.org/2000/svg"><rect width="170" height="239" fill="#fff"/>${withBackControls}</svg>`;
+</script>
