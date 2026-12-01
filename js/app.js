@@ -1,13 +1,13 @@
-import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase10j";
-import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase10j";
-import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase10j";
-import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase10j";
-import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase10j";
+import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase10m";
+import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase10m";
+import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase10m";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase10m";
+import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase10m";
 import { createProjectSaveStore } from "./project-saves.mjs";
-import { FONTCSS, injectFonts } from "./fonts.js?v=phase10j";
-import { History } from "./history.mjs?v=phase10j";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=v2p1";
-import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase10j";
+import { FONTCSS, injectFonts } from "./fonts.js?v=phase10m";
+import { History } from "./history.mjs?v=phase10m";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase10m";
+import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase10m";
 import {
   BORDER_STYLES,
   compactBorderOverrides,
@@ -19,7 +19,7 @@ import {
   sanitizeBorderPatch,
   saveBorderPresetsList,
   uniquePresetName
-} from "./borders.mjs?v=phase10j";
+} from "./borders.mjs?v=phase10m";
 import {
   EXTRA_STAMP_MAX,
   SKINDS,
@@ -41,7 +41,7 @@ import {
   saveStampPresetsList,
   snapStampNorm,
   uniqueStampPresetName
-} from "./stamps.mjs?v=phase10j";
+} from "./stamps.mjs?v=phase10m";
 import {
   MAX_CARDS_LIMIT,
   blendHex,
@@ -50,19 +50,19 @@ import {
   hslObjectToHex,
   normalizeHex,
   sanitizeCardStyleOverrides
-} from "./card-styles.mjs?v=phase10j";
+} from "./card-styles.mjs?v=phase10m";
 import {
   generateSeed,
   getSurprisePrefs,
   saveSurprisePrefs,
   surpriseCardsBatch
-} from "./randomiser.mjs?v=phase10j";
+} from "./randomiser.mjs?v=phase10m";
 import {
   cardSearchHaystack,
   debounce,
   filterCardIndices,
   formatSearchCount
-} from "./search.mjs?v=phase10j";
+} from "./search.mjs?v=phase10m";
 
 const MOUNT_NAMES = {
   "0": "Tape",
@@ -1974,8 +1974,9 @@ function syncCardVisualPickers(scope, cardIndex = -1) {
   }
   if (scope === "pvb") {
     const page = pvbSlotIndex >= 0 ? Math.floor(pvbSlotIndex / (currentLayout?.PER || 9)) : 0;
-    const baseThemeKey = studioState.pageThemes[page] || cfg.style || "cream";
-    const sheetTheme = THEMES[baseThemeKey] || THEMES.cream || {};
+    const backCard = studioState.cards[pvbSlotIndex] || null;
+    const backContext = cardVisualRenderContext(backCard, cfg, page);
+    const sheetTheme = backContext.mergedTheme;
     const backBgHex = cfg.cardBackBgMode === "custom"
       ? toHex6(cfg.cardBackBgColor, sheetTheme.bg || "#1b1a19")
       : (cfg.cardBackBgMode === "gradient" && Array.isArray(cfg.cardBackGradStops) && cfg.cardBackGradStops[0]
@@ -2332,7 +2333,7 @@ function render() {
     );
     if (cfg.cardBack) {
       svgPages.push(
-        `<svg class="sheet sheet-back" data-name="ticket-cards-p${page + 1}-back" data-page="${page}-back" width="${width}" height="${height}" viewBox="0 0 ${currentLayout.W} ${currentLayout.H}" xmlns="http://www.w3.org/2000/svg"><rect width="${currentLayout.W}" height="${currentLayout.H}" fill="#fff"/>${regMarksSvg(currentLayout.W, currentLayout.H, cfg.regMarks)}${pageCards.map((_, i) => renderCardBack(page * currentLayout.PER + i, pageCfg)).join("")}</svg>`
+        `<svg class="sheet sheet-back" data-name="ticket-cards-p${page + 1}-back" data-page="${page}-back" width="${width}" height="${height}" viewBox="0 0 ${currentLayout.W} ${currentLayout.H}" xmlns="http://www.w3.org/2000/svg"><rect width="${currentLayout.W}" height="${currentLayout.H}" fill="#fff"/>${regMarksSvg(currentLayout.W, currentLayout.H, cfg.regMarks)}${pageCards.map((card, i) => renderCardBack(page * currentLayout.PER + i, pageCfg, card)).join("")}</svg>`
       );
     }
   }
@@ -4049,7 +4050,7 @@ function backCardPreviewSvg(slotIndex = pvbSlotIndex) {
     bleedMm: 0,
     ...(pageTheme ? { style: pageTheme, themeForce: pageTheme } : {})
   };
-  const backMarkup = renderCardBack(Math.max(0, slotIndex), fullCfg);
+  const backMarkup = renderCardBack(Math.max(0, slotIndex), fullCfg, studioState.cards[slotIndex] || null);
   const height = layout.CH;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 ${CW + 16} ${height + 16}" width="${(CW + 16) * 4}" height="${(height + 16) * 4}"><defs><style>${FONTCSS}</style></defs><rect x="-8" y="-8" width="${CW + 16}" height="${height + 16}" fill="#fff"/>${backMarkup}</svg>`;
 }

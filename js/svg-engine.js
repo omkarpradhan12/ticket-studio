@@ -1,10 +1,10 @@
 // Core SVG Card, Stamp, Frame, Texture, Cut-Template & Cutter Renderer
-import { THEMES, TF, lum, hslLum, mix } from "./themes.js?v=phase10j";
-import { hsl } from "./image-utils.js?v=phase10j";
-import { hasBorderOverrides, renderBorder, resolveBorderConfig } from "./borders.mjs?v=phase10j";
-import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=phase10j";
-import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase10j";
-import { renderQrSvgMarkup } from "./qr.mjs?v=phase10j";
+import { THEMES, TF, lum, hslLum, mix } from "./themes.js?v=phase10m";
+import { hsl } from "./image-utils.js?v=phase10m";
+import { hasBorderOverrides, renderBorder, resolveBorderConfig } from "./borders.mjs?v=phase10m";
+import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=phase10m";
+import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase10m";
+import { renderQrSvgMarkup } from "./qr.mjs?v=phase10m";
 
 export { SKINDS, STAMPS };
 
@@ -1041,10 +1041,9 @@ export function renderCard(c0, i, cfg) {
 }
 
 /**
- * Renders a uniform, horizontally mirrored trading-card back for duplex printing across all card sizes.
- * Retains sheet theme paper/gradient/grain/wear and unified border + stamp colour (no per-card accent bleed).
+ * Renders a horizontally mirrored trading-card back using its matching card's theme when available.
  */
-export function renderCardBack(slotIndex, cfg) {
+export function renderCardBack(slotIndex, cfg, card = null) {
   const { K = 1, CH = 239, COLS = 3, PER = 9, GX = 22, GY = 20, MX = 0, MY = 0, CWp = 170, CHp = 239, isVisiting = false } = cfg.lay || {};
   const li = slotIndex % PER, col = li % COLS, row = Math.floor(li / COLS);
   const mirroredCol = (COLS - 1) - col;
@@ -1053,8 +1052,11 @@ export function renderCardBack(slotIndex, cfg) {
   const bleedMm = Number.isFinite(Number(cfg.bleedMm)) ? Math.max(0, Math.min(6, Number(cfg.bleedMm))) : 3;
   const bl = cfg.one ? 0 : (cfg.bleed ? bleedMm / K : 0);
 
-  // Resolve sheet/page theme with uniform colour and zero per-card overrides
-  const resolved = resolveCardRenderOptions({ h: 35, s: 0.72 }, { ...cfg, cornerHardware: cfg.cornerHardware || "none" });
+  const useCardTheme = Boolean(card?.theme || card?.palette);
+  const styleCard = useCardTheme
+    ? { theme: card.theme, palette: card.palette }
+    : { h: 35, s: 0.72 };
+  const resolved = resolveCardRenderOptions(styleCard, { ...cfg, cornerHardware: cfg.cornerHardware || "none" });
   const T = resolved.theme;
   const U = T.fixed || T.frame || T.ink;
   const uid = `bk${slotIndex}`;

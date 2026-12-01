@@ -1,7 +1,7 @@
 // Vector SVG, 300 DPI PNG, 300 DPI Raster PDF, Cutter SVG & JSON Export Helpers
-import { FONTCSS } from "./fonts.js?v=phase10j";
-import { hslToHex } from "./image-utils.js?v=phase10j";
-import { abbr } from "./svg-engine.js?v=phase10j";
+import { FONTCSS } from "./fonts.js?v=phase10m";
+import { hslToHex } from "./image-utils.js?v=phase10m";
+import { abbr } from "./svg-engine.js?v=phase10m";
 
 export function triggerDownload(blob, filename) {
   const url = URL.createObjectURL(blob);

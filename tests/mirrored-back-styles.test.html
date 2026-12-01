@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mirrored card back theme tests</title>
+<style>
+  body { margin: 20px; background: #222; color: #fff; font: 14px sans-serif; }
+  #preview { width: 340px; margin-top: 16px; }
+  #preview svg { display: block; width: 340px; height: 478px; background: white; }
+</style>
+<pre id="result">Running…</pre>
+<div id="preview"></div>
+<script type="module">
+  import { renderCardBack } from "../js/svg-engine.js?v=phase10m";
+
+  const cfg = {
+    lay: { K: 1, CH: 239, COLS: 1, PER: 1, GX: 0, GY: 0, MX: 0, MY: 0, CWp: 170, CHp: 239 },
+    one: true,
+    style: "cream",
+    borderStyle: 0,
+    borderWear: 0,
+    stampShape: "round",
+    stamp: "Soul Fuel",
+    stampYear: "2026",
+    stampAuto: true,
+    stampColor: "#d9322f",
+    cardBackBgMode: "theme",
+    cardBackBorderStyle: "",
+    cardBackBorderColorMode: "",
+    cardBackLogoColorMode: "theme",
+    cardBackStampShape: "",
+    cardBackStampText: "",
+    cardBackStampYear: "",
+    cardBackStampScale: 100,
+    cardBackStampRotation: -14,
+    cardBackStampWear: 0,
+    cardBackStampOpacity: 100
+  };
+  const defaultBack = renderCardBack(0, cfg);
+  const cardTheme = { theme: "cream", palette: { bg: "#123456", fixed: "#fedcba" } };
+  const themedBack = renderCardBack(0, cfg, cardTheme);
+  const styledBack = renderCardBack(0, cfg, {
+    ...cardTheme,
+    border: { style: 17, colorMode: "custom", color: "#abcdef" },
+    paperPattern: "linen",
+    grain: 30,
+    sk: "seal",
+    stx: "FRONT ONLY",
+    extraStamps: [{ text: "FRONT EXTRA", shape: "rect" }]
+  });
+  const withBackControls = renderCardBack(0, {
+    ...cfg,
+    cardBackPaperPattern: "linen",
+    cardBackPaperPatternOpacity: 55,
+    cardBackBorderStyle: 17,
+    cardBackBorderColorMode: "custom",
+    cardBackBorderColor: "#abcdef",
+    cardBackStampShape: "seal",
+    cardBackStampText: "BACK ONLY"
+  }, cardTheme);
+  const checks = [
+    ["content-only cards preserve legacy backs", renderCardBack(0, cfg, { title: "Content only" }) === defaultBack],
+    ["matching card theme and palette apply to its back", themedBack.includes('fill="#123456"') && themedBack.includes("#fedcba")],
+    ["card border, pattern, wear, and stamps stay independent", styledBack === themedBack],
+    ["back-specific pattern and border controls still apply", withBackControls.includes('id="ppatbk0"') && withBackControls.includes('stroke="#abcdef"')],
+    ["back-specific stamp controls stay independent", withBackControls.includes("BACK ONLY") && !withBackControls.includes("FRONT ONLY")]
+  ];
+
+  const failed = checks.filter(([, passed]) => !passed);
+  document.querySelector("#result").textContent = failed.length
+    ? `Failed: ${failed.map(([name]) => name).join(", ")}`
+    : `Passed ${checks.length} mirrored card back theme checks.`;
+  if (failed.length) throw new Error(document.querySelector("#result").textContent);
+  document.querySelector("#preview").innerHTML = `<svg viewBox="0 0 170 239" xmlns="http://www.w3.org/2000/svg"><rect width="170" height="239" fill="#fff"/>${withBackControls}</svg>`;
+</script>
