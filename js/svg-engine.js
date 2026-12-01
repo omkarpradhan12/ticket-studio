@@ -1,10 +1,10 @@
 // Core SVG Card, Stamp, Frame, Texture, Cut-Template & Cutter Renderer
-import { THEMES, TF, lum, hslLum, mix } from "./themes.js?v=phase10m";
-import { hsl } from "./image-utils.js?v=phase10m";
-import { hasBorderOverrides, renderBorder, resolveBorderConfig } from "./borders.mjs?v=phase10m";
-import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=phase10m";
-import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase10m";
-import { renderQrSvgMarkup } from "./qr.mjs?v=phase10m";
+import { THEMES, TF, lum, hslLum, mix } from "./themes.js?v=phase10n";
+import { hsl } from "./image-utils.js?v=phase10n";
+import { hasBorderOverrides, renderBorder, resolveBorderConfig } from "./borders.mjs?v=phase10n";
+import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=phase10n";
+import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase10n";
+import { renderQrSvgMarkup } from "./qr.mjs?v=phase10n";
 
 export { SKINDS, STAMPS };
 
@@ -1041,7 +1041,7 @@ export function renderCard(c0, i, cfg) {
 }
 
 /**
- * Renders a horizontally mirrored trading-card back using its matching card's theme when available.
+ * Renders a mirrored back with its matching card's theme and border styling.
  */
 export function renderCardBack(slotIndex, cfg, card = null) {
   const { K = 1, CH = 239, COLS = 3, PER = 9, GX = 22, GY = 20, MX = 0, MY = 0, CWp = 170, CHp = 239, isVisiting = false } = cfg.lay || {};
@@ -1052,17 +1052,25 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   const bleedMm = Number.isFinite(Number(cfg.bleedMm)) ? Math.max(0, Math.min(6, Number(cfg.bleedMm))) : 3;
   const bl = cfg.one ? 0 : (cfg.bleed ? bleedMm / K : 0);
 
-  const useCardTheme = Boolean(card?.theme || card?.palette);
-  const styleCard = useCardTheme
-    ? { theme: card.theme, palette: card.palette }
+  const styleCard = card
+    ? {
+        theme: card.theme,
+        palette: card.palette,
+        gradMode: card.gradMode,
+        gradStops: card.gradStops,
+        gradStopOffsets: card.gradStopOffsets,
+        gradientAngle: card.gradientAngle,
+        gradientSpread: card.gradientSpread
+      }
     : { h: 35, s: 0.72 };
   const resolved = resolveCardRenderOptions(styleCard, { ...cfg, cornerHardware: cfg.cornerHardware || "none" });
   const T = resolved.theme;
   const U = T.fixed || T.frame || T.ink;
   const uid = `bk${slotIndex}`;
 
-  // Back background colour: theme paper/gradient, solid custom hex, or custom back gradient
+  // Keep old custom back fills readable; the new toggle selects the card's own solid base colour.
   const backBgMode = cfg.cardBackBgMode || "theme";
+  const useCardBaseColor = Boolean(cfg.cardBackUseBaseColor);
   const customBgHex = HEX6_RE.test(String(cfg.cardBackBgColor || "").trim())
     ? String(cfg.cardBackBgColor).trim().toLowerCase()
     : T.bg;
@@ -1077,19 +1085,24 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   const backGradAngle = cfg.cardBackGradAngle ?? resolved.gradientAngle ?? 180;
   const backGradSpread = cfg.cardBackGradSpread ?? resolved.gradientSpread ?? 32;
 
-  const useCustomBg = backBgMode === "custom";
-  const useCustomGrad = backBgMode === "gradient";
-  const effectivePaperHex = useCustomBg ? customBgHex : (useCustomGrad ? validBackStops[0] : T.bg);
+  const useCustomBg = !useCardBaseColor && backBgMode === "custom";
+  const useCustomGrad = !useCardBaseColor && backBgMode === "gradient";
+  const cardTheme = useCardBaseColor ? { ...T, grad: 0, gradStops: undefined, gradType: "" } : T;
+  const effectivePaperHex = useCustomBg ? customBgHex : (useCustomGrad ? validBackStops[0] : cardTheme.bg);
   const effectiveBackTheme = useCustomBg
-    ? { ...T, bg: customBgHex }
-    : (useCustomGrad ? { ...T, bg: validBackStops[0], grad: 1, gradStops: validBackStops, gs: validBackStops[0], gradType: backGradMode === "linear" ? "" : backGradMode } : T);
-  const bgF = useCustomBg ? customBgHex : ((useCustomGrad || T.grad) ? `url(#bgg${uid})` : T.bg);
+    ? { ...cardTheme, bg: customBgHex }
+    : (useCustomGrad ? { ...cardTheme, bg: validBackStops[0], grad: 1, gradStops: validBackStops, gs: validBackStops[0], gradType: backGradMode === "linear" ? "" : backGradMode } : cardTheme);
+  const bgF = useCustomBg ? customBgHex : ((useCustomGrad || cardTheme.grad) ? `url(#bgg${uid})` : cardTheme.bg);
   const gradDef = useCustomGrad
     ? renderGradDef(effectiveBackTheme, uid, CH, backGradAngle, backGradSpread, 35, 0.72, "", true, backGradMode === "linear" ? "" : backGradMode, validBackStops, backGradOffsets)
-    : ((!useCustomBg && T.grad)
-      ? renderGradDef(T, uid, CH, resolved.gradientAngle, resolved.gradientSpread, 35, 0.72, resolved.gradEnd, true, resolved.gradMode, resolved.gradStops, resolved.gradStopOffsets)
+    : ((!useCustomBg && cardTheme.grad)
+      ? renderGradDef(cardTheme, uid, CH, resolved.gradientAngle, resolved.gradientSpread, 35, 0.72, resolved.gradEnd, true, resolved.gradMode, resolved.gradStops, resolved.gradStopOffsets)
       : "");
-  const waveMarkup = useCustomBg ? "" : renderWaveOverlay(effectiveBackTheme, useCustomGrad ? backGradMode : resolved.gradMode, CH, bl, U);
+  const waveMarkup = (useCustomBg || useCardBaseColor) ? "" : renderWaveOverlay(effectiveBackTheme, useCustomGrad ? backGradMode : resolved.gradMode, CH, bl, U);
+
+  const cardAccent = T.fixed
+    || (HEX6_RE.test(String(card?.accent || "").trim()) ? String(card.accent).trim().toLowerCase() : "")
+    || hsl(card?.h ?? 35, card?.s ?? 0.75, T.l || 0.52);
 
   const resolveBackModeColor = (mode, customVal, fallback) => {
     const cleanCustom = HEX6_RE.test(String(customVal || "").trim())
@@ -1110,20 +1123,32 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   // Back stamp colour & independent back border colour
   const backStampColor = resolveBackModeColor(cfg.cardBackLogoColorMode || "theme", cfg.cardBackLogoColor, U);
   const borderMode = cfg.cardBackBorderColorMode || "";
-  const backBorderColor = borderMode
-    ? resolveBackModeColor(borderMode, cfg.cardBackBorderColor, backStampColor)
-    : backStampColor;
-
-  const baseBorder = resolveBorderConfig(cfg, null);
+  const baseBorder = resolveBorderConfig(cfg, card);
   const backBorderOverride = cfg.cardBackBorderStyle !== undefined && cfg.cardBackBorderStyle !== "" && Number.isFinite(Number(cfg.cardBackBorderStyle))
     ? { style: Number(cfg.cardBackBorderStyle) }
     : {};
-  const uniformBorder = { ...baseBorder, ...backBorderOverride, colorMode: "custom", color: backBorderColor, innerColorMode: "custom", innerColor: backBorderColor };
+  const uniformBorder = { ...baseBorder, ...backBorderOverride };
+  const backThemeKey = card?.theme && THEMES[card.theme]
+    ? card.theme
+    : (cfg.themeForce && THEMES[cfg.themeForce] ? cfg.themeForce : (THEMES[cfg.style] ? cfg.style : "cream"));
+  const themeBorderColor = cfg.cardBackBorderColorsByTheme?.[backThemeKey];
+  if (HEX6_RE.test(String(themeBorderColor || "").trim())) {
+    uniformBorder.colorMode = "custom";
+    uniformBorder.color = String(themeBorderColor).trim().toLowerCase();
+    uniformBorder.innerColorMode = "custom";
+    uniformBorder.innerColor = String(themeBorderColor).trim().toLowerCase();
+  } else if (borderMode) {
+    const backBorderColor = resolveBackModeColor(borderMode, cfg.cardBackBorderColor, backStampColor);
+    uniformBorder.colorMode = "custom";
+    uniformBorder.color = backBorderColor;
+    uniformBorder.innerColorMode = "custom";
+    uniformBorder.innerColor = backBorderColor;
+  }
   const borderRendered = renderBorder({
     index: slotIndex,
     CW,
     CH,
-    accent: backBorderColor,
+    accent: cardAccent,
     theme: effectiveBackTheme,
     border: uniformBorder,
     scope: "bk",

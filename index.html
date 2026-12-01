@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Concert-Ticket NFC Card Studio</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase10m">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase10n">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="css/tokens.css?v=phase10m">
-<link rel="stylesheet" href="css/app.css?v=phase10m">
+<link rel="stylesheet" href="css/tokens.css?v=phase10n">
+<link rel="stylesheet" href="css/app.css?v=phase10n">
 </head>
 <body class="editor-body">
 <header class="topbar">
@@ -347,7 +347,7 @@
             </div>
             <div class="ctrl-grid full card-back-opts" id="card-back-logo-wrap">
               <button class="g sm full" type="button" id="card-back-edit-btn"><span data-icon="palette"></span> Customize card back…</button>
-              <p class="hint full" id="card-back-edit-hint">Each back follows its card's theme. Customize back borders, patterns, and stamps separately.</p>
+              <p class="hint full" id="card-back-edit-hint">Backs match each card's theme and border. Use the back editor to switch to solid base colours or adjust stamp ink.</p>
             </div>
           </div>
         </div>
@@ -2161,9 +2161,16 @@
           <div class="pv-tab-panel" id="pvb-panel-bg" role="tabpanel" aria-labelledby="pvb-tab-btn-bg" data-pvb-panel="bg">
             <section class="pv-section">
               <div class="pv-section-head">
-                <h3 class="pv-section-title">Back Fill &amp; Gradients</h3>
+                <h3 class="pv-section-title">Card Theme &amp; Background</h3>
               </div>
               <div class="pv-ed-grid">
+                <label class="switch-row full" for="card-back-use-base-color">
+                  <input type="checkbox" role="switch" class="switch-input" id="card-back-use-base-color">
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="switch-text">Use each card's base colour (solid)</span>
+                </label>
+                <p class="hint full">Off follows each card's full theme, including its gradient. Borders match the card by default.</p>
+                <div id="card-back-legacy-fill-controls" hidden>
                 <label class="fld w full">
                   <span>Background mode</span>
                   <select id="card-back-bg-mode">
@@ -2210,6 +2217,7 @@
                     <input type="range" id="card-back-grad-spread" min="10" max="100" step="2" value="32">
                   </label>
                 </div>
+                </div>
               </div>
             </section>
 
@@ -2236,9 +2244,9 @@
               <div class="pv-ed-grid">
                 <div class="fld w full visual-fld" data-keywords="back border style"><span>Back border style</span><select id="card-back-border-style" class="sr-only" tabindex="-1" aria-hidden="true" aria-label="Card back border style"></select></div>
                 <label class="fld w full">
-                  <span>Back border colour</span>
+                  <span>Border colour fallback</span>
                   <select id="card-back-border-mode">
-                    <option value="">Same as back stamp</option>
+                    <option value="">Same as matching card</option>
                     <option value="theme">Theme accent</option>
                     <option value="ink">Theme text</option>
                     <option value="frame">Theme frame</option>
@@ -2247,6 +2255,12 @@
                     <option value="custom">Custom hex</option>
                   </select>
                 </label>
+                <label class="fld w full">
+                  <span id="card-back-theme-border-label">Back border colour for this theme</span>
+                  <input type="color" id="card-back-theme-border-color" value="#1b1a19" aria-label="Theme-specific card back border colour">
+                </label>
+                <button class="g sm full" id="card-back-theme-border-reset" type="button">Clear this theme override</button>
+                <p class="hint full">This colour is saved for this sheet and theme. Clearing it restores the card border or the selected fallback colour.</p>
                 <label class="fld w full" id="card-back-border-color-wrap" hidden>
                   <span>Custom back border colour</span>
                   <input type="color" id="card-back-border-color" value="#1b1a19" aria-label="Card back border colour">
@@ -2330,6 +2344,6 @@
   </div>
 </div>
 
-<script type="module" src="js/app.js?v=phase10m"></script>
+<script type="module" src="js/app.js?v=phase10n"></script>
 </body>
 </html>

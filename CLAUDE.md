@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 ## Session rules
-- Work on branch `ui-overhaul`. Never work on `main`.
+- Work on branch `ui-overhaul` unless the owner explicitly requests a feature branch. Never work on `main`.
 - If the working tree is dirty before any task, stop and tell the owner first.
 - Update `CLAUDE.md`, `docs/AUDIT.md`, and `docs/PROGRESS.md` after every task.
 - At the start of every session, read `CLAUDE.md`, `docs/PROGRESS.md`, and `docs/AUDIT.md`, then resume from the first unfinished task. Never redo finished work.
@@ -29,7 +29,7 @@
 
 ## Safety rails
 - Never change the saved-data format in a way that breaks existing sheets or themes. Put new values in optional fields or appended values only.
-- Do not change existing renderer output for existing sizes, themes, border styles, stamps, or settings except for the explicitly owner-approved title-scale setting below. Print, SVG, PNG, and PDF output must remain identical for otherwise unchanged input.
+- Do not change existing renderer output for existing sizes, themes, border styles, stamps, or settings except for the explicitly owner-approved title-scale setting below and the owner-approved mirrored-back theme/base-colour/border behavior in Phases 10B-10C. Print, SVG, PNG, and PDF output must remain identical for otherwise unchanged input.
 - Before the first Phase 1 code change, run the app locally, export a sample sheet in every available format, and store copies in git-ignored `.baseline/`.
 - State migration must be backward compatible; stop and ask before any migration that is not clearly reversible.
 - Sheet Editor undo/redo history is in memory only and clears on reload; saved sheet data continues to autosave independently.
@@ -70,3 +70,5 @@
 - Phase 8 ("Surprise me" per-card seeded randomisation with WCAG contrast & stamp/print guard rails, scope/strength dialog, per-card lock & custom indicators, 300-card cap, lazy 200-card row optimization, 1-step undo/redo, and `?v=phase8`) is complete on `ui-overhaul`.
 - Phase 9 Part A (local card search, `tests/search.test.mjs`), Preview quick editor & sliders (`3430114`), Phase 9 Part B isolated **Band Lookup** (`band-lookup.html`, `19d3674`), **Corner hardware & fun distress marks** (`js/corners.mjs`, `0c728b3`), 2-line `Genre // Place` wrapping (`561d0d2`), and standalone **Album Lookup** (`album-lookup.html` + `js/album-lookup.js` + `js/album-lookup-providers.mjs` + `kind: "album"` card rendering & `tests/album-lookup.test.mjs`, `1b99442`, `?v=phase9d`) are complete on `ui-overhaul`.
 - Phase 10 (Visiting card layout `vc_eu`/`vc_us`/`vc_90` landscape & portrait, optional mirrored duplex card backs for all sizes, `P9-03` PDF 300 dpi primary export + Advanced SVG & per-page copyable SVG code dialog, border styles `16` `Lattice knot` & `17` `Key fret`, scroll/pinch photo zoom, `?v=phase10`) is complete on `ui-overhaul`.
+- Phase 10B (mirrored backs follow their matching card's theme/palette; theme gradients remain per-card; `?v=phase10n`) is complete on `feature/mirrored-back-customizations`.
+- Phase 10C (global solid-base-colour toggle, matching card border inheritance, per-sheet theme-keyed back-border colour overrides, independent back patterns/stamp colour, optional backward-compatible settings; `?v=phase10n`) is complete on `feature/mirrored-back-customizations`; browser fixture passed 7 checks and all 12 Node suites passed.
