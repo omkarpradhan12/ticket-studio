@@ -2,8 +2,8 @@
 
 ## Resume status
 - Current branch: `feature/audiodb-json-export`
-- Current phase: **Phase 11A Complete** (MusicBrainz removed; TheAudioDB is the Band Lookup default and iTunes is the Album Lookup default; `?v=phase11a`).
-- Next step: owner review of Phase 11A before starting Phase 11B (server-assisted image embedding during JSON export).
+- Current phase: **Phase 11B Complete** (approved-host server-assisted image embedding in JSON exports; final JSON capped at 45 MiB; `?v=phase11b`).
+- Next step: owner review of Phase 11B before starting another phase.
 
 ## Task conventions
 - Status values: `todo`, `in_progress`, `done`, `blocked`, `not an issue`.
@@ -78,7 +78,7 @@
 | P10-02 | Applying matching card themes to mirrored backs | S | low | done | d7099a3 | Each back follows its card's theme/palette; matching card gradients remain per-card; cards without a theme/palette retain the page/sheet theme |
 | P10-03 | Matching back colours and adding theme border overrides | M | medium | done | 2403940 | Global solid-base-colour toggle; card border style/colours inherited by default; optional per-sheet theme-keyed back-border colour; back patterns and stamp colour remain adjustable; 7 browser checks, UI colour override/reset and save/reload verification, zero console errors, and all 12 Node suites passed |
 | P11-01 | Removing MusicBrainz and switching lookup defaults | M | medium | done | - | Band Lookup defaults to TheAudioDB; Album Lookup defaults to iTunes; removed MusicBrainz and Cover Art Archive requests, retaining Wikipedia alternatives; `?v=phase11a` |
-| P11-02 | Embedding CORS-blocked images in JSON exports | L | high | todo | - | Add a restricted local-server fetch path for approved image hosts; bound redirects, content types, time, and bytes; preserve URLs and report failures. Awaiting Phase 11A review before implementation. |
+| P11-02 | Embedding CORS-blocked images in JSON exports | L | high | done | - | The local server fetches approved HTTPS AudioDB/iTunes image hosts with redirect, MIME/signature, timeout, 8 MiB per-image, 32 MiB raw aggregate, and 300 URL limits. JSON export embeds fetched images, retains source URLs, reports external fallbacks, and enforces a 45 MiB final JSON cap. `?v=phase11b`. |
 
 ## Known issue disposition
 - Phase 3 verified and addressed B4, B5, B14, and U1-U8 at desktop and 390px. U6's Surprise me/search controls are intentionally disabled placeholders for Phases 8-9.
@@ -920,3 +920,11 @@ Tested cross-origin from `http://127.0.0.1:8090` in real Chromium (`0` console e
 - Removed MusicBrainz provider code, UI choices, rate-limit queues, and Cover Art Archive lookup from Band Lookup and Album Lookup. Band Lookup now defaults to TheAudioDB; Album Lookup defaults to iTunes. iTunes and Wikipedia alternatives remain available.
 - Existing card/save formats and image export behavior are unchanged in this phase. The server-assisted JSON image embedding work is isolated as P11-02.
 - Verification: `node tests/band-lookup.test.mjs`, `node tests/album-lookup.test.mjs`, and `git diff --check` passed. Browser checks loaded both pages with the expected default selected; a live TheAudioDB Radiohead search returned one result and a live iTunes Comatose/Skillet search returned four results. TheAudioDB's image host still emits the already-known browser CORS resource errors; server-assisted image handling is P11-02.
+
+## Phase 11B JSON Photo Embedding (`?v=phase11b`)
+- Added `/api/image-cache` to the loopback-only Python server. It accepts same-origin JSON POSTs and fetches only HTTPS image URLs from `r2.theaudiodb.com` and `is1`–`is5-ssl.mzstatic.com`; redirects are checked against the same allowlist.
+- The endpoint validates raster MIME and file signatures, enforces 8 MiB per image, 32 MiB total raw image bytes, 300 URLs, 2,048-character URLs, a 1 MiB request body, bounded concurrency, 5-second fetch timeouts, and a 20-second aggregate deadline. Image bytes stay in request memory only.
+- JSON export fetches unique URLs once, embeds valid returned images as data URLs, retains each original URL in optional `photoUrl`, and clearly reports images that remain external. Final serialized JSON is rejected above the approved 45 MiB cap; unsupported hosts and unavailable server cases preserve the existing external URL.
+- Added pure-module coverage for deduplication, embedding, failure fallback, untrusted response rejection, and the final-size guard, plus Python route tests for host/origin/redirect/content/size rules.
+- Verification: all 13 Node test suites passed; all 5 Python image-route tests passed; the app server returned HTTP 200; an actual TheAudioDB Radiohead thumbnail was fetched and embedded by `/api/image-cache` (57,042 bytes); browser execution of the export helper embedded that same approved-host image with no warning; `git diff --check` passed.
+- No migration or saved-data schema changes. Old image URLs remain importable; external images are kept linked when embedding is unsupported or exceeds limits.

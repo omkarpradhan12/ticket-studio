@@ -10,6 +10,7 @@ SERVER_DIR = Path(__file__).resolve().parent
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
+from image_cache_routes import dispatch_image_cache_route  # noqa: E402
 from saves_routes import dispatch_saves_route, send_json  # noqa: E402
 
 mimetypes.add_type("text/javascript", ".js", strict=True)
@@ -30,6 +31,8 @@ class TicketStudioHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed_path = urlparse(self.path).path
+        if dispatch_image_cache_route("POST", parsed_path, self):
+            return
         if dispatch_saves_route("POST", parsed_path, self, SAVES_DIR):
             return
         send_json(self, HTTPStatus.NOT_FOUND, {"ok": False, "error": "Unknown API endpoint."})

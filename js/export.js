@@ -1,7 +1,8 @@
 // Vector SVG, 300 DPI PNG, 300 DPI Raster PDF, Cutter SVG & JSON Export Helpers
-import { FONTCSS } from "./fonts.js?v=phase11a";
-import { hslToHex } from "./image-utils.js?v=phase11a";
-import { abbr } from "./svg-engine.js?v=phase11a";
+import { FONTCSS } from "./fonts.js?v=phase11b";
+import { hslToHex } from "./image-utils.js?v=phase11b";
+import { abbr } from "./svg-engine.js?v=phase11b";
+import { embedRemotePhotos, serializeJsonWithinLimit } from "./remote-images.mjs?v=phase11b";
 
 export function triggerDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -188,7 +189,10 @@ export function buildProjectPayload(settings, cards, count, meta = {}) {
   return payload;
 }
 
-export function exportProjectJson(settings, cards, count, filename = "ticket-cards.json") {
+export async function exportProjectJson(settings, cards, count, filename = "ticket-cards.json") {
   const payload = buildProjectPayload(settings, cards, count);
-  triggerDownload(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), filename);
+  const embedding = await embedRemotePhotos(payload, cards, count);
+  const json = serializeJsonWithinLimit(payload);
+  triggerDownload(new Blob([json], { type: "application/json" }), filename);
+  return embedding;
 }
