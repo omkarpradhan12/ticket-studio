@@ -1,55 +1,17 @@
 import assert from "node:assert/strict";
 import {
+  LOOKUP_FEATURE_CONFIG,
   clearLookupCaches,
   extractYear,
   fetchWikipediaPhotoForArtist,
   mergeCardLookupFields,
   parseItunesArtists,
-  parseMusicBrainzArtists,
   parseTheAudioDbArtists,
   parseWikipediaSearch,
   searchOnlineBands
 } from "../js/band-lookup-providers.mjs";
 
-// 1. Parse MusicBrainz multi-match artists safely
-{
-  const parsed = parseMusicBrainzArtists({
-    artists: [
-      {
-        id: "mb-1",
-        name: "Nirvana",
-        disambiguation: "1980s–1990s US grunge band",
-        country: "US",
-        area: { name: "United States" },
-        "begin-area": { name: "Aberdeen" },
-        "life-span": { begin: "1987-01" },
-        tags: [{ name: "seen live", count: 99 }, { name: "grunge", count: 50 }, { name: "alternative rock", count: 35 }],
-        score: 100
-      },
-      {
-        id: "mb-2",
-        name: "Nirvana",
-        disambiguation: "60s UK psychedelic pop band",
-        country: "GB",
-        area: { name: "United Kingdom" },
-        "begin-area": { name: "London" },
-        "life-span": { begin: "1967" },
-        tags: [{ name: "psychedelic pop", count: 20 }],
-        score: 82
-      }
-    ]
-  });
-  assert.equal(parsed.length, 2);
-  assert.equal(parsed[0].name, "Nirvana");
-  assert.equal(parsed[0].genre, "Grunge / Alternative Rock");
-  assert.equal(parsed[0].loc, "Aberdeen, US");
-  assert.equal(parsed[0].year, "1987");
-  assert.equal(parsed[0].code, "NIRV");
-  assert.equal(parsed[1].year, "1967");
-  assert.equal(extractYear("1991-05-01"), "1991");
-}
-
-// 2. Parse Wikipedia fallback results
+// 1. Parse Wikipedia fallback results
 {
   const wiki = parseWikipediaSearch({
     query: {
@@ -64,28 +26,32 @@ import {
   assert.ok(wiki[0].disambiguation.includes('"band"'));
 }
 
-// 3. Session cache + 503 error reporting (zero real network calls)
+// 2. TheAudioDB is the default; session caching and HTTP errors are surfaced
 {
+  assert.equal(LOOKUP_FEATURE_CONFIG.defaultProvider, "theaudiodb");
   clearLookupCaches();
   let calls = 0;
-  const mockFetch = async () => {
+  const seenUrls = [];
+  const mockFetch = async url => {
     calls++;
+    seenUrls.push(url);
     return {
       ok: true,
       status: 200,
-      json: async () => ({ artists: [{ id: "1", name: "Radiohead", country: "GB", "begin-area": { name: "Abingdon" }, "life-span": { begin: "1991" }, tags: [{ name: "rock", count: 10 }], score: 100 }] })
+      json: async () => ({ artists: [{ idArtist: "1", strArtist: "Radiohead", strCountry: "GB", intFormedYear: "1991", strGenre: "rock" }] })
     };
   };
-  const r1 = await searchOnlineBands("Radiohead", { provider: "musicbrainz", fetchImpl: mockFetch });
-  const r2 = await searchOnlineBands("radiohead", { provider: "musicbrainz", fetchImpl: mockFetch });
+  const r1 = await searchOnlineBands("Radiohead", { fetchImpl: mockFetch });
+  const r2 = await searchOnlineBands("radiohead", { fetchImpl: mockFetch });
   assert.equal(r1.fromCache, false);
   assert.equal(r2.fromCache, true);
   assert.equal(calls, 1, "session cache should prevent duplicate requests");
+  assert.ok(seenUrls[0].includes("theaudiodb.com/api/v1/json/123/search.php?s=Radiohead"));
+  assert.equal(r1.provider, "theaudiodb");
 
   let caught503 = null;
   try {
     await searchOnlineBands("ThrottleTest", {
-      provider: "musicbrainz",
       fetchImpl: async () => ({ ok: false, status: 503 })
     });
   } catch (e) {
@@ -93,9 +59,13 @@ import {
   }
   assert.equal(caught503?.httpStatus, 503);
   assert.ok(caught503?.message.includes("503"));
+  await assert.rejects(
+    searchOnlineBands("Radiohead", { provider: "unsupported" }),
+    /Unsupported band lookup provider/
+  );
 }
 
-// 4. Wikipedia photo lookup handles disambiguation safely & falls back to _(band)
+// 3. Wikipedia photo lookup handles disambiguation safely & falls back to _(band)
 {
   clearLookupCaches();
   const seenUrls = [];
@@ -122,7 +92,7 @@ import {
   assert.equal(res.thumbUrl, "https://thumb.wikimedia.org/muse.jpg");
 }
 
-// 5. Merge rules never overwrite already-edited fields unless overwrite=true
+// 4. Merge rules never overwrite already-edited fields unless overwrite=true
 {
   const existing = { title: "My Custom Band", genre: "", loc: "Seattle", year: "" };
   const filledEmptyOnly = mergeCardLookupFields(existing, {
@@ -146,9 +116,10 @@ import {
   assert.equal(replaced.loc, "Abingdon");
 }
 
-// 6. Fast zero-key TheAudioDB / iTunes & optional-token Spotify providers
+// 5. TheAudioDB / iTunes providers normalize data
 {
   clearLookupCaches();
+  assert.equal(extractYear("1991-05-01"), "1991");
   const tadb = await searchOnlineBands("Skillet", {
     provider: "theaudiodb",
     fetchImpl: async url => {

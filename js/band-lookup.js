@@ -1,18 +1,17 @@
-import { DEFAULT_CARDS, blankCard, clearSession, loadSession, persistSession } from "./storage.js?v=phase10n";
-import { processImageFile, processImageUrl, hexToHS, hslToHex } from "./image-utils.js?v=phase10n";
-import { abbr } from "./svg-engine.js?v=phase10n";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase10n";
+import { DEFAULT_CARDS, blankCard, clearSession, loadSession, persistSession } from "./storage.js?v=phase11b";
+import { processImageFile, processImageUrl, hexToHS, hslToHex } from "./image-utils.js?v=phase11b";
+import { abbr } from "./svg-engine.js?v=phase11b";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase11b";
 import {
   LOOKUP_FEATURE_CONFIG,
   fetchWikipediaPhotoForArtist,
   mergeCardLookupFields,
   searchOnlineBands
-} from "./band-lookup-providers.mjs?v=phase10n";
+} from "./band-lookup-providers.mjs?v=phase11b";
 
 const $ = id => document.getElementById(id);
 const MAX_CARDS = 300;
 const BAND_PROVIDER_NAMES = {
-  musicbrainz: "MusicBrainz",
   theaudiodb: "TheAudioDB",
   itunes: "iTunes / Apple Music",
   wikipedia: "Wikipedia"
@@ -204,7 +203,7 @@ function renderResults() {
         <p class="lk-state-text">${escapeHtml(lastErrorMessage || "Lookup request failed.")}</p>
         <div class="lk-state-actions">
           <button class="g sm" type="button" data-lk-retry>${iconMarkup("reset")} Retry</button>
-          <button class="g sm" type="button" data-lk-fast>Try TheAudioDB</button>
+          <button class="g sm" type="button" data-lk-fast>Try iTunes</button>
           <button class="g sm" type="button" data-lk-wiki>Try Wikipedia</button>
         </div>
       </div>`;
@@ -219,7 +218,7 @@ function renderResults() {
           <div class="lk-state-title">No bands matched “${escapeHtml(lastSearchQuery)}”</div>
           <p class="lk-state-text">Check spelling, try a shorter artist name, or search a different music database.</p>
           <div class="lk-state-actions">
-            <button class="g sm" type="button" data-lk-fast>Try TheAudioDB</button>
+            <button class="g sm" type="button" data-lk-fast>Try iTunes</button>
             <button class="g sm" type="button" data-lk-wiki>Try Wikipedia</button>
           </div>
         </div>`;
@@ -284,7 +283,7 @@ async function runSearch(overrideProvider = null) {
   }
   if (overrideProvider) $("lookup-provider").value = overrideProvider;
   resetBandResultFilters();
-  const provider = $("lookup-provider").value || "musicbrainz";
+  const provider = $("lookup-provider").value || "theaudiodb";
   const providerLabel = BAND_PROVIDER_NAMES[provider] || provider;
   lastSearchQuery = query;
   lastErrorMessage = "";
@@ -497,11 +496,11 @@ function init() {
     runSearch();
   });
   $("lookup-retry-btn").addEventListener("click", () => runSearch());
-  $("lookup-fast-fallback-btn")?.addEventListener("click", () => runSearch("theaudiodb"));
+  $("lookup-fast-fallback-btn")?.addEventListener("click", () => runSearch("itunes"));
   $("lookup-wiki-fallback-btn").addEventListener("click", () => runSearch("wikipedia"));
   $("lookup-results").addEventListener("click", event => {
     if (event.target.closest("[data-lk-retry]")) { runSearch(); return; }
-    if (event.target.closest("[data-lk-fast]")) { runSearch("theaudiodb"); return; }
+    if (event.target.closest("[data-lk-fast]")) { runSearch("itunes"); return; }
     if (event.target.closest("[data-lk-wiki]")) { runSearch("wikipedia"); return; }
     if (event.target.closest("[data-band-reset-filter]")) { resetBandResultFilters(); renderResults(); return; }
     const btn = event.target.closest("[data-match-id]");

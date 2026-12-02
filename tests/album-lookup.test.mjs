@@ -1,36 +1,18 @@
 import assert from "node:assert/strict";
 import {
+  ALBUM_LOOKUP_CONFIG,
   clearAlbumLookupCaches,
   extractReleaseYear,
   fetchAlbumCoverArt,
   parseItunesAlbums,
-  parseMusicBrainzReleaseGroups,
   parseWikipediaAlbumSearch,
   searchOnlineAlbums,
   upgradeItunesArtworkUrl
 } from "../js/album-lookup-providers.mjs";
 
-// 1. MusicBrainz release-group parsing (Album Name, Artist Name, Release Year, no ordinal)
+// 1. iTunes is the default album provider
 {
-  const parsed = parseMusicBrainzReleaseGroups({
-    "release-groups": [
-      {
-        id: "b1392450-e666-3926-a536-22c65f834433",
-        title: "OK Computer",
-        "primary-type": "Album",
-        "secondary-types": [],
-        "first-release-date": "1997-05-21",
-        "artist-credit": [{ name: "Radiohead" }],
-        score: 100
-      }
-    ]
-  });
-  assert.equal(parsed.length, 1);
-  assert.equal(parsed[0].albumName, "OK Computer");
-  assert.equal(parsed[0].artistName, "Radiohead");
-  assert.equal(parsed[0].year, "1997");
-  assert.equal(parsed[0].code, "RADI");
-  assert.equal("albumOrdinal" in parsed[0], false);
+  assert.equal(ALBUM_LOOKUP_CONFIG.defaultProvider, "itunes");
   assert.equal(extractReleaseYear("2013-05-17"), "2013");
 }
 
@@ -48,7 +30,7 @@ import {
   assert.ok(wiki[0].disambiguation.includes('"Radiohead"'));
 }
 
-// 3. Query URL construction includes artist filter + primarytype:album and session cache works
+// 3. Default iTunes query construction and session cache
 {
   clearAlbumLookupCaches();
   const seenUrls = [];
@@ -57,7 +39,17 @@ import {
     return {
       ok: true,
       status: 200,
-      json: async () => ({ "release-groups": [{ id: "rg1", title: "Discovery", "artist-credit": [{ name: "Daft Punk" }], "first-release-date": "2001", score: 100 }] })
+      json: async () => ({
+        results: [{
+          wrapperType: "collection",
+          collectionId: 1,
+          collectionName: "Discovery",
+          artistName: "Daft Punk",
+          releaseDate: "2001-03-12",
+          collectionType: "Album",
+          trackCount: 14
+        }]
+      })
     };
   };
   const r1 = await searchOnlineAlbums("Discovery", { artist: "Daft Punk", fetchImpl: mockFetch });
@@ -65,53 +57,37 @@ import {
   assert.equal(r1.fromCache, false);
   assert.equal(r2.fromCache, true);
   assert.equal(seenUrls.length, 1);
-  assert.ok(seenUrls[0].includes("primarytype%3Aalbum"));
-  assert.ok(seenUrls[0].includes("Daft%20Punk"));
+  assert.ok(seenUrls[0].includes("itunes.apple.com/search?"));
+  assert.ok(seenUrls[0].includes("term=Discovery+Daft+Punk"));
+  assert.equal(r1.provider, "itunes");
+  assert.equal(r1.results[0].year, "2001");
+  await assert.rejects(
+    searchOnlineAlbums("Discovery", { provider: "unsupported" }),
+    /Unsupported album lookup provider/
+  );
 }
 
-// 4. Cover Art Archive lookup with Wikipedia fallback on 404
+// 4. Wikipedia artwork lookup remains available without the Cover Art Archive
 {
   clearAlbumLookupCaches();
+  const seenUrls = [];
   const res = await fetchAlbumCoverArt({
-    mbid: "missing-caa",
     albumName: "OK Computer",
     artistName: "Radiohead",
     fetchImpl: async url => {
-      if (url.includes("coverartarchive.org")) return { ok: false, status: 404 };
+      seenUrls.push(url);
       if (url.includes("Radiohead_album")) return { ok: false, status: 404 };
       if (url.includes("_(album)")) return { ok: true, status: 200, json: async () => ({ type: "standard", thumbnail: { source: "https://thumb.wikimedia.org/ok.png" } }) };
       return { ok: false, status: 404 };
     }
   });
   assert.equal(res.coverUrl, "https://thumb.wikimedia.org/ok.png");
+  assert.equal(seenUrls.some(url => url.includes("coverartarchive.org")), false);
 }
 
-// 5. Artist-only search (blank album query): queries MusicBrainz & Wikipedia, sorts studio albums first chronologically
+// 5. Artist-only Wikipedia search filters non-album matches
 {
   clearAlbumLookupCaches();
-  const seenUrls = [];
-  const mbArtistOnly = await searchOnlineAlbums("", {
-    artist: "Skillet",
-    fetchImpl: async url => {
-      seenUrls.push(url);
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          "release-groups": [
-            { id: "r2", title: "Comatose Comes Alive", "primary-type": "Album", "secondary-types": ["Live"], "first-release-date": "2008", "artist-credit": [{ name: "Skillet" }], score: 100 },
-            { id: "r3", title: "Awake", "primary-type": "Album", "secondary-types": [], "first-release-date": "2009-08-25", "artist-credit": [{ name: "Skillet" }], score: 100 },
-            { id: "r1", title: "Comatose", "primary-type": "Album", "secondary-types": [], "first-release-date": "2006-10-03", "artist-credit": [{ name: "Skillet" }], score: 100 }
-          ]
-        })
-      };
-    }
-  });
-  assert.ok(seenUrls[0].includes("artist%3ASkillet"));
-  assert.ok(seenUrls[0].includes("primarytype%3Aalbum"));
-  assert.ok(seenUrls[0].includes("limit=50"));
-  assert.deepEqual(mbArtistOnly.results.map(r => r.albumName), ["Comatose", "Awake", "Comatose Comes Alive"]);
-
   const wikiArtistOnly = await searchOnlineAlbums("", {
     artist: "Skillet",
     provider: "wikipedia",

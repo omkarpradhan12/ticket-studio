@@ -106,9 +106,9 @@ ticket-studio/
 │   ├── export.js                 # PDF, SVG, PNG & cut-template export helpers
 │   ├── bulk-import.js            # Batch file, URL, CSV & JSON staging controller
 │   ├── band-lookup.js            # Band Lookup UI & filter controller
-│   ├── band-lookup-providers.mjs # MusicBrainz, TheAudioDB, iTunes & Wikipedia APIs
+│   ├── band-lookup-providers.mjs # TheAudioDB, iTunes & Wikipedia APIs
 │   ├── album-lookup.js           # Album Lookup UI & live card preview controller
-│   ├── album-lookup-providers.mjs# Album search, filtering & Cover Art Archive APIs
+│   ├── album-lookup-providers.mjs# iTunes/Wikipedia album search and artwork lookup
 │   └── ...                       # Borders, stamps, corners, QR, history, search, icons
 ├── tests/                        # Node.js unit test suites (*.test.mjs)
 ├── docs/screenshots/             # Workspace screenshots for documentation

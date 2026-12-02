@@ -1,13 +1,13 @@
-import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase10n";
-import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase10n";
-import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase10n";
-import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase10n";
-import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase10n";
-import { createProjectSaveStore } from "./project-saves.mjs";
-import { FONTCSS, injectFonts } from "./fonts.js?v=phase10n";
-import { History } from "./history.mjs?v=phase10n";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase10n";
-import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase10n";
+import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase11b";
+import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase11b";
+import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase11b";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase11b";
+import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase11b";
+import { createProjectSaveStore } from "./project-saves.mjs?v=phase11b";
+import { FONTCSS, injectFonts } from "./fonts.js?v=phase11b";
+import { History } from "./history.mjs?v=phase11b";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase11b";
+import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase11b";
 import {
   BORDER_STYLES,
   compactBorderOverrides,
@@ -20,7 +20,7 @@ import {
   sanitizeBorderPatch,
   saveBorderPresetsList,
   uniquePresetName
-} from "./borders.mjs?v=phase10n";
+} from "./borders.mjs?v=phase11b";
 import {
   EXTRA_STAMP_MAX,
   SKINDS,
@@ -42,7 +42,7 @@ import {
   saveStampPresetsList,
   snapStampNorm,
   uniqueStampPresetName
-} from "./stamps.mjs?v=phase10n";
+} from "./stamps.mjs?v=phase11b";
 import {
   MAX_CARDS_LIMIT,
   blendHex,
@@ -51,19 +51,19 @@ import {
   hslObjectToHex,
   normalizeHex,
   sanitizeCardStyleOverrides
-} from "./card-styles.mjs?v=phase10n";
+} from "./card-styles.mjs?v=phase11b";
 import {
   generateSeed,
   getSurprisePrefs,
   saveSurprisePrefs,
   surpriseCardsBatch
-} from "./randomiser.mjs?v=phase10n";
+} from "./randomiser.mjs?v=phase11b";
 import {
   cardSearchHaystack,
   debounce,
   filterCardIndices,
   formatSearchCount
-} from "./search.mjs?v=phase10n";
+} from "./search.mjs?v=phase11b";
 
 const MOUNT_NAMES = {
   "0": "Tape",
@@ -5546,7 +5546,25 @@ function bindEvents() {
   $("smp").addEventListener("click", loadSamples);
   $("smp-visiting")?.addEventListener("click", loadVisitingSamples);
   $("rst").addEventListener("click", async () => { await clearSession(); resetDefaults(); });
-  $("exp").addEventListener("click", () => exportProjectJson(readSettings(), studioState.cards, studioState.count));
+  $("exp").addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const result = await exportProjectJson(readSettings(), studioState.cards, studioState.count);
+      if (result.externalCount) {
+        const warning = result.warnings.length ? ` ${result.warnings.join(" ")}` : "";
+        message(`JSON exported: ${result.embeddedCount} photo${result.embeddedCount === 1 ? "" : "s"} embedded; ${result.externalCount} remain external.${warning}`);
+      } else if (result.embeddedCount) {
+        message(`JSON exported with ${result.embeddedCount} photo${result.embeddedCount === 1 ? "" : "s"} embedded.`);
+      } else {
+        message("JSON exported.");
+      }
+    } catch (error) {
+      message(`JSON export failed: ${error instanceof Error ? error.message : "Could not create the JSON file."}`);
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   const projectSaveStore = createProjectSaveStore();
   let preferCustomFolder = false;

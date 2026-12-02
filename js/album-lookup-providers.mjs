@@ -1,18 +1,15 @@
 // Isolated Online Album Lookup Provider Module
-// Searches iTunes/Apple Music (fast zero-key + cover art), MusicBrainz release-groups (CC0), or Wikipedia.
+// Searches iTunes/Apple Music (fast zero-key + cover art) or Wikipedia.
 // Intentionally excludes studio-album ordinal calculation per owner instruction.
 
 export const ALBUM_LOOKUP_CONFIG = {
   enabled: true,
-  defaultProvider: "musicbrainz", // "musicbrainz" | "itunes" | "wikipedia"
-  minMbGapMs: 1250,
+  defaultProvider: "itunes", // "itunes" | "wikipedia"
   requestTimeoutMs: 10000
 };
 
 const searchCache = new Map();
 const coverCache = new Map();
-let mbQueue = Promise.resolve();
-let lastMbAt = 0;
 
 export function makeAlbumAbbr(title) {
   return String(title || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase();
@@ -28,51 +25,9 @@ export function clearAlbumLookupCaches() {
   coverCache.clear();
 }
 
-function escapeLuceneTerm(str) {
-  return String(str || "").trim().replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, " ").replace(/\s+/g, " ").trim();
-}
-
-function formatLuceneField(field, value) {
-  const clean = escapeLuceneTerm(value);
-  if (!clean) return "";
-  return clean.includes(" ") ? `${field}:"${clean}"` : `${field}:${clean}`;
-}
-
 function isNoisyAlbum(item) {
   const hay = `${item?.albumName || ""} ${item?.artistName || ""} ${item?.disambiguation || ""}`;
   return /\b(karaoke|tribute to|made famous by|instrumental tribute|ringtone)\b/i.test(hay);
-}
-
-export function parseMusicBrainzReleaseGroups(json) {
-  const list = Array.isArray(json?.["release-groups"]) ? json["release-groups"] : [];
-  return list.map(rg => {
-    const artistNames = (Array.isArray(rg["artist-credit"]) ? rg["artist-credit"] : [])
-      .map(c => c?.name || c?.artist?.name || "")
-      .filter(Boolean)
-      .join(", ");
-    const pType = String(rg["primary-type"] || "Album").trim();
-    const secTypes = Array.isArray(rg["secondary-types"]) ? rg["secondary-types"].filter(Boolean) : [];
-    const typeLabel = secTypes.length ? `${pType} · ${secTypes.join(", ")}` : pType;
-    const title = String(rg.title || "").trim();
-    const tags = (Array.isArray(rg.tags) ? rg.tags : [])
-      .filter(t => t && t.name)
-      .sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0))
-      .slice(0, 2)
-      .map(t => String(t.name).trim());
-    return {
-      id: `rg:${rg.id || title}`,
-      mbid: rg.id || "",
-      source: "MusicBrainz",
-      albumName: title,
-      artistName: artistNames,
-      year: extractReleaseYear(rg["first-release-date"]),
-      code: makeAlbumAbbr(artistNames || title),
-      releaseType: typeLabel,
-      ...(tags.length ? { genre: tags.join(" / ") } : {}),
-      score: Number(rg.score) || 0,
-      licenseNote: "Metadata: MusicBrainz Release Group (CC0)"
-    };
-  }).filter(item => item.albumName);
 }
 
 export function parseWikipediaAlbumSearch(json, artistHint = "") {
@@ -91,7 +46,6 @@ export function parseWikipediaAlbumSearch(json, artistHint = "") {
     const cleanAlbum = rawTitle.replace(/\s*\([^)]*album[^)]*\)\s*$/i, "").trim();
     return {
       id: `wp-alb:${entry.pageid || rawTitle}`,
-      mbid: "",
       wikiPageTitle: rawTitle,
       source: "Wikipedia",
       albumName: cleanAlbum || rawTitle,
@@ -129,7 +83,6 @@ export function parseItunesAlbums(json, { artistQuery = "" } = {}) {
         : 1;
       return {
         id: `it-alb:${item.collectionId || albumName}`,
-        mbid: "",
         source: "iTunes",
         albumName,
         artistName,
@@ -172,27 +125,14 @@ async function fetchJsonWithTimeout(url, fetchImpl, timeoutMs, options = {}) {
   const resp = await fetchWithTimeout(url, fetchImpl, timeoutMs, options);
   if (!resp.ok) {
     const err = new Error(
-      resp.status === 503
-        ? "MusicBrainz is temporarily rate-limiting browser requests (HTTP 503). Wait a moment or switch to iTunes / Wikipedia."
-        : resp.status === 429
-          ? "Rate limit reached (HTTP 429). Please wait or switch source."
+      resp.status === 429
+        ? "Rate limit reached (HTTP 429). Please wait or switch source."
           : `Album lookup failed (HTTP ${resp.status}).`
     );
     err.httpStatus = resp.status;
     throw err;
   }
   return await resp.json();
-}
-
-function enqueueMb(taskFn, minGapMs = ALBUM_LOOKUP_CONFIG.minMbGapMs) {
-  const run = mbQueue.then(async () => {
-    const wait = Math.max(0, lastMbAt + minGapMs - Date.now());
-    if (wait > 0) await new Promise(r => setTimeout(r, wait));
-    lastMbAt = Date.now();
-    return taskFn();
-  });
-  mbQueue = run.catch(() => {});
-  return run;
 }
 
 export async function searchOnlineAlbums(rawAlbumQuery, {
@@ -276,53 +216,10 @@ export async function searchOnlineAlbums(rawAlbumQuery, {
     return out;
   }
 
-  const parts = [];
-  if (albumQuery) parts.push(`releasegroup:${escapeLuceneTerm(albumQuery)}`);
-  if (artistQuery) parts.push(formatLuceneField("artist", artistQuery));
-  parts.push("primarytype:album");
-  const lucene = parts.join(" AND ");
-  const mbLimit = artistOnly ? 50 : 20;
-  const mbUrl = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(lucene)}&fmt=json&limit=${mbLimit}`;
-  const json = await enqueueMb(() => fetchJsonWithTimeout(mbUrl, fetchImpl, timeoutMs));
-  let results = parseMusicBrainzReleaseGroups(json);
-  const nonNoisy = results.filter(r => !isNoisyAlbum(r));
-  if (nonNoisy.length) results = nonNoisy;
-  const seen = new Set();
-  results = results.filter(item => {
-    const key = `${item.albumName.toLowerCase()}::${item.artistName.toLowerCase()}::${item.year || ""}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  if (artistOnly) {
-    results.sort((a, b) => {
-      const aStudio = a.releaseType === "Album" ? 0 : 1;
-      const bStudio = b.releaseType === "Album" ? 0 : 1;
-      if (aStudio !== bStudio) return aStudio - bStudio;
-      const aYear = Number(a.year) || 9999;
-      const bYear = Number(b.year) || 9999;
-      if (aYear !== bYear) return aYear - bYear;
-      return (b.score || 0) - (a.score || 0);
-    });
-  } else {
-    const qLower = albumQuery.toLowerCase();
-    results.sort((a, b) => {
-      const aExact = a.albumName.toLowerCase() === qLower ? 1 : 0;
-      const bExact = b.albumName.toLowerCase() === qLower ? 1 : 0;
-      if (bExact !== aExact) return bExact - aExact;
-      const aStudio = a.releaseType === "Album" ? 0 : 1;
-      const bStudio = b.releaseType === "Album" ? 0 : 1;
-      if (aStudio !== bStudio) return aStudio - bStudio;
-      return (b.score || 0) - (a.score || 0);
-    });
-  }
-  const out = { query: albumQuery, artist: artistQuery, provider: "musicbrainz", results, fromCache: false };
-  searchCache.set(cacheKey, out);
-  return out;
+  throw new Error(`Unsupported album lookup provider: ${provider}`);
 }
 
 export async function fetchAlbumCoverArt({
-  mbid = "",
   albumName = "",
   artistName = "",
   wikiPageTitle = "",
@@ -339,27 +236,11 @@ export async function fetchAlbumCoverArt({
       licenseNote: `${source || "Provider"} cover artwork (verify rights before commercial print)`
     };
   }
-  const key = `${mbid}|${wikiPageTitle}|${albumName}|${artistName}`.toLowerCase();
+  const key = `${wikiPageTitle}|${albumName}|${artistName}`.toLowerCase();
   if (coverCache.has(key)) return coverCache.get(key);
 
   let found = null;
-  if (mbid) {
-    const caaUrl = `https://coverartarchive.org/release-group/${encodeURIComponent(mbid)}/front-500`;
-    try {
-      const resp = await fetchWithTimeout(caaUrl, fetchImpl, timeoutMs, { method: "GET" });
-      if (resp.ok) {
-        found = {
-          coverUrl: resp.url || caaUrl,
-          source: "Cover Art Archive",
-          licenseNote: "Cover Art Archive (verify album artwork rights before commercial distribution)"
-        };
-      }
-    } catch {
-      // Fall through cleanly to Wikipedia album cover summary
-    }
-  }
-
-  if (!found && (wikiPageTitle || albumName)) {
+  if (wikiPageTitle || albumName) {
     const candidates = wikiPageTitle
       ? [wikiPageTitle]
       : [
