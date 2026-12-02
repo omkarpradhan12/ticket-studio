@@ -1,9 +1,9 @@
 # Progress
 
 ## Resume status
-- Current branch: `feature/mirrored-back-customizations`
-- Current phase: **Phase 10C Complete** (global solid-base-colour toggle, matching card borders, and per-sheet theme-keyed back-border colours; `?v=phase10n`).
-- Next step: awaiting owner review/feedback on the completed mirrored-back customization phase.
+- Current branch: `feature/audiodb-json-export`
+- Current phase: **Phase 11A Complete** (MusicBrainz removed; TheAudioDB is the Band Lookup default and iTunes is the Album Lookup default; `?v=phase11a`).
+- Next step: owner review of Phase 11A before starting Phase 11B (server-assisted image embedding during JSON export).
 
 ## Task conventions
 - Status values: `todo`, `in_progress`, `done`, `blocked`, `not an issue`.
@@ -77,6 +77,8 @@
 | P10-01 | Visiting card layout & optional mirrored card back (+ 2 reference borders `16..17`) | L | high | done | 2dd7072 | Pure-JS QR (`js/qr.mjs`), `vc_eu`/`vc_us`/`vc_90` landscape & portrait, mirrored uniform `renderCardBack()`, 3 visiting samples (`#smp-visiting`), Bulk Import support, `tests/phase10.test.mjs`, browser & physical mm measurements passed |
 | P10-02 | Applying matching card themes to mirrored backs | S | low | done | d7099a3 | Each back follows its card's theme/palette; matching card gradients remain per-card; cards without a theme/palette retain the page/sheet theme |
 | P10-03 | Matching back colours and adding theme border overrides | M | medium | done | 2403940 | Global solid-base-colour toggle; card border style/colours inherited by default; optional per-sheet theme-keyed back-border colour; back patterns and stamp colour remain adjustable; 7 browser checks, UI colour override/reset and save/reload verification, zero console errors, and all 12 Node suites passed |
+| P11-01 | Removing MusicBrainz and switching lookup defaults | M | medium | done | - | Band Lookup defaults to TheAudioDB; Album Lookup defaults to iTunes; removed MusicBrainz and Cover Art Archive requests, retaining Wikipedia alternatives; `?v=phase11a` |
+| P11-02 | Embedding CORS-blocked images in JSON exports | L | high | todo | - | Add a restricted local-server fetch path for approved image hosts; bound redirects, content types, time, and bytes; preserve URLs and report failures. Awaiting Phase 11A review before implementation. |
 
 ## Known issue disposition
 - Phase 3 verified and addressed B4, B5, B14, and U1-U8 at desktop and 390px. U6's Surprise me/search controls are intentionally disabled placeholders for Phases 8-9.
@@ -912,3 +914,9 @@ Tested cross-origin from `http://127.0.0.1:8090` in real Chromium (`0` console e
 - **Expanding Side Drawer & Per-Card Control Search (`#pv`)**: Converted `#pv` into a right-docked expanding side drawer (`#pv-expand` expands/collapses drawer width) with `#pv-ctrl-search` control search inside `#pv-editor` and full per-card override support across `Details & NFC`, `Photo & Text`, `Theme & Paper`, `Borders & HW`, and `Stamps`.
 - **5-Tab Single Card Editor (`#pv-editor`, `js/card-styles.mjs`, `js/svg-engine.js`)**: Organized `#pv` into `#pv-tabs` (`Details`, `Photo & text`, `Theme & wear`, `Border`, `Stamps`) with per-card overrides for every card-level visual option (`doors`, `side`, `stampYear`, `stamp2`, `nfc`, `nfcWithYt`, `nfcScale`, `serials`, `punchHole`, `vcBadge`, plus theme, border, wear, mounts, and FX) and sticky per-card reset controls.
 - **Clearer Card Reset & Thumbnail Photo Remove (`#reset-all-cards`, `.cv-remove-btn`)**: Added `#reset-all-cards` alongside `#surprise-all` (showing customized card count when active and resetting all random/per-card styles cleanly), and replaced card row text remove buttons with a compact `18px` red circular white-cross badge (`.cv-remove-btn`) pinned to the top-right corner of `.cv-wrap` only when a photo is loaded.
+
+## Phase 11A Provider Migration (`?v=phase11a`)
+- Created branch `feature/audiodb-json-export` from the current Phase 10C branch.
+- Removed MusicBrainz provider code, UI choices, rate-limit queues, and Cover Art Archive lookup from Band Lookup and Album Lookup. Band Lookup now defaults to TheAudioDB; Album Lookup defaults to iTunes. iTunes and Wikipedia alternatives remain available.
+- Existing card/save formats and image export behavior are unchanged in this phase. The server-assisted JSON image embedding work is isolated as P11-02.
+- Verification: `node tests/band-lookup.test.mjs`, `node tests/album-lookup.test.mjs`, and `git diff --check` passed. Browser checks loaded both pages with the expected default selected; a live TheAudioDB Radiohead search returned one result and a live iTunes Comatose/Skillet search returned four results. TheAudioDB's image host still emits the already-known browser CORS resource errors; server-assisted image handling is P11-02.

@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Band Lookup — Ticket Card Studio</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase10n">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase11a">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
-<link rel="stylesheet" href="css/tokens.css?v=phase10n">
-<link rel="stylesheet" href="css/app.css?v=phase10n">
+<link rel="stylesheet" href="css/tokens.css?v=phase11a">
+<link rel="stylesheet" href="css/app.css?v=phase11a">
 </head>
 <body class="lk-page lk-band-page">
 <header class="topbar">
@@ -56,7 +56,7 @@
           <a class="lk-mode-pill" href="album-lookup.html"><span data-icon="album"></span> Albums</a>
         </div>
         <h1 id="lookup-title">Band Lookup</h1>
-        <p class="lk-sidebar-sub">Find artists on MusicBrainz, TheAudioDB, iTunes, or Wikipedia and send metadata straight to your print sheet.</p>
+        <p class="lk-sidebar-sub">Find artists on TheAudioDB, iTunes, or Wikipedia and send metadata straight to your print sheet.</p>
       </div>
 
       <div id="lookup-disabled-banner" class="lookup-warning" hidden>
@@ -75,7 +75,6 @@
         <label class="fld lookup-provider-fld">
           <span>Data source</span>
           <select id="lookup-provider">
-            <option value="musicbrainz">MusicBrainz (CC0 multi-match)</option>
             <option value="theaudiodb">TheAudioDB (Fast · origin/year/genre)</option>
             <option value="itunes">iTunes / Apple Music (Fast · zero-key)</option>
             <option value="wikipedia">Wikipedia (Fallback)</option>
@@ -103,13 +102,13 @@
         <div id="lookup-status" class="hint" role="status" aria-live="polite">Ready. Searches run only when you press Search.</div>
         <div id="lookup-recovery" class="ctrl-flex lk-recovery-actions" hidden>
           <button class="g sm" id="lookup-retry-btn" type="button"><span data-icon="reset"></span> Retry</button>
-          <button class="g sm" id="lookup-fast-fallback-btn" type="button">Try TheAudioDB</button>
+          <button class="g sm" id="lookup-fast-fallback-btn" type="button">Try iTunes</button>
           <button class="g sm" id="lookup-wiki-fallback-btn" type="button">Try Wikipedia</button>
         </div>
       </div>
 
       <div class="lk-nav-footer">
-        <p class="hint lk-nav-note">MusicBrainz queries throttle cleanly (~1 req/sec). Results are cached for this browser session.</p>
+        <p class="hint lk-nav-note">TheAudioDB is the default source. Results are cached for this browser session.</p>
       </div>
     </div>
   </aside>
@@ -230,6 +229,6 @@
   <button class="accent sm" id="lk-open-editor" type="button"><span data-icon="view"></span> Open editor</button>
 </div>
 
-<script type="module" src="js/band-lookup.js?v=phase10n"></script>
+<script type="module" src="js/band-lookup.js?v=phase11a"></script>
 </body>
 </html>

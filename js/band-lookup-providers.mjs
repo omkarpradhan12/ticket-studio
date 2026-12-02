@@ -4,24 +4,12 @@
 
 export const LOOKUP_FEATURE_CONFIG = {
   enabled: true,
-  defaultProvider: "musicbrainz", // "musicbrainz" | "theaudiodb" | "itunes" | "wikipedia"
-  minMbGapMs: 1250,
+  defaultProvider: "theaudiodb", // "theaudiodb" | "itunes" | "wikipedia"
   requestTimeoutMs: 10000
 };
 
-const IGNORED_MB_TAGS = new Set(["seen live", "fixme", "my favourite", "favorites", "check", "under 2000 listeners"]);
 const searchCache = new Map();
 const photoCache = new Map();
-let mbQueue = Promise.resolve();
-let lastMbAt = 0;
-
-function titleCaseTag(raw) {
-  return String(raw || "")
-    .trim()
-    .split(/\s+/)
-    .map(w => w ? w[0].toUpperCase() + w.slice(1) : "")
-    .join(" ");
-}
 
 export function extractYear(rawDate) {
   const m = String(rawDate || "").match(/\b(\d{4})\b/);
@@ -35,37 +23,6 @@ export function makeBandAbbr(name) {
 export function clearLookupCaches() {
   searchCache.clear();
   photoCache.clear();
-}
-
-export function parseMusicBrainzArtists(json) {
-  const list = Array.isArray(json?.artists) ? json.artists : [];
-  return list.map(a => {
-    const cleanTags = (Array.isArray(a.tags) ? a.tags : [])
-      .filter(t => t && t.name && !IGNORED_MB_TAGS.has(String(t.name).toLowerCase()))
-      .sort((x, y) => (Number(y.count) || 0) - (Number(x.count) || 0))
-      .slice(0, 2)
-      .map(t => titleCaseTag(t.name));
-    const locParts = [];
-    const primaryArea = a["begin-area"]?.name || a.area?.name || "";
-    if (primaryArea) locParts.push(primaryArea);
-    if (a.country && !primaryArea.includes(a.country) && locParts.length === 0) locParts.push(a.country);
-    else if (a.country && a.area?.name && a["begin-area"]?.name && a.area.name !== a["begin-area"].name) {
-      locParts.push(a.country);
-    }
-    return {
-      id: `mb:${a.id || a.name}`,
-      mbid: a.id || "",
-      source: "MusicBrainz",
-      name: String(a.name || "").trim(),
-      disambiguation: String(a.disambiguation || a.type || "").trim(),
-      genre: cleanTags.join(" / "),
-      loc: locParts.join(", "),
-      year: extractYear(a["life-span"]?.begin),
-      code: makeBandAbbr(a.name),
-      score: Number(a.score) || 0,
-      licenseNote: "Metadata: MusicBrainz (CC0)"
-    };
-  }).filter(item => item.name);
 }
 
 export function parseWikipediaSearch(json) {
@@ -146,7 +103,6 @@ export function parseTheAudioDbArtists(json) {
     const disambiguation = labelStr || bioLead;
     return {
       id: `tadb:${a.idArtist || name}`,
-      mbid: a.strMusicBrainzID || "",
       source: "TheAudioDB",
       name,
       disambiguation,
@@ -170,7 +126,6 @@ export function parseItunesArtists(json) {
       const name = String(item.artistName || "").trim();
       return {
         id: `it:${item.artistId || name}`,
-        mbid: "",
         source: "iTunes",
         name,
         disambiguation: item.artistType ? String(item.artistType) : "",
@@ -191,11 +146,9 @@ async function fetchJsonWithTimeout(url, fetchImpl, timeoutMs, options = {}) {
     const resp = await fetchImpl(url, ctrl ? { ...options, signal: ctrl.signal } : options);
     if (!resp.ok) {
       const err = new Error(
-        resp.status === 503
-          ? "MusicBrainz is temporarily rate-limiting browser requests (HTTP 503). Wait a moment or switch to TheAudioDB / iTunes."
-          : resp.status === 429
-            ? "Rate limit reached (HTTP 429). Please wait before searching again."
-            : `Lookup request failed (HTTP ${resp.status}).`
+        resp.status === 429
+          ? "Rate limit reached (HTTP 429). Please wait before searching again."
+          : `Lookup request failed (HTTP ${resp.status}).`
       );
       err.httpStatus = resp.status;
       throw err;
@@ -204,17 +157,6 @@ async function fetchJsonWithTimeout(url, fetchImpl, timeoutMs, options = {}) {
   } finally {
     if (timer) clearTimeout(timer);
   }
-}
-
-function enqueueMb(taskFn, minGapMs = LOOKUP_FEATURE_CONFIG.minMbGapMs) {
-  const run = mbQueue.then(async () => {
-    const wait = Math.max(0, lastMbAt + minGapMs - Date.now());
-    if (wait > 0) await new Promise(r => setTimeout(r, wait));
-    lastMbAt = Date.now();
-    return taskFn();
-  });
-  mbQueue = run.catch(() => {});
-  return run;
 }
 
 export async function searchOnlineBands(rawQuery, {
@@ -266,11 +208,7 @@ export async function searchOnlineBands(rawQuery, {
     return out;
   }
 
-  const mbUrl = `https://musicbrainz.org/ws/2/artist/?query=artist:${encodeURIComponent(query)}&fmt=json&limit=15`;
-  const json = await enqueueMb(() => fetchJsonWithTimeout(mbUrl, fetchImpl, timeoutMs));
-  const out = { query, provider: "musicbrainz", results: rankBandResults(parseMusicBrainzArtists(json), query), fromCache: false };
-  searchCache.set(cacheKey, out);
-  return out;
+  throw new Error(`Unsupported band lookup provider: ${provider}`);
 }
 
 export async function fetchWikipediaPhotoForArtist({

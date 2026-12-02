@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Album Lookup — Ticket Card Studio</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase10n">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase11a">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
-<link rel="stylesheet" href="css/tokens.css?v=phase10n">
-<link rel="stylesheet" href="css/app.css?v=phase10n">
+<link rel="stylesheet" href="css/tokens.css?v=phase11a">
+<link rel="stylesheet" href="css/app.css?v=phase11a">
 </head>
 <body class="lk-page lk-album-page">
 <header class="topbar">
@@ -80,7 +80,6 @@
         <label class="fld lookup-provider-fld">
           <span>Data source</span>
           <select id="alb-provider">
-            <option value="musicbrainz">MusicBrainz Albums (CC0)</option>
             <option value="itunes">iTunes / Apple Music (Fast · zero-key)</option>
             <option value="wikipedia">Wikipedia Album search</option>
           </select>
@@ -112,7 +111,7 @@
       </div>
 
       <div class="lk-nav-footer">
-        <p class="hint lk-nav-note">iTunes provides instant cover art; MusicBrainz pulls Cover Art Archive &amp; release-group metadata.</p>
+        <p class="hint lk-nav-note">iTunes provides album metadata and direct cover art; Wikipedia search is available as an alternative.</p>
       </div>
     </div>
   </aside>
@@ -248,6 +247,6 @@
   <button class="accent sm" id="alb-open-editor" type="button"><span data-icon="view"></span> Open editor</button>
 </div>
 
-<script type="module" src="js/album-lookup.js?v=phase10n"></script>
+<script type="module" src="js/album-lookup.js?v=phase11a"></script>
 </body>
 </html>

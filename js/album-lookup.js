@@ -1,20 +1,19 @@
-import { DEFAULT_CARDS, SET0, blankCard, clearSession, loadSession, persistSession } from "./storage.js?v=phase10n";
-import { populateThemeSelect } from "./themes.js?v=phase10n";
-import { FONTCSS, injectFonts } from "./fonts.js?v=phase10n";
-import { processImageFile, processImageUrl } from "./image-utils.js?v=phase10n";
-import { CW, abbr, computeLayout, hueOf, renderCard } from "./svg-engine.js?v=phase10n";
-import { rasterizeSvg, triggerDownload } from "./export.js?v=phase10n";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase10n";
+import { DEFAULT_CARDS, SET0, blankCard, clearSession, loadSession, persistSession } from "./storage.js?v=phase11a";
+import { populateThemeSelect } from "./themes.js?v=phase11a";
+import { FONTCSS, injectFonts } from "./fonts.js?v=phase11a";
+import { processImageFile, processImageUrl } from "./image-utils.js?v=phase11a";
+import { CW, abbr, computeLayout, hueOf, renderCard } from "./svg-engine.js?v=phase11a";
+import { rasterizeSvg, triggerDownload } from "./export.js?v=phase11a";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase11a";
 import {
   ALBUM_LOOKUP_CONFIG,
   fetchAlbumCoverArt,
   searchOnlineAlbums
-} from "./album-lookup-providers.mjs?v=phase10n";
+} from "./album-lookup-providers.mjs?v=phase11a";
 
 const $ = id => document.getElementById(id);
 const MAX_CARDS = 300;
 const ALBUM_PROVIDER_NAMES = {
-  musicbrainz: "MusicBrainz",
   itunes: "iTunes / Apple Music",
   wikipedia: "Wikipedia"
 };
@@ -336,7 +335,7 @@ async function runAlbumSearch(overrideProvider = null) {
   }
   if (overrideProvider) $("alb-provider").value = overrideProvider;
   resetAlbumResultFilters();
-  const provider = $("alb-provider").value || "musicbrainz";
+  const provider = $("alb-provider").value || "itunes";
   const providerLabel = ALBUM_PROVIDER_NAMES[provider] || provider;
   const displayQuery = query && artist ? `${query} — ${artist}` : (query || artist);
   lastSearchQuery = displayQuery;
@@ -377,16 +376,15 @@ async function fetchCoverArt() {
   const albumName = $("alb-title").value.trim() || $("alb-query").value.trim();
   const artistName = $("alb-artist-field").value.trim() || $("alb-artist").value.trim();
   const match = activeResults.find(r => r.id === selectedMatchId);
-  if (!albumName && !match?.mbid) {
+  if (!albumName && !match?.coverUrl) {
     $("alb-photo-status").textContent = "Enter or select an album first.";
     return;
   }
   const btn = $("alb-fetch-cover");
   btn.disabled = true;
-  $("alb-photo-status").textContent = "Checking Cover Art Archive / Wikipedia for album artwork…";
+  $("alb-photo-status").textContent = "Checking album provider / Wikipedia for artwork…";
   try {
     const found = await fetchAlbumCoverArt({
-      mbid: match?.mbid || "",
       albumName,
       artistName,
       wikiPageTitle: match?.wikiPageTitle || "",
