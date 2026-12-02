@@ -78,7 +78,7 @@
 | P10-02 | Applying matching card themes to mirrored backs | S | low | done | d7099a3 | Each back follows its card's theme/palette; matching card gradients remain per-card; cards without a theme/palette retain the page/sheet theme |
 | P10-03 | Matching back colours and adding theme border overrides | M | medium | done | 2403940 | Global solid-base-colour toggle; card border style/colours inherited by default; optional per-sheet theme-keyed back-border colour; back patterns and stamp colour remain adjustable; 7 browser checks, UI colour override/reset and save/reload verification, zero console errors, and all 12 Node suites passed |
 | P11-01 | Removing MusicBrainz and switching lookup defaults | M | medium | done | - | Band Lookup defaults to TheAudioDB; Album Lookup defaults to iTunes; removed MusicBrainz and Cover Art Archive requests, retaining Wikipedia alternatives; `?v=phase11a` |
-| P11-02 | Embedding CORS-blocked images in JSON exports | L | high | done | - | The local server fetches approved HTTPS AudioDB/iTunes image hosts with redirect, MIME/signature, timeout, 8 MiB per-image, 32 MiB raw aggregate, and 300 URL limits. JSON export embeds fetched images, retains source URLs, reports external fallbacks, and enforces a 45 MiB final JSON cap. `?v=phase11b`. |
+| P11-02 | Embedding CORS-blocked images in JSON exports | L | high | done | f2bdfc9 | The local server fetches approved HTTPS AudioDB/iTunes image hosts with redirect, MIME/signature, timeout, 8 MiB per-image, 32 MiB raw aggregate, and 300 URL limits. JSON export embeds fetched images, retains source URLs, reports external fallbacks, and enforces a 45 MiB final JSON cap. `?v=phase11b`. |
 
 ## Known issue disposition
 - Phase 3 verified and addressed B4, B5, B14, and U1-U8 at desktop and 390px. U6's Surprise me/search controls are intentionally disabled placeholders for Phases 8-9.
@@ -142,6 +142,7 @@
 - 1c2035e Make Quick colours live across all themes and add multi-stop gradient pickers
 - 1c0f4e2 Organise themes into sub-groups and add visual thumbnail dropdown
 - e5dea0b Reorganise sidebar into 6 drawers, add Delete page, and add page-end dividers
+- f2bdfc9 Embed approved remote images in JSON exports
 
 ## Phase 1 verification
 - Browser console: no page or console errors found in the Sheet Editor, Theme Studio, and Bulk Import passes.
