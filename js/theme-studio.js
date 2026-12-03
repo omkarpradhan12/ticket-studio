@@ -1,13 +1,13 @@
-import { BUILTIN_THEMES, DEFAULT_CUSTOM, compileCustomTheme, getSavedCustomThemes, saveCustomThemesList } from "./themes.js?v=phase12c";
-import { SAMPLE_CARDS } from "./storage.js?v=phase12c";
-import { computeLayout, renderCard } from "./svg-engine.js?v=phase12c";
-import { triggerDownload } from "./export.js?v=phase12c";
-import { FONTCSS } from "./fonts.js?v=phase12c";
-import { History } from "./history.mjs?v=phase12c";
-import { bindTapTooltips, hydrateIcons } from "./icons.mjs?v=phase12c";
-import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12c";
-import { configForTheme, nextCustomThemeName, PREVIEW_OPTIONS, uniqueThemeName } from "./theme-studio-utils.mjs?v=phase12c";
-import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12c";
+import { BUILTIN_THEMES, DEFAULT_CUSTOM, compileCustomTheme, getSavedCustomThemes, saveCustomThemesList } from "./themes.js?v=phase12c-fix1";
+import { SAMPLE_CARDS } from "./storage.js?v=phase12c-fix1";
+import { computeLayout, renderCard } from "./svg-engine.js?v=phase12c-fix1";
+import { triggerDownload } from "./export.js?v=phase12c-fix1";
+import { FONTCSS } from "./fonts.js?v=phase12c-fix1";
+import { History } from "./history.mjs?v=phase12c-fix1";
+import { bindTapTooltips, hydrateIcons } from "./icons.mjs?v=phase12c-fix1";
+import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12c-fix1";
+import { configForTheme, nextCustomThemeName, PREVIEW_OPTIONS, uniqueThemeName } from "./theme-studio-utils.mjs?v=phase12c-fix1";
+import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12c-fix1";
 
 const $ = id => document.getElementById(id);
 const FIELD_MAP = {

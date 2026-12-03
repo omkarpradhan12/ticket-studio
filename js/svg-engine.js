@@ -1,13 +1,13 @@
 // Core SVG Card, Stamp, Frame, Texture, Cut-Template & Cutter Renderer
-import { THEMES, TF, lum, hslLum, mix } from "./themes.js?v=phase12c";
-import { hsl } from "./image-utils.js?v=phase12c";
-import { hasBorderOverrides, renderBorder, resolveBorderConfig } from "./borders.mjs?v=phase12c";
-import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=phase12c";
-import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase12c";
-import { renderQrSvgMarkup } from "./qr.mjs?v=phase12c";
-import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c";
-import { renderGradientDefinition, renderGradientWaveOverlay } from "./gradient-renderer.mjs?v=phase12c";
-import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c";
+import { THEMES, TF, lum, hslLum, mix } from "./themes.js?v=phase12c-fix1";
+import { hsl } from "./image-utils.js?v=phase12c-fix1";
+import { hasBorderOverrides, renderBorder, resolveBorderConfig } from "./borders.mjs?v=phase12c-fix1";
+import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=phase12c-fix1";
+import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase12c-fix1";
+import { renderQrSvgMarkup } from "./qr.mjs?v=phase12c-fix1";
+import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c-fix1";
+import { renderGradientDefinition, renderGradientWaveOverlay } from "./gradient-renderer.mjs?v=phase12c-fix1";
+import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c-fix1";
 
 export { SKINDS, STAMPS };
 export { SIZES, isVisitingSize };

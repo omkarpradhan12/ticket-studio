@@ -1,7 +1,7 @@
-import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c";
-import { normalizeExtraStamp, renderStampMarkup } from "./stamps.mjs?v=phase12c";
-import { renderBoxPanelGradient } from "./gradient-renderer.mjs?v=phase12c";
-import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c";
+import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c-fix1";
+import { normalizeExtraStamp, renderStampMarkup } from "./stamps.mjs?v=phase12c-fix1";
+import { renderBoxPanelGradient } from "./gradient-renderer.mjs?v=phase12c-fix1";
+import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c-fix1";
 
 export const BOX_TEMPLATE_STAMP_MAX = 12;
 
@@ -398,7 +398,7 @@ function renderBoxPanelStamps({ stamps, panel, pageKey, panelX, bodyTop, faceWid
   }).join("");
 }
 
-function renderBoxNet(dimensions, part = {}, { interactive = false, hidePanelLabels = false } = {}) {
+function renderBoxNet(dimensions, part = {}, { interactive = false } = {}) {
   const {
     depthMm,
     faceWidthMm,
@@ -437,8 +437,7 @@ function renderBoxNet(dimensions, part = {}, { interactive = false, hidePanelLab
   const notchRadiusX = (faceWidthMm * .14).toFixed(2);
   const notchEndX = (backStart + faceWidthMm * .64).toFixed(2);
   const pageKey = part.section || "single";
-  const appearanceCustomized = hidePanelLabels
-    || appearance.useGradient
+  const appearanceCustomized = appearance.useGradient
     || appearance.frontColor !== BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontColor
     || appearance.backColor !== BOX_TEMPLATE_APPEARANCE_DEFAULTS.backColor
     || (appearance.paperPattern !== "none" && appearance.paperPatternOpacity > 0)
