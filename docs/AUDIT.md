@@ -286,3 +286,10 @@ Browser checks used the existing browser harness; no Playwright dependency was a
 - The JSON exporter applies a strict 45 MiB serialized-output cap. Unsupported hosts, fetch failures, malformed responses, and per-image/aggregate limits leave photos as external URLs and are reported in the Sheet Editor status. Existing images are not rewritten in persistent sheet state.
 - Endpoint tests cover approved URLs, redirect/content validation, deduplication, origin checks, and per-image size rejection. Node tests cover the export helper's deduplication, failure fallback, response validation, and size limit. Live integration confirmed a TheAudioDB Radiohead thumbnail was embedded by both the local endpoint and browser helper.
 - Residual limitation: remote images from hosts outside the allowlist intentionally remain linked; exporting JSON above 45 MiB fails rather than downloading a file that violates the approved limit.
+
+## Phase 12A Box Template Core
+- The optional Box canvas generates an A4 dieline for the selected card size/orientation, and offers outside/front and inside/reverse pages with cut/fold marks and a 50 mm scale check. Shared card-size definitions keep generator geometry aligned with the renderer.
+- `settings.boxTemplate.paperGsm` is optional and defaults to 300. The estimate maps 100–700 gsm to typical uncoated stock caliper and subtracts 1 mm clearance from the fixed 18 mm supplied box depth; actual stock thickness and practical capacity can differ.
+- Box settings follow the existing save/undo pipeline. Legacy sheets without the field keep loading unchanged. PDF/SVG/print use the active box page dimensions and two generated pages; normal card export remains on the existing path when Cards mode is active.
+- Browser verification at 390 px confirmed the Box preview and Export-panel toggle fit without horizontal overflow, and the GSM value survived reload. Generated two-page previews and 14 Node test files passed. Printer duplex alignment/registration has not been physically validated.
+- Pending Phase 12B: per-panel background/gradient/border controls and additional repeatable stamps synchronized across front/back.

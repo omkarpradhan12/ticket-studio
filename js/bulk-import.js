@@ -1,9 +1,9 @@
-import { DEFAULT_CARDS, blankCard, clearSession, loadSession, persistSession } from "./storage.js?v=phase11b";
-import { processImageFile, processImageUrl, cleanFilenameToTitle, hslToHex, hexToHS } from "./image-utils.js?v=phase11b";
-import { abbr } from "./svg-engine.js?v=phase11b";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase11b";
-import { attachColorHexFields } from "./color-controls.mjs?v=phase11b";
-import { sanitizeCardStyleOverrides } from "./card-styles.mjs?v=phase11b";
+import { DEFAULT_CARDS, blankCard, clearSession, loadSession, persistSession } from "./storage.js?v=phase12a";
+import { processImageFile, processImageUrl, cleanFilenameToTitle, hslToHex, hexToHS } from "./image-utils.js?v=phase12a";
+import { abbr } from "./svg-engine.js?v=phase12a";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12a";
+import { attachColorHexFields } from "./color-controls.mjs?v=phase12a";
+import { sanitizeCardStyleOverrides } from "./card-styles.mjs?v=phase12a";
 
 const $ = id => document.getElementById(id);
 const MAX_CARDS = 300;

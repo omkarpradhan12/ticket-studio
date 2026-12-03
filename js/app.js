@@ -1,13 +1,13 @@
-import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase11b";
-import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase11b";
-import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase11b";
-import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase11b";
-import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase11b";
-import { createProjectSaveStore } from "./project-saves.mjs?v=phase11b";
-import { FONTCSS, injectFonts } from "./fonts.js?v=phase11b";
-import { History } from "./history.mjs?v=phase11b";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase11b";
-import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase11b";
+import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase12a";
+import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12a";
+import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12a";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12a";
+import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12a";
+import { createProjectSaveStore } from "./project-saves.mjs?v=phase12a";
+import { FONTCSS, injectFonts } from "./fonts.js?v=phase12a";
+import { History } from "./history.mjs?v=phase12a";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12a";
+import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12a";
 import {
   BORDER_STYLES,
   compactBorderOverrides,
@@ -20,7 +20,7 @@ import {
   sanitizeBorderPatch,
   saveBorderPresetsList,
   uniquePresetName
-} from "./borders.mjs?v=phase11b";
+} from "./borders.mjs?v=phase12a";
 import {
   EXTRA_STAMP_MAX,
   SKINDS,
@@ -42,7 +42,7 @@ import {
   saveStampPresetsList,
   snapStampNorm,
   uniqueStampPresetName
-} from "./stamps.mjs?v=phase11b";
+} from "./stamps.mjs?v=phase12a";
 import {
   MAX_CARDS_LIMIT,
   blendHex,
@@ -51,19 +51,24 @@ import {
   hslObjectToHex,
   normalizeHex,
   sanitizeCardStyleOverrides
-} from "./card-styles.mjs?v=phase11b";
+} from "./card-styles.mjs?v=phase12a";
 import {
   generateSeed,
   getSurprisePrefs,
   saveSurprisePrefs,
   surpriseCardsBatch
-} from "./randomiser.mjs?v=phase11b";
+} from "./randomiser.mjs?v=phase12a";
 import {
   cardSearchHaystack,
   debounce,
   filterCardIndices,
   formatSearchCount
-} from "./search.mjs?v=phase11b";
+} from "./search.mjs?v=phase12a";
+import {
+  createBoxTemplatePages,
+  getBoxTemplateDimensions,
+  normalizeBoxTemplateSettings
+} from "./box-template.mjs?v=phase12a";
 
 const MOUNT_NAMES = {
   "0": "Tape",
@@ -155,6 +160,7 @@ let moveStampsMode = false;
 let selectedStampIndex = 0;
 let selectedCards = new Set([0]);
 let activeRailPanel = "cards";
+let activeCanvasMode = "cards";
 let activeGradientStopIndex = 0;
 let previewIndex = -1;
 let pvEntryCardSnapshot = null;
@@ -274,6 +280,9 @@ function readSettings() {
     const el = $(id);
     if (el) settings[key] = el.checked;
   }
+  settings.boxTemplate = normalizeBoxTemplateSettings({
+    paperGsm: $("box-paper-gsm")?.value
+  });
   settings.gradientAngle = studioState.gradientAngle;
   if (Array.isArray(studioState.gradStopOffsets) && studioState.gradStopOffsets.length >= 2) {
     settings.gradStopOffsets = studioState.gradStopOffsets.slice();
@@ -408,6 +417,9 @@ function applySettings(settings = {}) {
     const el = $(id);
     if (el && typeof normalizedSettings[key] === "boolean") el.checked = normalizedSettings[key];
   }
+  const boxTemplateSettings = normalizeBoxTemplateSettings(normalizedSettings.boxTemplate);
+  if ($("box-paper-gsm")) $("box-paper-gsm").value = String(boxTemplateSettings.paperGsm);
+  if ($("box-gsm-value")) $("box-gsm-value").textContent = `${boxTemplateSettings.paperGsm} gsm`;
   if (Array.isArray(normalizedSettings.photoMounts)) {
     const savedMounts = normalizedSettings.photoMounts.slice(0, 2).map(Number);
     const selectedMounts = savedMounts.includes(3) ? [3] : savedMounts;
@@ -604,7 +616,8 @@ function captureSnapshot() {
         ...(settings.border ? { border: { ...settings.border } } : {}),
         ...(settings.stampStyle ? { stampStyle: { ...settings.stampStyle } } : {}),
         customTheme: { ...settings.customTheme },
-        photoMounts: settings.photoMounts.slice()
+        photoMounts: settings.photoMounts.slice(),
+        boxTemplate: { ...settings.boxTemplate }
       }
     }
   };
@@ -2368,6 +2381,46 @@ function scheduleRender() {
   });
 }
 
+function renderBoxTemplatePreview(settings) {
+  const generated = createBoxTemplatePages(
+    settings.cardSize,
+    settings.cardOrientation,
+    settings.boxTemplate
+  );
+  const preview = $("box-template-pages");
+  if (preview) preview.innerHTML = generated.pages.join("");
+  const { dimensions, capacity, cardCaliperMm } = generated;
+  if ($("box-dimensions")) {
+    $("box-dimensions").textContent =
+      `${dimensions.faceWidthMm.toFixed(1)} x ${dimensions.faceHeightMm.toFixed(1)} mm panels · `
+      + `${dimensions.flatWidthMm.toFixed(1)} x ${dimensions.flatHeightMm.toFixed(1)} mm dieline · `
+      + `A4 ${dimensions.page.orientation}`;
+  }
+  if ($("box-gsm-value")) $("box-gsm-value").textContent = `${settings.boxTemplate.paperGsm} gsm`;
+  if ($("box-capacity")) {
+    $("box-capacity").textContent = `About ${capacity} cards · ${cardCaliperMm.toFixed(2)} mm estimated thickness per card`;
+  }
+}
+
+function setCanvasMode(mode, { openPanel = true } = {}) {
+  activeCanvasMode = mode === "box" ? "box" : "cards";
+  const boxActive = activeCanvasMode === "box";
+  document.body.classList.toggle("box-preview-active", boxActive);
+  $("sheets").hidden = boxActive;
+  $("box-template-pages").hidden = !boxActive;
+  $("canvas-mode-cards")?.setAttribute("aria-pressed", String(!boxActive));
+  $("canvas-mode-box")?.setAttribute("aria-pressed", String(boxActive));
+  if (openPanel) {
+    if (boxActive) switchRailPanel("export");
+    else if (activeRailPanel === "export") switchRailPanel("cards");
+  }
+  if (boxActive && window.matchMedia("(max-width: 640px)").matches) {
+    document.querySelector('[data-mobile-view="preview"]')?.click();
+  }
+  updatePreviewZoom(previewZoom);
+  render();
+}
+
 function render() {
   studioState.settings = readSettings();
   syncVisitingControlsUi();
@@ -2403,14 +2456,26 @@ function render() {
   }
   if ($("tpl").checked) svgPages.push(tplSvg(currentLayout, cfg.regMarks));
   $("sheets").innerHTML = svgPages.join("");
+  renderBoxTemplatePreview(studioState.settings);
   updatePreviewZoom(previewZoom);
   const printStyle = $("print-page-style");
   if (printStyle) {
-    const paperSize = $("paper").value === "letter" ? "letter" : "A4";
-    const paperWidth = $("paper").value === "letter" ? "215.9mm" : "210mm";
-    const paperHeight = $("paper").value === "letter" ? "279.4mm" : "297mm";
+    const boxDimensions = getBoxTemplateDimensions(
+      studioState.settings.cardSize,
+      studioState.settings.cardOrientation,
+      studioState.settings.boxTemplate
+    );
+    const paperSize = activeCanvasMode === "box"
+      ? `A4 ${boxDimensions.page.orientation}`
+      : $("paper").value === "letter" ? "letter" : "A4";
+    const paperWidth = activeCanvasMode === "box"
+      ? `${boxDimensions.page.widthMm}mm`
+      : $("paper").value === "letter" ? "215.9mm" : "210mm";
+    const paperHeight = activeCanvasMode === "box"
+      ? `${boxDimensions.page.heightMm}mm`
+      : $("paper").value === "letter" ? "279.4mm" : "297mm";
     printStyle.textContent = `@media print {
-      @page { size: ${paperSize} portrait; margin: 0; }
+      @page { size: ${paperSize}${activeCanvasMode === "box" || $("paper").value === "letter" ? "" : " portrait"}; margin: 0; }
       .topbar, .tool-rail, .panel, .page-tools, .canvas-toolbar, .sidebar-edge-handle, #pv, h1, p.subtitle { display: none !important; }
       .app[data-mobile-view] .stage { display: block !important; }
       .mobile-view-toggle, .mobile-actionbar { display: none !important; }
@@ -4293,16 +4358,41 @@ function updatePreviewZoom(value) {
     - Number.parseFloat(deskStyle.paddingRight || "0");
   if (availableWidth > 0) {
     const width = Math.min(availableWidth, 740) * previewZoom;
-    $("sheets").style.width = `${width}px`;
-    $("sheets").style.setProperty("--preview-sheet-width", `${width}px`);
+    const preview = activeCanvasMode === "box" ? $("box-template-pages") : $("sheets");
+    preview.style.width = `${width}px`;
+    preview.style.setProperty("--preview-sheet-width", `${width}px`);
   }
   $("zoom-value").textContent = `${Math.round(previewZoom * 100)}%`;
+}
+
+function getActiveExportTarget() {
+  if (activeCanvasMode === "box") {
+    const settings = studioState.settings;
+    const dimensions = getBoxTemplateDimensions(
+      settings.cardSize,
+      settings.cardOrientation,
+      settings.boxTemplate
+    );
+    return {
+      sheets: [...document.querySelectorAll("#box-template-pages .box-sheet")],
+      W: dimensions.page.widthMm * 2.83465,
+      H: dimensions.page.heightMm * 2.83465,
+      filename: "box-template.pdf"
+    };
+  }
+  return {
+    sheets: [...document.querySelectorAll("#sheets .sheet")],
+    W: currentLayout.W,
+    H: currentLayout.H,
+    filename: "ticket-cards.pdf"
+  };
 }
 
 async function printSheet() {
   if (document.fonts?.ready) await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  const images = [...document.querySelectorAll("#sheets image")];
+  const selector = activeCanvasMode === "box" ? "#box-template-pages image" : "#sheets image";
+  const images = [...document.querySelectorAll(selector)];
   await Promise.all(images.map(image => new Promise(resolve => {
     if (typeof image.complete === "boolean" && image.complete) {
       resolve();
@@ -4407,6 +4497,7 @@ function bindEvents() {
   });
   $("card-search-clear")?.addEventListener("click", () => clearCardSearch(true));
   document.querySelectorAll("[data-live]").forEach(input => input.addEventListener("input", scheduleRender));
+  bindContinuousHistory($("box-paper-gsm"), "change box paper weight", "box:paper-gsm");
   ["marks", "bleed", "card-back", "nfc", "punch", "tpl", "regmarks", "sauto", "corner-hw", "design-badge", "design-badge-washed", "design-tear", "design-notches", "design-filter", "design-center", "design-halftone", "nfc-platform", "grad-mode", "sfont", "paper-pattern"].forEach(id => $(id)?.addEventListener("change", scheduleRender));
   $("paper-pattern-opacity")?.addEventListener("input", event => {
     if ($("paper-pattern-opacity-val")) $("paper-pattern-opacity-val").textContent = `${event.target.value}%`;
@@ -5239,24 +5330,49 @@ function bindEvents() {
 
   $("prev-style").addEventListener("click", () => cycleTheme(-1));
   $("next-style").addEventListener("click", () => cycleTheme(1));
+  $("canvas-mode-cards")?.addEventListener("click", () => setCanvasMode("cards"));
+  $("canvas-mode-box")?.addEventListener("click", () => setCanvasMode("box"));
+  $("box-preview-toggle")?.addEventListener("click", () => setCanvasMode("box"));
+  $("box-export-pdf")?.addEventListener("click", () => {
+    setCanvasMode("box");
+    $("pdf").click();
+  });
+  $("box-export-svg")?.addEventListener("click", () => {
+    setCanvasMode("box");
+    $("svg").click();
+  });
+  $("box-print")?.addEventListener("click", () => {
+    setCanvasMode("box");
+    $("print").click();
+  });
   $("print").addEventListener("click", () => {
     printSheet().catch(() => window.print());
   });
   $("mobile-print").addEventListener("click", () => $("print").click());
   $("mobile-export").addEventListener("click", () => $("pdf").click());
-  $("svg").addEventListener("click", () => exportAllSvgs([...document.querySelectorAll("#sheets .sheet")], currentLayout.W, currentLayout.H, message));
-  $("png").addEventListener("click", () => exportAllPngs([...document.querySelectorAll("#sheets .sheet")], currentLayout.W, currentLayout.H, message));
-  $("pdf").addEventListener("click", () => exportPdf([...document.querySelectorAll("#sheets .sheet")], currentLayout.W, currentLayout.H, message));
+  $("svg").addEventListener("click", () => {
+    const target = getActiveExportTarget();
+    exportAllSvgs(target.sheets, target.W, target.H, message);
+  });
+  $("png").addEventListener("click", () => {
+    const target = getActiveExportTarget();
+    exportAllPngs(target.sheets, target.W, target.H, message);
+  });
+  $("pdf").addEventListener("click", () => {
+    const target = getActiveExportTarget();
+    exportPdf(target.sheets, target.W, target.H, message, target.filename);
+  });
   const populateSvgCodeDialog = () => {
     const list = $("svg-code-list");
     const summary = $("svg-code-summary");
     if (!list) return;
-    const sheets = [...document.querySelectorAll("#sheets .sheet")];
+    const target = getActiveExportTarget();
+    const sheets = target.sheets;
     const embedFonts = Boolean($("svg-code-fonts")?.checked);
     if (summary) summary.textContent = `${sheets.length} page${sheets.length === 1 ? "" : "s"}`;
     list.replaceChildren();
     sheets.forEach((sheetEl, idx) => {
-      const code = serializeSheetSvg(sheetEl, currentLayout.W, currentLayout.H, { embedFonts });
+      const code = serializeSheetSvg(sheetEl, target.W, target.H, { embedFonts });
       const rawName = sheetEl.dataset.name || `ticket-cards-p${idx + 1}`;
       const label = rawName === "cut-template"
         ? "Cut Template"

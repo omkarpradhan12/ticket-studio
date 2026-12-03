@@ -1,12 +1,14 @@
 // Core SVG Card, Stamp, Frame, Texture, Cut-Template & Cutter Renderer
-import { THEMES, TF, lum, hslLum, mix } from "./themes.js?v=phase11b";
-import { hsl } from "./image-utils.js?v=phase11b";
-import { hasBorderOverrides, renderBorder, resolveBorderConfig } from "./borders.mjs?v=phase11b";
-import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=phase11b";
-import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase11b";
-import { renderQrSvgMarkup } from "./qr.mjs?v=phase11b";
+import { THEMES, TF, lum, hslLum, mix } from "./themes.js?v=phase12a";
+import { hsl } from "./image-utils.js?v=phase12a";
+import { hasBorderOverrides, renderBorder, resolveBorderConfig } from "./borders.mjs?v=phase12a";
+import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=phase12a";
+import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase12a";
+import { renderQrSvgMarkup } from "./qr.mjs?v=phase12a";
+import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12a";
 
 export { SKINDS, STAMPS };
+export { SIZES, isVisitingSize };
 
 export const CW = 170;
 export const PAPER_PATTERNS = Object.freeze([
@@ -84,19 +86,6 @@ function renderPaperSurfaceFx({ uid, CW, CH, bgHex = "#f2eadb", grain = 0, edgeW
 
   return `<g clip-path="url(#ck${uid})" pointer-events="none">${texDefs ? `<defs>${texDefs}</defs>` : ""}${grain ? `<rect width="${CW}" height="${CH}" fill="#000" filter="url(#gr${uid})" opacity="${(grain / 100 * 0.55).toFixed(2)}"/>` : ""}${edgeWear ? `<rect width="${CW}" height="${CH}" fill="none" stroke="${tcol}" stroke-width="12" filter="url(#ew${uid})" opacity="${(edgeWear / 100 * 0.55).toFixed(2)}"/>` : ""}${scuffs ? `<g transform="rotate(${scuffRotation} ${CW / 2} ${CH / 2})"><rect x="-60" y="-60" width="${CW + 120}" height="${CH + 120}" fill="#000" filter="url(#sc${uid})" opacity="${(scuffs / 100 * 0.7).toFixed(2)}"/></g>` : ""}</g>`;
 }
-export const SIZES = {
-  ticket: [59.97, 84.31],
-  poker:  [63.5, 88.9],
-  credit: [54, 85.6],
-  mini:   [45, 64],
-  tarot:  [70, 120],
-  vc_eu:  [85, 55],
-  vc_us:  [89, 51],
-  vc_90:  [90, 50]
-};
-
-export const isVisitingSize = csizeVal => /^vc_/.test(String(csizeVal || ""));
-
 export const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 export const U = t => esc(String(t).toUpperCase());
 export const abbr = t => String(t || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase();

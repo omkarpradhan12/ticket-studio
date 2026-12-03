@@ -1,8 +1,8 @@
 // Vector SVG, 300 DPI PNG, 300 DPI Raster PDF, Cutter SVG & JSON Export Helpers
-import { FONTCSS } from "./fonts.js?v=phase11b";
-import { hslToHex } from "./image-utils.js?v=phase11b";
-import { abbr } from "./svg-engine.js?v=phase11b";
-import { embedRemotePhotos, serializeJsonWithinLimit } from "./remote-images.mjs?v=phase11b";
+import { FONTCSS } from "./fonts.js?v=phase12a";
+import { hslToHex } from "./image-utils.js?v=phase12a";
+import { abbr } from "./svg-engine.js?v=phase12a";
+import { embedRemotePhotos, serializeJsonWithinLimit } from "./remote-images.mjs?v=phase12a";
 
 export function triggerDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -81,21 +81,22 @@ export async function exportAllPngs(sheets, W, H, onStatus) {
   }
 }
 
-export async function exportPdf(sheets, W, H, onStatus) {
+export async function exportPdf(sheets, W, H, onStatus, filename = "ticket-cards.pdf") {
   try {
     const J = window.jspdf && window.jspdf.jsPDF;
     if (!J) {
       if (onStatus) onStatus("PDF library offline. Use 'Print / save PDF' instead.");
       return;
     }
-    const d = new J({ unit: "pt", format: [W, H], orientation: "portrait" });
+    const orientation = W > H ? "landscape" : "portrait";
+    const d = new J({ unit: "pt", format: [W, H], orientation });
     for (let p = 0; p < sheets.length; p++) {
       if (onStatus) onStatus(`Rendering PDF page ${p + 1}/${sheets.length}…`);
       const c = await rasterizeSvg(serializeSheetSvg(sheets[p], W, H), Math.round(W / 72 * 300), Math.round(H / 72 * 300));
-      if (p) d.addPage([W, H], "portrait");
+      if (p) d.addPage([W, H], orientation);
       d.addImage(c.toDataURL("image/jpeg", 0.93), "JPEG", 0, 0, W, H);
     }
-    d.save("ticket-cards.pdf");
+    d.save(filename);
     if (onStatus) onStatus("PDF saved (300 dpi). For infinite vector sharpness, use Print / save PDF.");
   } catch (e) {
     if (onStatus) onStatus("PDF export failed: " + e.message + " — use Print / save PDF.");

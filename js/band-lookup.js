@@ -1,13 +1,13 @@
-import { DEFAULT_CARDS, blankCard, clearSession, loadSession, persistSession } from "./storage.js?v=phase11b";
-import { processImageFile, processImageUrl, hexToHS, hslToHex } from "./image-utils.js?v=phase11b";
-import { abbr } from "./svg-engine.js?v=phase11b";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase11b";
+import { DEFAULT_CARDS, blankCard, clearSession, loadSession, persistSession } from "./storage.js?v=phase12a";
+import { processImageFile, processImageUrl, hexToHS, hslToHex } from "./image-utils.js?v=phase12a";
+import { abbr } from "./svg-engine.js?v=phase12a";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12a";
 import {
   LOOKUP_FEATURE_CONFIG,
   fetchWikipediaPhotoForArtist,
   mergeCardLookupFields,
   searchOnlineBands
-} from "./band-lookup-providers.mjs?v=phase11b";
+} from "./band-lookup-providers.mjs?v=phase12a";
 
 const $ = id => document.getElementById(id);
 const MAX_CARDS = 300;

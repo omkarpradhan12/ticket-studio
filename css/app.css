@@ -6095,6 +6095,10 @@ details.sec > summary {
     gap: 24px;
   }
 
+  #sheets[hidden] {
+    display: none !important;
+  }
+
   .canvas-desk #sheets .sheet {
     background: #fff;
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -6107,6 +6111,60 @@ details.sec > summary {
   .canvas-desk #sheets .sheet.is-active-page {
     outline: 2px solid rgba(255, 98, 67, 0.55);
     outline-offset: 4px;
+  }
+
+  .canvas-mode-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--panel-elevated);
+  }
+
+  .canvas-mode-switch button[aria-pressed="true"] {
+    color: var(--ink);
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, var(--panel-elevated));
+  }
+
+  #box-template-pages {
+    width: var(--preview-sheet-width, min(740px, 100%));
+    max-width: 100%;
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+  }
+
+  #box-template-pages[hidden] {
+    display: none !important;
+  }
+
+  #box-template-pages .box-sheet {
+    display: block;
+    width: 100%;
+    height: auto;
+    flex: none;
+    background: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 2px;
+    box-shadow: var(--sheet-shadow);
+  }
+
+  .box-summary {
+    display: block;
+    color: var(--ink);
+    line-height: 1.5;
+  }
+
+  body.box-preview-active .page-nav-group,
+  body.box-preview-active #duplicate-page,
+  body.box-preview-active #delete-page,
+  body.box-preview-active #canvas-stamp-bar {
+    display: none !important;
   }
 
   @media screen {
@@ -6708,6 +6766,34 @@ details.sec > summary {
       border: 0 !important;
       box-shadow: none !important;
       margin: 0 !important;
+    }
+
+    body.box-preview-active #sheets {
+      display: none !important;
+    }
+
+    body.box-preview-active #box-template-pages {
+      display: block !important;
+      width: auto !important;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+
+    body.box-preview-active #box-template-pages .box-sheet {
+      width: 297mm !important;
+      height: 210mm !important;
+      max-width: none !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      margin: 0 !important;
+      page-break-after: always;
+      break-after: page;
+    }
+
+    body.box-preview-active #box-template-pages .box-sheet:last-child {
+      page-break-after: auto;
+      break-after: auto;
     }
   }
 
