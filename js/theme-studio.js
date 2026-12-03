@@ -7,6 +7,7 @@ import { History } from "./history.mjs?v=phase12b-fix1";
 import { bindTapTooltips, hydrateIcons } from "./icons.mjs?v=phase12b-fix1";
 import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12b-fix1";
 import { configForTheme, nextCustomThemeName, PREVIEW_OPTIONS, uniqueThemeName } from "./theme-studio-utils.mjs?v=phase12b-fix1";
+import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12b-fix1";
 
 const $ = id => document.getElementById(id);
 const FIELD_MAP = {
@@ -122,9 +123,6 @@ function renderTsGradSliderBar({ rebuildSwatches = false } = {}) {
   const { stops, offsets, activeRecord } = resolveTsStopsAndOffsets(config);
   tsActiveGradStop = Math.max(0, Math.min(stops.length - 1, tsActiveGradStop));
 
-  const paired = stops.map((hex, idx) => ({ hex, pct: offsets[idx], idx })).sort((a, b) => a.pct - b.pct);
-  bar.style.background = `linear-gradient(90deg, ${paired.map(p => `${p.hex} ${p.pct}%`).join(", ")})`;
-
   const themeType = draftGradType || activeRecord?.themeObj?.gradType || (stops.length >= 4 ? "multi" : (stops.length === 3 ? "triple" : ""));
   if ($("ts_grad_type_label")) {
     $("ts_grad_type_label").textContent = themeType === "radial"
@@ -134,28 +132,7 @@ function renderTsGradSliderBar({ rebuildSwatches = false } = {}) {
   if ($("ts_grad_add")) $("ts_grad_add").disabled = stops.length >= 4;
   if ($("ts_grad_remove")) $("ts_grad_remove").disabled = stops.length <= 2;
 
-  bar.replaceChildren();
-  for (let idx = 0; idx < stops.length - 1; idx++) {
-    const midPct = Math.round((offsets[idx] + offsets[idx + 1]) / 2);
-    const diamond = document.createElement("button");
-    diamond.type = "button";
-    diamond.className = "grad-midpoint-diamond";
-    diamond.dataset.tsGradMid = String(idx);
-    diamond.style.left = `${midPct}%`;
-    diamond.setAttribute("aria-label", `Gradient midpoint between stop ${idx + 1} and ${idx + 2} (${midPct}%)`);
-    bar.append(diamond);
-  }
-
-  stops.forEach((hex, idx) => {
-    const thumb = document.createElement("button");
-    thumb.type = "button";
-    thumb.className = `grad-stop-thumb${idx === tsActiveGradStop ? " is-active" : ""}`;
-    thumb.dataset.tsGradThumb = String(idx);
-    thumb.style.left = `${offsets[idx]}%`;
-    thumb.style.backgroundColor = hex;
-    thumb.setAttribute("aria-label", `Gradient stop ${idx + 1} (${offsets[idx]}%)`);
-    bar.append(thumb);
-  });
+  renderGradientSliderBar(bar, stops, offsets, tsActiveGradStop);
 
   if (stopsRow) {
     const existingInputs = [...stopsRow.querySelectorAll("input[data-ts-grad-stop]")];
@@ -911,94 +888,31 @@ function bind() {
     finishDraftChange("grad-rem");
   });
 
-  $("ts-grad-slider-bar")?.addEventListener("pointerdown", event => {
-    const bar = $("ts-grad-slider-bar");
-    const midEl = event.target.closest?.("[data-ts-grad-mid]");
-    const thumbEl = event.target.closest?.("[data-ts-grad-thumb]");
-    const rect = bar.getBoundingClientRect();
-    const { stops, offsets } = ensureDraftGradientArrays();
-
-    if (midEl) {
-      const mIdx = Number(midEl.dataset.tsGradMid);
-      const startLeft = offsets[mIdx];
-      const startRight = offsets[mIdx + 1];
-      const initialMid = (startLeft + startRight) / 2;
-      const updateMid = clientX => {
-        const pct = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
-        const delta = pct - initialMid;
-        offsets[mIdx] = Math.max(0, Math.min(100, Math.round(startLeft + delta)));
-        offsets[mIdx + 1] = Math.max(0, Math.min(100, Math.round(startRight + delta)));
-        renderTsGradSliderBar({ rebuildSwatches: false });
-        renderDraftPreview();
-        recordDraftChange("grad-mid", "adjust gradient midpoint");
-      };
-      bar.setPointerCapture?.(event.pointerId);
-      const onMove = ev => updateMid(ev.clientX);
-      const onUp = () => {
-        bar.removeEventListener("pointermove", onMove);
-        bar.removeEventListener("pointerup", onUp);
-        bar.removeEventListener("pointercancel", onUp);
-        finishDraftChange("grad-mid");
-      };
-      bar.addEventListener("pointermove", onMove);
-      bar.addEventListener("pointerup", onUp);
-      bar.addEventListener("pointercancel", onUp);
-      return;
-    }
-
-    if (!thumbEl && stops.length < 4) {
-      const clickPct = Math.max(0, Math.min(100, Math.round(((event.clientX - rect.left) / Math.max(1, rect.width)) * 100)));
-      let insertAt = stops.length;
-      for (let i = 0; i < offsets.length; i++) {
-        if (clickPct < offsets[i]) { insertAt = i; break; }
+  bindGradientSliderBar($("ts-grad-slider-bar"), {
+    getModel: () => {
+      const { stops, offsets } = ensureDraftGradientArrays();
+      return { stops, offsets, activeIndex: tsActiveGradStop };
+    },
+    setActiveIndex: index => { tsActiveGradStop = index; },
+    blendColors: blendHex,
+    onSelect: () => renderTsGradSliderBar({ rebuildSwatches: false }),
+    onChange: ({ action, rebuildSwatches }) => {
+      if (action === "add" && draftGradType !== "radial") {
+        draftGradType = draftGradStops.length >= 4 ? "multi" : "triple";
       }
-      const leftIdx = Math.max(0, insertAt - 1);
-      const rightIdx = Math.min(stops.length - 1, insertAt);
-      const span = Math.max(1, offsets[rightIdx] - offsets[leftIdx]);
-      const t = Math.max(0, Math.min(1, (clickPct - offsets[leftIdx]) / span));
-      const newHex = blendHex(stops[leftIdx], stops[rightIdx], t);
-      stops.splice(insertAt, 0, newHex);
-      offsets.splice(insertAt, 0, clickPct);
-      tsActiveGradStop = insertAt;
-      if (draftGradType !== "radial") {
-        draftGradType = stops.length >= 4 ? "multi" : (stops.length === 3 ? "triple" : "");
-      }
-      renderTsGradSliderBar({ rebuildSwatches: true });
+      const history = {
+        midpoint: ["grad-mid", "adjust gradient midpoint"],
+        position: ["grad-pos", "slide gradient colour"],
+        add: ["grad-add", "add gradient colour"]
+      }[action];
+      renderTsGradSliderBar({ rebuildSwatches });
       renderDraftPreview();
-      recordDraftChange("grad-add", "add gradient colour");
-      finishDraftChange("grad-add");
-      return;
+      recordDraftChange(history[0], history[1]);
+    },
+    onCommit: ({ action }) => {
+      const key = action === "midpoint" ? "grad-mid" : action === "position" ? "grad-pos" : "grad-add";
+      finishDraftChange(key);
     }
-
-    let idx = thumbEl ? Number(thumbEl.dataset.tsGradThumb) : 0;
-    if (!thumbEl) {
-      const clickPct = Math.max(0, Math.min(100, Math.round(((event.clientX - rect.left) / Math.max(1, rect.width)) * 100)));
-      let bestDist = Infinity;
-      offsets.forEach((p, i) => {
-        const d = Math.abs(p - clickPct);
-        if (d < bestDist) { bestDist = d; idx = i; }
-      });
-    }
-    tsActiveGradStop = idx;
-    renderTsGradSliderBar({ rebuildSwatches: false });
-    const updatePos = clientX => {
-      const pct = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
-      offsets[idx] = pct;
-      renderTsGradSliderBar({ rebuildSwatches: false });
-      renderDraftPreview();
-      recordDraftChange("grad-pos", "slide gradient colour");
-    };
-    bar.setPointerCapture?.(event.pointerId);
-    const onMove = ev => updatePos(ev.clientX);
-    const onUp = () => {
-      bar.removeEventListener("pointermove", onMove);
-      bar.removeEventListener("pointerup", onUp);
-      bar.removeEventListener("pointercancel", onUp);
-      finishDraftChange("grad-pos");
-    };
-    bar.addEventListener("pointermove", onMove);
-    bar.addEventListener("pointerup", onUp);
-    bar.addEventListener("pointercancel", onUp);
   });
   $("ts_sample").addEventListener("change", () => {
     for (const record of tileRecords.values()) {

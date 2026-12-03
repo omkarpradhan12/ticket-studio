@@ -64,6 +64,7 @@ import {
   filterCardIndices,
   formatSearchCount
 } from "./search.mjs?v=phase12b-fix1";
+import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12b-fix1";
 import {
   BOX_TEMPLATE_STAMP_MAX,
   createBoxTemplatePages,
@@ -177,6 +178,8 @@ let boxEditorEntrySnapshot = null;
 let boxEditorPreviousFocus = null;
 let boxMoveStampsMode = false;
 let boxStampDragState = null;
+let boxGradientDraft = null;
+const boxActiveGradientStops = { front: 0, back: 0 };
 let historyReady = false;
 let batchImportInProgress = false;
 let undoToastTimer;
@@ -276,9 +279,60 @@ function message(text) {
   $("msg").textContent = text;
 }
 
+function ensureBoxGradientDraft(appearance = normalizeBoxTemplateSettings(studioState.settings.boxTemplate).appearance) {
+  if (!boxGradientDraft) {
+    boxGradientDraft = {
+      front: {
+        stops: appearance.frontGradientStops.slice(),
+        offsets: appearance.frontGradientStopOffsets.slice()
+      },
+      back: {
+        stops: appearance.backGradientStops.slice(),
+        offsets: appearance.backGradientStopOffsets.slice()
+      }
+    };
+  }
+  return boxGradientDraft;
+}
+
+function renderBoxGradientSlider(panel, { rebuildSwatches = false } = {}) {
+  const model = ensureBoxGradientDraft()[panel];
+  const bar = $(`box-${panel}-gradient-slider`);
+  const stopsRow = $(`box-${panel}-gradient-stops`);
+  if (!bar || !stopsRow) return;
+  const activeIndex = Math.max(0, Math.min(model.stops.length - 1, boxActiveGradientStops[panel]));
+  boxActiveGradientStops[panel] = activeIndex;
+  renderGradientSliderBar(bar, model.stops, model.offsets, activeIndex);
+
+  const existingInputs = [...stopsRow.querySelectorAll("input[data-box-gradient-stop]")];
+  if (rebuildSwatches || existingInputs.length !== model.stops.length) {
+    stopsRow.innerHTML = model.stops.map((color, index) =>
+      `<label class="swatch-control"><span>Stop ${index + 1}</span><input type="color" data-box-gradient-stop="${panel}" data-stop-index="${index}" data-live aria-label="${panel} panel gradient stop ${index + 1}" value="${color}"></label>`
+    ).join("");
+    attachColorHexFields(stopsRow);
+  } else {
+    model.stops.forEach((color, index) => {
+      if (existingInputs[index].value !== color) existingInputs[index].value = color;
+    });
+    syncColorHexFields(stopsRow);
+  }
+  const mode = $("box-gradient-mode")?.value || "linear";
+  const typeLabel = $(`box-${panel}-gradient-type`);
+  if (typeLabel) {
+    typeLabel.textContent = mode === "radial"
+      ? "Radial"
+      : model.stops.length >= 4 ? "4-stop" : model.stops.length === 3 ? "3-stop" : "Linear";
+  }
+  const add = $(`box-${panel}-gradient-add`);
+  const remove = $(`box-${panel}-gradient-remove`);
+  if (add) add.disabled = model.stops.length >= 4;
+  if (remove) remove.disabled = model.stops.length <= 2;
+}
+
 function readBoxTemplateSettings() {
   const current = normalizeBoxTemplateSettings(studioState.settings.boxTemplate);
   const previous = current.appearance;
+  const gradients = ensureBoxGradientDraft(previous);
   return normalizeBoxTemplateSettings({
     ...current,
     paperGsm: $("box-paper-gsm")?.value,
@@ -287,9 +341,13 @@ function readBoxTemplateSettings() {
       ...previous,
       useGradient: $("box-use-gradient")?.checked ?? previous.useGradient,
       frontColor: $("box-front-color")?.value || previous.frontColor,
-      frontGradientColor: $("box-front-gradient-color")?.value || previous.frontGradientColor,
+      frontGradientColor: gradients.front.stops[gradients.front.stops.length - 1] || previous.frontGradientColor,
+      frontGradientStops: gradients.front.stops,
+      frontGradientStopOffsets: gradients.front.offsets,
       backColor: $("box-back-color")?.value || previous.backColor,
-      backGradientColor: $("box-back-gradient-color")?.value || previous.backGradientColor,
+      backGradientColor: gradients.back.stops[gradients.back.stops.length - 1] || previous.backGradientColor,
+      backGradientStops: gradients.back.stops,
+      backGradientStopOffsets: gradients.back.offsets,
       gradientMode: $("box-gradient-mode")?.value || previous.gradientMode,
       gradientAngle: $("box-gradient-angle")?.value ?? previous.gradientAngle,
       gradientSpread: $("box-gradient-spread")?.value ?? previous.gradientSpread,
@@ -302,11 +360,19 @@ function readBoxTemplateSettings() {
 
 function syncBoxAppearanceControls(boxTemplate) {
   const appearance = boxTemplate.appearance;
+  boxGradientDraft = {
+    front: {
+      stops: appearance.frontGradientStops.slice(),
+      offsets: appearance.frontGradientStopOffsets.slice()
+    },
+    back: {
+      stops: appearance.backGradientStops.slice(),
+      offsets: appearance.backGradientStopOffsets.slice()
+    }
+  };
   if ($("box-use-gradient")) $("box-use-gradient").checked = appearance.useGradient;
   if ($("box-front-color")) $("box-front-color").value = appearance.frontColor;
-  if ($("box-front-gradient-color")) $("box-front-gradient-color").value = appearance.frontGradientColor;
   if ($("box-back-color")) $("box-back-color").value = appearance.backColor;
-  if ($("box-back-gradient-color")) $("box-back-gradient-color").value = appearance.backGradientColor;
   if ($("box-gradient-mode")) $("box-gradient-mode").value = appearance.gradientMode;
   if ($("box-gradient-angle")) $("box-gradient-angle").value = String(appearance.gradientAngle);
   if ($("box-gradient-spread")) $("box-gradient-spread").value = String(appearance.gradientSpread);
@@ -317,6 +383,8 @@ function syncBoxAppearanceControls(boxTemplate) {
   if ($("box-border-width")) $("box-border-width").value = String(appearance.borderWidth);
   if ($("box-border-width-value")) $("box-border-width-value").textContent = `${appearance.borderWidth.toFixed(1)} mm`;
   if ($("box-stamp-color")) $("box-stamp-color").value = appearance.stampColor;
+  renderBoxGradientSlider("front", { rebuildSwatches: true });
+  renderBoxGradientSlider("back", { rebuildSwatches: true });
 }
 
 function readSettings() {
@@ -1440,9 +1508,7 @@ function bindHistoryControlEvents() {
   for (const [field, id] of Object.entries(CHECK_FIELDS)) controls.set(id, labels[field]);
   for (const [id, label] of [
     ["box-front-color", "change front box panel colour"],
-    ["box-front-gradient-color", "change front box gradient colour"],
     ["box-back-color", "change back box panel colour"],
-    ["box-back-gradient-color", "change back box gradient colour"],
     ["box-gradient-mode", "change box gradient style"],
     ["box-gradient-angle", "change box gradient angle"],
     ["box-gradient-spread", "change box gradient spread"],
@@ -4761,6 +4827,69 @@ function bindEvents() {
   });
   $("box-gradient-spread")?.addEventListener("input", event => {
     if ($("box-gradient-spread-value")) $("box-gradient-spread-value").textContent = `${event.target.value}%`;
+  });
+  ["front", "back"].forEach(panel => {
+    const bar = $(`box-${panel}-gradient-slider`);
+    bindGradientSliderBar(bar, {
+      getModel: () => ensureBoxGradientDraft()[panel],
+      setActiveIndex: index => { boxActiveGradientStops[panel] = index; },
+      blendColors: blendHex,
+      onSelect: () => renderBoxGradientSlider(panel),
+      onChange: ({ action, rebuildSwatches, index }) => {
+        renderBoxGradientSlider(panel, { rebuildSwatches });
+        scheduleRender();
+        if (action === "add") recordDiscrete(`add ${panel} box gradient stop`);
+        else recordContinuous(`adjust ${panel} box gradient`, `setting:box-${panel}-gradient-slider:${action === "midpoint" ? index : "position"}`);
+      },
+      onCommit: ({ action, index }) => {
+        if (action !== "add") {
+          finishContinuous(`adjust ${panel} box gradient`, `setting:box-${panel}-gradient-slider:${action === "midpoint" ? index : "position"}`);
+        }
+      }
+    });
+    $(`box-${panel}-gradient-stops`)?.addEventListener("input", event => {
+      const input = event.target.closest?.("input[data-box-gradient-stop]");
+      if (!input) return;
+      const index = Number(input.dataset.stopIndex);
+      const model = ensureBoxGradientDraft()[panel];
+      if (!/^#[\da-f]{6}$/i.test(input.value) || !model.stops[index]) return;
+      model.stops[index] = input.value.toLowerCase();
+      scheduleRender();
+      recordContinuous(`change ${panel} box gradient stop`, `setting:box-${panel}-gradient-stop:${index}`);
+    });
+    $(`box-${panel}-gradient-stops`)?.addEventListener("change", event => {
+      const input = event.target.closest?.("input[data-box-gradient-stop]");
+      if (!input) return;
+      finishContinuous(`change ${panel} box gradient stop`, `setting:box-${panel}-gradient-stop:${input.dataset.stopIndex}`);
+    });
+    $(`box-${panel}-gradient-add`)?.addEventListener("click", () => {
+      const model = ensureBoxGradientDraft()[panel];
+      if (model.stops.length >= 4) return;
+      const insertAfter = Math.max(0, Math.min(model.stops.length - 2, boxActiveGradientStops[panel]));
+      const color = blendHex(model.stops[insertAfter], model.stops[insertAfter + 1], 0.5);
+      const offset = Math.round((model.offsets[insertAfter] + model.offsets[insertAfter + 1]) / 2);
+      model.stops.splice(insertAfter + 1, 0, color);
+      model.offsets.splice(insertAfter + 1, 0, offset);
+      boxActiveGradientStops[panel] = insertAfter + 1;
+      renderBoxGradientSlider(panel, { rebuildSwatches: true });
+      render();
+      recordDiscrete(`add ${panel} box gradient stop`);
+    });
+    $(`box-${panel}-gradient-remove`)?.addEventListener("click", () => {
+      const model = ensureBoxGradientDraft()[panel];
+      if (model.stops.length <= 2) return;
+      const index = Math.max(0, Math.min(model.stops.length - 1, boxActiveGradientStops[panel]));
+      model.stops.splice(index, 1);
+      model.offsets.splice(index, 1);
+      boxActiveGradientStops[panel] = Math.max(0, Math.min(model.stops.length - 1, index));
+      renderBoxGradientSlider(panel, { rebuildSwatches: true });
+      render();
+      recordDiscrete(`remove ${panel} box gradient stop`);
+    });
+  });
+  $("box-gradient-mode")?.addEventListener("change", () => {
+    renderBoxGradientSlider("front");
+    renderBoxGradientSlider("back");
   });
   $("box-border-width")?.addEventListener("input", event => {
     if ($("box-border-width-value")) $("box-border-width-value").textContent = `${Number(event.target.value).toFixed(1)} mm`;

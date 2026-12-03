@@ -8745,6 +8745,62 @@ details.sec > summary {
     display: none !important;
   }
 
+  #box-editor .box-gradient-section {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+
+  #box-editor .box-gradient-section h4 {
+    margin: 0;
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  #box-editor .box-gradient-section .grad-slider-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  #box-editor .box-gradient-section .grad-stops-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  #box-editor .box-gradient-section .swatch-control {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  #box-editor .box-gradient-section .color-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  #box-editor .box-gradient-section .color-field .color-hex {
+    flex: 1 1 0;
+    min-width: 0;
+    width: 0;
+  }
+
+  #box-editor .box-gradient-section .grad-stops-actions button {
+    min-height: 32px;
+  }
+
   #box-editor.pv-modal .pv-section-head {
     display: flex;
     align-items: center;

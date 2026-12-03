@@ -8,8 +8,12 @@ const BOX_TEMPLATE_APPEARANCE_DEFAULTS = Object.freeze({
   useGradient: false,
   frontColor: "#ffffff",
   frontGradientColor: "#f5a623",
+  frontGradientStops: Object.freeze(["#ffffff", "#f5a623"]),
+  frontGradientStopOffsets: Object.freeze([0, 100]),
   backColor: "#ffffff",
   backGradientColor: "#f5a623",
+  backGradientStops: Object.freeze(["#ffffff", "#f5a623"]),
+  backGradientStopOffsets: Object.freeze([0, 100]),
   gradientMode: "linear",
   gradientAngle: 0,
   gradientSpread: 100,
@@ -55,6 +59,21 @@ function boxHex(value, fallback) {
   return /^#[\da-f]{6}$/i.test(hex) ? hex.toLowerCase() : fallback;
 }
 
+function boxGradientStops(raw, fallback) {
+  if (!Array.isArray(raw) || raw.length < 2) return fallback.slice();
+  return raw.slice(0, 4).map((hex, index) => boxHex(hex, fallback[index] || fallback[fallback.length - 1]));
+}
+
+function boxGradientOffsets(raw, count) {
+  if (!Array.isArray(raw) || raw.length !== count) {
+    return Array.from({ length: count }, (_, index) => Math.round(index / (count - 1) * 100));
+  }
+  return raw.map(offset => {
+    const number = Number(offset);
+    return Number.isFinite(number) ? Math.round(Math.max(0, Math.min(100, number))) : 0;
+  });
+}
+
 export function sanitizeBoxTemplateStamps(rawList) {
   if (!Array.isArray(rawList)) return [];
   const stamps = [];
@@ -79,12 +98,22 @@ function normalizeBoxAppearance(raw) {
   const spread = Number(source.gradientSpread);
   const width = Number(source.borderWidth);
   const gradientModes = ["linear", "radial", "diagonal", "wave", "top", "bottom"];
+  const frontColor = boxHex(source.frontColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontColor);
+  const frontGradientColor = boxHex(source.frontGradientColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontGradientColor);
+  const backColor = boxHex(source.backColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.backColor);
+  const backGradientColor = boxHex(source.backGradientColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.backGradientColor);
+  const frontGradientStops = boxGradientStops(source.frontGradientStops, [frontColor, frontGradientColor]);
+  const backGradientStops = boxGradientStops(source.backGradientStops, [backColor, backGradientColor]);
   return {
     useGradient: source.useGradient === true,
-    frontColor: boxHex(source.frontColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontColor),
-    frontGradientColor: boxHex(source.frontGradientColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontGradientColor),
-    backColor: boxHex(source.backColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.backColor),
-    backGradientColor: boxHex(source.backGradientColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.backGradientColor),
+    frontColor,
+    frontGradientColor,
+    frontGradientStops,
+    frontGradientStopOffsets: boxGradientOffsets(source.frontGradientStopOffsets, frontGradientStops.length),
+    backColor,
+    backGradientColor,
+    backGradientStops,
+    backGradientStopOffsets: boxGradientOffsets(source.backGradientStopOffsets, backGradientStops.length),
     gradientMode: gradientModes.includes(source.gradientMode) ? source.gradientMode : BOX_TEMPLATE_APPEARANCE_DEFAULTS.gradientMode,
     gradientAngle: Number.isFinite(angle) ? Math.round(Math.max(0, Math.min(360, angle))) : BOX_TEMPLATE_APPEARANCE_DEFAULTS.gradientAngle,
     gradientSpread: Number.isFinite(spread) ? Math.round(Math.max(10, Math.min(100, spread))) : BOX_TEMPLATE_APPEARANCE_DEFAULTS.gradientSpread,
@@ -278,6 +307,12 @@ function renderBoxPanelRect(x, y, faceWidthMm, faceHeightMm, appearance, panel, 
   return `<rect class="panel" x="${x}" y="${y}" width="${faceWidthMm}" height="${faceHeightMm}" style="fill:${fill};stroke:${appearance.borderColor};stroke-width:${appearance.borderWidth}"/>`;
 }
 
+function renderBoxSideRect(x, y, depthMm, faceHeightMm, appearance, panel, gradientId) {
+  const color = appearance[`${panel}Color`];
+  const fill = appearance.useGradient ? `url(#${gradientId})` : color;
+  return `<rect class="panel side-panel" x="${x}" y="${y}" width="${depthMm}" height="${faceHeightMm}" style="fill:${fill};stroke:${appearance.borderColor};stroke-width:${appearance.borderWidth}"/>`;
+}
+
 function renderBoxPanelStamps({ stamps, panel, pageKey, panelX, bodyTop, faceWidthMm, faceHeightMm, appearance, interactive }) {
   return stamps.map((stamp, index) => {
     const scale = Math.min(faceWidthMm, faceHeightMm) * 0.5 * (stamp.scale / 100) / 40;
@@ -343,6 +378,8 @@ function renderBoxNet(dimensions, part = {}, { interactive = false } = {}) {
   const offsetY = BOX_PAGE_HEADER_MM
     + Math.max(0, (dimensions.page.heightMm - BOX_PAGE_HEADER_MM - BOX_PAGE_FOOTER_MM - flatHeightMm) / 2);
   const { frontStart, frontEnd, backStart, backEnd, bodyTop, bodyBottom, bottomLidEnd, path } = geometry;
+  const leftSideStart = BOX_GLUE_TAB_MM;
+  const rightSideStart = frontEnd;
   const frontCenter = (frontStart + frontEnd) / 2;
   const backCenter = (backStart + backEnd) / 2;
   const sideCenter = frontStart - depthMm / 2;
@@ -358,16 +395,24 @@ function renderBoxNet(dimensions, part = {}, { interactive = false } = {}) {
   const notchRadiusX = (faceWidthMm * .14).toFixed(2);
   const notchEndX = (backStart + faceWidthMm * .64).toFixed(2);
   const pageKey = part.section || "single";
+  const appearanceCustomized = appearance.useGradient
+    || appearance.frontColor !== BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontColor
+    || appearance.backColor !== BOX_TEMPLATE_APPEARANCE_DEFAULTS.backColor
+    || appearance.borderColor !== BOX_TEMPLATE_APPEARANCE_DEFAULTS.borderColor
+    || appearance.borderWidth !== BOX_TEMPLATE_APPEARANCE_DEFAULTS.borderWidth
+    || appearance.stamps.length > 0;
   const frontGradient = appearance.useGradient
     ? renderBoxPanelGradient({
       id: `box-${pageKey}-front-gradient`,
       width: faceWidthMm,
       height: faceHeightMm,
+      x: frontStart,
+      y: bodyTop,
       mode: appearance.gradientMode,
       angle: appearance.gradientAngle + 90,
       spread: appearance.gradientSpread,
-      startColor: appearance.frontColor,
-      endColor: appearance.frontGradientColor
+      stops: appearance.frontGradientStops,
+      offsets: appearance.frontGradientStopOffsets
     })
     : null;
   const backGradient = appearance.useGradient
@@ -375,30 +420,70 @@ function renderBoxNet(dimensions, part = {}, { interactive = false } = {}) {
       id: `box-${pageKey}-back-gradient`,
       width: faceWidthMm,
       height: faceHeightMm,
+      x: backStart,
+      y: bodyTop,
       mode: appearance.gradientMode,
       angle: appearance.gradientAngle + 90,
       spread: appearance.gradientSpread,
-      startColor: appearance.backColor,
-      endColor: appearance.backGradientColor
+      stops: appearance.backGradientStops,
+      offsets: appearance.backGradientStopOffsets
+    })
+    : null;
+  const frontSideGradient = appearance.useGradient
+    ? renderBoxPanelGradient({
+      id: `box-${pageKey}-front-side-gradient`,
+      width: depthMm,
+      height: faceHeightMm,
+      x: leftSideStart,
+      y: bodyTop,
+      mode: appearance.gradientMode,
+      angle: appearance.gradientAngle + 90,
+      spread: appearance.gradientSpread,
+      stops: appearance.frontGradientStops,
+      offsets: appearance.frontGradientStopOffsets
+    })
+    : null;
+  const backSideGradient = appearance.useGradient
+    ? renderBoxPanelGradient({
+      id: `box-${pageKey}-back-side-gradient`,
+      width: depthMm,
+      height: faceHeightMm,
+      x: rightSideStart,
+      y: bodyTop,
+      mode: appearance.gradientMode,
+      angle: appearance.gradientAngle + 90,
+      spread: appearance.gradientSpread,
+      stops: appearance.backGradientStops,
+      offsets: appearance.backGradientStopOffsets
     })
     : null;
   const frontGradientId = frontGradient?.id || "";
   const backGradientId = backGradient?.id || "";
+  const frontSideGradientId = frontSideGradient?.id || "";
+  const backSideGradientId = backSideGradient?.id || "";
   const wave = appearance.useGradient && appearance.gradientMode === "wave";
   const frontWaveClipId = `box-${pageKey}-front-wave-clip`;
   const backWaveClipId = `box-${pageKey}-back-wave-clip`;
+  const frontSideWaveClipId = `box-${pageKey}-front-side-wave-clip`;
+  const backSideWaveClipId = `box-${pageKey}-back-side-wave-clip`;
   const gradientDefs = appearance.useGradient
-    ? `<defs>${frontGradient.definition}${backGradient.definition}${wave
-      ? `<clipPath id="${frontWaveClipId}"><rect width="${faceWidthMm}" height="${faceHeightMm}"/></clipPath><clipPath id="${backWaveClipId}"><rect width="${faceWidthMm}" height="${faceHeightMm}"/></clipPath>`
+    ? `<defs>${frontGradient.definition}${backGradient.definition}${frontSideGradient.definition}${backSideGradient.definition}${wave
+      ? `<clipPath id="${frontWaveClipId}"><rect width="${faceWidthMm}" height="${faceHeightMm}"/></clipPath><clipPath id="${backWaveClipId}"><rect width="${faceWidthMm}" height="${faceHeightMm}"/></clipPath><clipPath id="${frontSideWaveClipId}"><rect width="${depthMm}" height="${faceHeightMm}"/></clipPath><clipPath id="${backSideWaveClipId}"><rect width="${depthMm}" height="${faceHeightMm}"/></clipPath>`
       : ""}</defs>`
     : "";
   const defsMarkup = gradientDefs ? `${gradientDefs}\n  ` : "";
   const panels = [
     renderBoxPanelRect(frontStart, bodyTop, faceWidthMm, faceHeightMm, appearance, "front", frontGradientId),
-    renderBoxPanelRect(backStart, bodyTop, faceWidthMm, faceHeightMm, appearance, "back", backGradientId)
+    renderBoxPanelRect(backStart, bodyTop, faceWidthMm, faceHeightMm, appearance, "back", backGradientId),
+    ...(appearanceCustomized
+      ? [
+        renderBoxSideRect(leftSideStart, bodyTop, depthMm, faceHeightMm, appearance, "front", frontSideGradientId),
+        renderBoxSideRect(rightSideStart, bodyTop, depthMm, faceHeightMm, appearance, "back", backSideGradientId)
+      ]
+      : [])
   ].join("\n    ");
   const waveOverlays = wave
-    ? `<g transform="translate(${frontStart} ${bodyTop})" clip-path="url(#${frontWaveClipId})">${frontGradient.wave}</g><g transform="translate(${backStart} ${bodyTop})" clip-path="url(#${backWaveClipId})">${backGradient.wave}</g>`
+    ? `<g transform="translate(${frontStart} ${bodyTop})" clip-path="url(#${frontWaveClipId})">${frontGradient.wave}</g><g transform="translate(${backStart} ${bodyTop})" clip-path="url(#${backWaveClipId})">${backGradient.wave}</g><g transform="translate(${leftSideStart} ${bodyTop})" clip-path="url(#${frontSideWaveClipId})">${frontSideGradient.wave}</g><g transform="translate(${rightSideStart} ${bodyTop})" clip-path="url(#${backSideWaveClipId})">${backSideGradient.wave}</g>`
     : "";
   const stamps = appearance.stamps.length
     ? `\n    ${renderBoxPanelStamps({ stamps: appearance.stamps, panel: "front", pageKey, panelX: frontStart, bodyTop, faceWidthMm, faceHeightMm, appearance, interactive })}${renderBoxPanelStamps({ stamps: appearance.stamps, panel: "back", pageKey, panelX: backStart, bodyTop, faceWidthMm, faceHeightMm, appearance, interactive })}`
@@ -435,11 +520,11 @@ function renderBoxNet(dimensions, part = {}, { interactive = false } = {}) {
     ${isFrontSection ? line(frontEnd, bodyTop, frontEnd, bodyBottom, "cut") : ""}
     ${isBackSection ? `<path class="guide" d="M ${frontEnd} ${bodyTop} L ${frontEnd - BOX_JOIN_TAB_MM} ${bodyTop + 4} L ${frontEnd - BOX_JOIN_TAB_MM} ${bodyBottom - 4} L ${frontEnd} ${bodyBottom} Z"/><path class="cut" d="M ${frontEnd} ${bodyTop} L ${frontEnd - BOX_JOIN_TAB_MM} ${bodyTop + 4} L ${frontEnd - BOX_JOIN_TAB_MM} ${bodyBottom - 4} L ${frontEnd} ${bodyBottom} Z"/>${line(frontEnd, bodyTop, frontEnd, bodyBottom)}${text("Glue tab", frontEnd - BOX_JOIN_TAB_MM / 2, bodyTop + faceHeightMm / 2, { rotate: -90, size: 2.4 })}` : ""}
     <path class="cut" d="M ${notchStartX} ${bodyTop} A ${notchRadiusX} 7 0 0 0 ${notchEndX} ${bodyTop}"/>
-    ${text(`${panelLabel} (${sizeLabel})`, frontCenter, bodyTop + faceHeightMm / 2)}
-    ${text(`${backLabel} (${sizeLabel})`, backCenter, bodyTop + faceHeightMm / 2)}
+    ${appearanceCustomized ? "" : text(`${panelLabel} (${sizeLabel})`, frontCenter, bodyTop + faceHeightMm / 2)}
+    ${appearanceCustomized ? "" : text(`${backLabel} (${sizeLabel})`, backCenter, bodyTop + faceHeightMm / 2)}
     ${text("Glue tab", BOX_GLUE_TAB_MM / 2, bodyTop + faceHeightMm / 2, { rotate: -90, size: 2.8 })}
-    ${text(`Side (${depthMm} mm)`, sideCenter, bodyTop + faceHeightMm / 2, { rotate: -90, size: 2.8 })}
-    ${text(`Side (${depthMm} mm)`, rightSideCenter, bodyTop + faceHeightMm / 2, { rotate: -90, size: 2.8 })}
+    ${appearanceCustomized ? "" : text(`Side (${depthMm} mm)`, sideCenter, bodyTop + faceHeightMm / 2, { rotate: -90, size: 2.8 })}
+    ${appearanceCustomized ? "" : text(`Side (${depthMm} mm)`, rightSideCenter, bodyTop + faceHeightMm / 2, { rotate: -90, size: 2.8 })}
     ${text("Top lid", frontCenter, BOX_TUCK_MM + depthMm / 2)}
     ${text("Top tuck flap", frontCenter, BOX_TUCK_MM / 2, { size: 2.8 })}
     ${text("Bottom lid", frontCenter, bodyBottom + depthMm / 2)}

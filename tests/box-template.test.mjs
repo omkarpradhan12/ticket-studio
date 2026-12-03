@@ -21,6 +21,24 @@ assert.deepEqual(normalizeBoxTemplateSettings({ appearance: { frontColor: "bad",
   ...BOX_TEMPLATE_DEFAULTS.appearance,
   borderWidth: 3
 });
+assert.deepEqual(
+  normalizeBoxTemplateSettings({ appearance: { frontColor: "#123456", frontGradientColor: "#abcdef" } }).appearance.frontGradientStops,
+  ["#123456", "#abcdef"]
+);
+assert.deepEqual(
+  normalizeBoxTemplateSettings({
+    appearance: {
+      frontGradientStops: ["#112233", "#445566", "#778899"],
+      frontGradientStopOffsets: [-10, 45, 200],
+      backGradientStops: ["bad"]
+    }
+  }).appearance,
+  {
+    ...BOX_TEMPLATE_DEFAULTS.appearance,
+    frontGradientStops: ["#112233", "#445566", "#778899"],
+    frontGradientStopOffsets: [0, 45, 100]
+  }
+);
 assert.equal(normalizeBoxTemplateSettings({ appearance: { useGradient: "false" } }).appearance.useGradient, false);
 assert.equal(normalizeBoxTemplateSettings({ appearance: { gradientMode: "unknown", gradientSpread: 200 } }).appearance.gradientMode, "linear");
 assert.equal(normalizeBoxTemplateSettings({ appearance: { gradientSpread: 200 } }).appearance.gradientSpread, 100);
@@ -115,6 +133,8 @@ assert.match(decorated.pages[0], /id="box-stamp-single-front-0"/);
 assert.match(decorated.pages[0], /id="box-stamp-single-back-0"/);
 assert.match(decorated.pages[0], /x1="-?\d+\.\d" y1="-?\d+\.\d" x2="-?\d+\.\d" y2="-?\d+\.\d"/);
 assert.match(decorated.pages[0], /stroke="#654321"/);
+assert.doesNotMatch(decorated.pages[0], /Front panel \(|Back panel \(|Side \(/);
+assert.match(decorated.pages[0], /Top lid/);
 
 for (const [mode, pattern] of [
   ["linear", /<linearGradient id="bggbox-single-front-gradient"/],
@@ -147,6 +167,28 @@ const solidPanels = createBoxTemplatePages("mini", "landscape", {
 });
 assert.match(solidPanels.pages[0], /style="fill:#123456;stroke:#112233;stroke-width:0\.8"/);
 assert.match(solidPanels.pages[0], /style="fill:#abcdef;stroke:#112233;stroke-width:0\.8"/);
+assert.match(solidPanels.pages[0], /class="panel side-panel" x="12" y="\d+(?:\.\d+)?" width="\d+(?:\.\d+)?" height="\d+(?:\.\d+)?" style="fill:#123456;stroke:#112233;stroke-width:0\.8"/);
+assert.match(solidPanels.pages[0], /class="panel side-panel" x="\d+(?:\.\d+)?" y="\d+(?:\.\d+)?" width="\d+(?:\.\d+)?" height="\d+(?:\.\d+)?" style="fill:#abcdef;stroke:#112233;stroke-width:0\.8"/);
+
+const independentGradients = createBoxTemplatePages("mini", "landscape", {
+  appearance: {
+    useGradient: true,
+    frontGradientStops: ["#110000", "#220000", "#330000"],
+    frontGradientStopOffsets: [0, 35, 100],
+    backGradientStops: ["#001100", "#002200", "#003300", "#004400"],
+    backGradientStopOffsets: [0, 25, 70, 100]
+  }
+});
+assert.match(independentGradients.pages[0], /<linearGradient id="bggbox-single-front-gradient"[^>]*gradientTransform="translate\(\d+(?:\.\d+)? \d+(?:\.\d+)?\)"[^>]*><stop offset="0\.00" stop-color="#110000"\/><stop offset="0\.35" stop-color="#220000"\/><stop offset="1\.00" stop-color="#330000"\/><\/linearGradient>/);
+assert.match(independentGradients.pages[0], /<linearGradient id="bggbox-single-back-gradient"[^>]*><stop offset="0\.00" stop-color="#001100"\/><stop offset="0\.25" stop-color="#002200"\/><stop offset="0\.70" stop-color="#003300"\/><stop offset="1\.00" stop-color="#004400"\/><\/linearGradient>/);
+assert.match(independentGradients.pages[0], /id="bggbox-single-front-side-gradient"/);
+assert.match(independentGradients.pages[0], /id="bggbox-single-back-side-gradient"/);
+
+const plainBox = createBoxTemplatePages("mini", "landscape");
+assert.match(plainBox.pages[0], /Front panel \(/);
+assert.match(plainBox.pages[0], /Back panel \(/);
+assert.match(plainBox.pages[0], /Side \(/);
+assert.doesNotMatch(plainBox.pages[0], /class="panel side-panel"/);
 
 const generated = createBoxTemplatePages("tarot", "landscape", { paperGsm: 300, targetCards: 78 });
 assert.equal(generated.pages.length, 2);

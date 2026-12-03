@@ -2187,11 +2187,11 @@
           <div class="pv-tab-panel" id="box-editor-panel-bg" role="tabpanel" aria-labelledby="box-editor-tab-btn-bg" data-box-panel="bg">
             <section class="pv-section">
               <div class="pv-section-head"><h3>Panel colours &amp; gradients</h3></div>
-              <p class="hint">Front and back panels have separate colour pairs. Choose a gradient style to apply to both.</p>
+              <p class="hint">The left side matches the front panel; the right side matches the back. Gradient style, angle, and spread are shared, while each panel has its own stops.</p>
               <label class="switch-row">
                 <input type="checkbox" role="switch" class="switch-input" id="box-use-gradient" data-live>
                 <span class="switch-track" aria-hidden="true"></span>
-                <span class="switch-text">Use gradients on both panels</span>
+                <span class="switch-text">Use gradients on front and back</span>
               </label>
               <div class="pv-ed-grid">
                 <label><span>Front panel colour</span><input type="color" id="box-front-color" value="#ffffff" data-live></label>
@@ -2207,8 +2207,42 @@
                       <option value="bottom">Bottom glow</option>
                     </select>
                   </label>
-                  <label><span>Front gradient end colour</span><input type="color" id="box-front-gradient-color" value="#f5a623" data-live></label>
-                  <label><span>Back gradient end colour</span><input type="color" id="box-back-gradient-color" value="#f5a623" data-live></label>
+                  <section class="box-gradient-section" aria-labelledby="box-front-gradient-heading">
+                    <h4 id="box-front-gradient-heading">Front panel gradient</h4>
+                    <div class="grad-slider-wrap">
+                      <div class="lbl-row">
+                        <span>Gradient stops</span>
+                        <div class="grad-stops-actions">
+                          <span class="hint" id="box-front-gradient-type">Linear</span>
+                          <button class="g sm" type="button" id="box-front-gradient-add" title="Add front gradient colour stop">+ Stop</button>
+                        </div>
+                      </div>
+                      <div class="grad-slider-row">
+                        <div class="grad-bar-track" id="box-front-gradient-slider" role="group" aria-label="Front panel gradient stops slider"></div>
+                        <button class="g icon-only sm grad-trash-btn" type="button" id="box-front-gradient-remove" title="Delete selected front gradient stop" aria-label="Delete selected front gradient stop" data-tooltip="Delete selected front gradient stop"><span data-icon="delete"></span></button>
+                      </div>
+                      <div class="swatch-row grad-stops-row" id="box-front-gradient-stops"></div>
+                      <p class="hint">Drag pins to move stops, drag midpoint diamonds, or click the bar to add a stop.</p>
+                    </div>
+                  </section>
+                  <section class="box-gradient-section" aria-labelledby="box-back-gradient-heading">
+                    <h4 id="box-back-gradient-heading">Back panel gradient</h4>
+                    <div class="grad-slider-wrap">
+                      <div class="lbl-row">
+                        <span>Gradient stops</span>
+                        <div class="grad-stops-actions">
+                          <span class="hint" id="box-back-gradient-type">Linear</span>
+                          <button class="g sm" type="button" id="box-back-gradient-add" title="Add back gradient colour stop">+ Stop</button>
+                        </div>
+                      </div>
+                      <div class="grad-slider-row">
+                        <div class="grad-bar-track" id="box-back-gradient-slider" role="group" aria-label="Back panel gradient stops slider"></div>
+                        <button class="g icon-only sm grad-trash-btn" type="button" id="box-back-gradient-remove" title="Delete selected back gradient stop" aria-label="Delete selected back gradient stop" data-tooltip="Delete selected back gradient stop"><span data-icon="delete"></span></button>
+                      </div>
+                      <div class="swatch-row grad-stops-row" id="box-back-gradient-stops"></div>
+                      <p class="hint">Drag pins to move stops, drag midpoint diamonds, or click the bar to add a stop.</p>
+                    </div>
+                  </section>
                   <label class="full">
                     <span class="lbl-row"><span>Gradient angle</span><output id="box-gradient-angle-value">0°</output></span>
                     <input type="range" id="box-gradient-angle" min="0" max="360" step="5" value="0" data-live>

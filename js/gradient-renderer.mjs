@@ -82,19 +82,36 @@ export function renderGradientWaveOverlay(T, mode, height, bleed, accent, width 
     + `</g>`;
 }
 
-export function renderBoxPanelGradient({ id, width, height, mode, angle, spread, startColor, endColor }) {
+export function renderBoxPanelGradient({ id, width, height, x = 0, y = 0, mode, angle, spread, startColor, endColor, stops, offsets }) {
   const gradientMode = mode === "linear" ? "" : mode;
+  const gradientStops = Array.isArray(stops) && stops.length >= 2 ? stops : [startColor, endColor];
   const theme = {
     grad: 1,
     gradType: gradientMode,
-    gradStops: [startColor, endColor],
-    gs: startColor,
+    gradStops: gradientStops,
+    gs: gradientStops[0],
     gl: 0.5,
-    fixed: endColor
+    fixed: gradientStops[gradientStops.length - 1]
   };
+  const transform = ` gradientTransform="translate(${x} ${y})"`;
+  const definition = renderGradientDefinition(
+    theme,
+    id,
+    height,
+    angle,
+    spread,
+    35,
+    0.72,
+    gradientStops[gradientStops.length - 1],
+    true,
+    gradientMode,
+    gradientStops,
+    offsets,
+    width
+  ).replace(/(\bid="[^"]+")/, `$1${transform}`);
   return {
     id: `bgg${id}`,
-    definition: renderGradientDefinition(theme, id, height, angle, spread, 35, 0.72, endColor, true, gradientMode, [startColor, endColor], null, width),
-    wave: renderGradientWaveOverlay(theme, gradientMode, height, 0, endColor, width)
+    definition,
+    wave: renderGradientWaveOverlay(theme, gradientMode, height, 0, theme.fixed, width)
   };
 }
