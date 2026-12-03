@@ -292,4 +292,10 @@ Browser checks used the existing browser harness; no Playwright dependency was a
 - Users choose a target card count and 100–700 gsm. The estimated uncoated-stock caliper determines box depth with 1 mm clearance; GSM is only an approximation and actual card thickness/capacity varies. The optional saved settings remain backward-compatible and use the existing history/autosave path.
 - SVG, PNG, PDF, and print preserve the generated A4 page dimensions, including portrait/landscape box pages; shared card-size definitions keep generator geometry aligned with the renderer.
 - Browser verification at 390 px confirmed no horizontal overflow; a wide visiting-card template printed at A4 landscape size, and a 78-card Tarot box produced two A4 portrait sections. An oversized target produced no template and a visible limit message. The SVG notch arc is browser-renderable without console errors; all 14 Node test files passed. Physical printing and joining the two sections still need manual validation.
-- Pending Phase 12B: per-panel background/gradient/border controls and additional repeatable stamps synchronized across front/back.
+
+## Phase 12B Box Appearance (`?v=phase12b-fix1`)
+- Optional settings nested under `settings.boxTemplate.appearance` add separate front/back solid fills or linear gradients, gradient angle, a shared panel border colour/width, and editable stamps mirrored on both panels. Older sheets receive defaults without a migration.
+- Box stamps reuse the shared sanitization and SVG renderer, are positioned within their panels, and are capped at 12. Colour pickers have validated hex companions; all appearance edits use the app's existing history/autosave behavior. Default panel markup remains unchanged.
+- Focused tests cover default markup, solid/gradient panel styles, validation and stamp caps, and distinct mirrored stamp IDs across one- and two-section output. All 14 Node test files passed.
+- Browser verification covered gradient rendering, border styling, hex synchronization, mirrored stamps, the 12-stamp cap, save/reload, stamp undo/redo, one-page Ticket and two-page Tarot output, zero console errors, and no horizontal overflow at 390 px.
+- Residual manual check: physical printing at actual size and assembly of a customized two-sheet box, as noted in Phase 12A.

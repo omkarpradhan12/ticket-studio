@@ -1,8 +1,25 @@
-import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12a-fix3";
+import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12b-fix1";
+import { normalizeExtraStamp, renderStampMarkup } from "./stamps.mjs?v=phase12b-fix1";
+
+export const BOX_TEMPLATE_STAMP_MAX = 12;
+
+const BOX_TEMPLATE_APPEARANCE_DEFAULTS = Object.freeze({
+  useGradient: false,
+  frontColor: "#ffffff",
+  frontGradientColor: "#f5a623",
+  backColor: "#ffffff",
+  backGradientColor: "#f5a623",
+  gradientAngle: 0,
+  borderColor: "#adb5bd",
+  borderWidth: 0.2,
+  stampColor: "#d9322f",
+  stamps: Object.freeze([])
+});
 
 export const BOX_TEMPLATE_DEFAULTS = Object.freeze({
   paperGsm: 300,
-  targetCards: 48
+  targetCards: 48,
+  appearance: BOX_TEMPLATE_APPEARANCE_DEFAULTS
 });
 
 const BOX_GLUE_TAB_MM = 12;
@@ -15,6 +32,11 @@ const BOX_PAGE_FOOTER_MM = 14;
 const MAX_BOX_TARGET_CARDS = 500;
 const BOX_PAGE_LANDSCAPE = Object.freeze({ widthMm: 297, heightMm: 210, orientation: "landscape" });
 const BOX_PAGE_PORTRAIT = Object.freeze({ widthMm: 210, heightMm: 297, orientation: "portrait" });
+const BOX_STAMP_POSITIONS = [
+  [0.5, 0.5], [0.28, 0.32], [0.72, 0.32], [0.28, 0.68],
+  [0.72, 0.68], [0.5, 0.28], [0.5, 0.72], [0.28, 0.5],
+  [0.72, 0.5], [0.4, 0.4], [0.6, 0.4], [0.4, 0.6]
+];
 const GSM_CALIPER_MM = [
   [100, 0.12],
   [200, 0.23],
@@ -25,6 +47,49 @@ const GSM_CALIPER_MM = [
   [700, 0.87]
 ];
 
+function boxHex(value, fallback) {
+  const hex = String(value || "").trim();
+  return /^#[\da-f]{6}$/i.test(hex) ? hex.toLowerCase() : fallback;
+}
+
+export function sanitizeBoxTemplateStamps(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const stamps = [];
+  for (let index = 0; index < rawList.length && stamps.length < BOX_TEMPLATE_STAMP_MAX; index++) {
+    const stamp = normalizeExtraStamp(rawList[index], index);
+    if (!stamp) continue;
+    const [defaultX, defaultY] = BOX_STAMP_POSITIONS[stamps.length];
+    stamps.push({
+      ...stamp,
+      fillMode: ["outline", "tinted", "solid"].includes(stamp.fillMode) ? stamp.fillMode : "outline",
+      scale: Math.min(100, stamp.scale),
+      x: Math.max(0.1, Math.min(0.9, stamp.x ?? defaultX)),
+      y: Math.max(0.1, Math.min(0.9, stamp.y ?? defaultY))
+    });
+  }
+  return stamps;
+}
+
+function normalizeBoxAppearance(raw) {
+  const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const angle = Number(source.gradientAngle);
+  const width = Number(source.borderWidth);
+  return {
+    useGradient: source.useGradient === true,
+    frontColor: boxHex(source.frontColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontColor),
+    frontGradientColor: boxHex(source.frontGradientColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontGradientColor),
+    backColor: boxHex(source.backColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.backColor),
+    backGradientColor: boxHex(source.backGradientColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.backGradientColor),
+    gradientAngle: Number.isFinite(angle) ? Math.round(Math.max(0, Math.min(360, angle))) : BOX_TEMPLATE_APPEARANCE_DEFAULTS.gradientAngle,
+    borderColor: boxHex(source.borderColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.borderColor),
+    borderWidth: Number.isFinite(width)
+      ? Math.round(Math.max(0, Math.min(3, width)) * 10) / 10
+      : BOX_TEMPLATE_APPEARANCE_DEFAULTS.borderWidth,
+    stampColor: boxHex(source.stampColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.stampColor),
+    stamps: sanitizeBoxTemplateStamps(source.stamps)
+  };
+}
+
 export function normalizeBoxTemplateSettings(raw = {}) {
   const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const gsm = Number(source.paperGsm);
@@ -33,7 +98,8 @@ export function normalizeBoxTemplateSettings(raw = {}) {
     paperGsm: Number.isFinite(gsm) ? Math.max(100, Math.min(700, Math.round(gsm / 50) * 50)) : BOX_TEMPLATE_DEFAULTS.paperGsm,
     targetCards: Number.isFinite(targetCards)
       ? Math.max(1, Math.min(MAX_BOX_TARGET_CARDS, Math.round(targetCards)))
-      : BOX_TEMPLATE_DEFAULTS.targetCards
+      : BOX_TEMPLATE_DEFAULTS.targetCards,
+    appearance: normalizeBoxAppearance(source.appearance)
   };
 }
 
@@ -67,7 +133,7 @@ export function getBoxTemplateDimensions(cardSize = "ticket", orientation = "lan
   const cardHeightMm = visiting && orientation === "portrait"
     ? Math.max(rawWidth, rawHeight)
     : visiting ? Math.min(rawWidth, rawHeight) : rawHeight;
-  const { paperGsm, targetCards } = normalizeBoxTemplateSettings(rawSettings);
+  const { paperGsm, targetCards, appearance } = normalizeBoxTemplateSettings(rawSettings);
   const cardCaliperMm = estimateCardCaliperMm(paperGsm);
   const depthMm = Math.round((targetCards * cardCaliperMm + 1) * 100) / 100;
   const faceWidthMm = cardWidthMm + BOX_FACE_WIDTH_CLEARANCE_MM;
@@ -116,6 +182,7 @@ export function getBoxTemplateDimensions(cardSize = "ticket", orientation = "lan
     depthMm,
     paperGsm,
     targetCards,
+    appearance,
     cardCaliperMm,
     flatWidthMm,
     flatHeightMm,
@@ -192,6 +259,49 @@ function text(value, x, y, { rotate = null, size = 3.5 } = {}) {
   return `<text class="label"${transform} x="${x}" y="${y}" style="font-size:${size}px">${value}</text>`;
 }
 
+function renderBoxPanelRect(x, y, faceWidthMm, faceHeightMm, appearance, panel, gradientId) {
+  const color = appearance[`${panel}Color`];
+  const gradient = appearance.useGradient;
+  const unchanged = !gradient
+    && color === BOX_TEMPLATE_APPEARANCE_DEFAULTS[`${panel}Color`]
+    && appearance.borderColor === BOX_TEMPLATE_APPEARANCE_DEFAULTS.borderColor
+    && appearance.borderWidth === BOX_TEMPLATE_APPEARANCE_DEFAULTS.borderWidth;
+  if (unchanged) return `<rect class="panel" x="${x}" y="${y}" width="${faceWidthMm}" height="${faceHeightMm}"/>`;
+  const fill = gradient ? `url(#${gradientId})` : color;
+  return `<rect class="panel" x="${x}" y="${y}" width="${faceWidthMm}" height="${faceHeightMm}" style="fill:${fill};stroke:${appearance.borderColor};stroke-width:${appearance.borderWidth}"/>`;
+}
+
+function renderBoxPanelStamps({ stamps, panel, pageKey, panelX, bodyTop, faceWidthMm, faceHeightMm, appearance }) {
+  return stamps.map((stamp, index) => {
+    const scale = Math.min(faceWidthMm, faceHeightMm) * 0.5 * (stamp.scale / 100) / 40;
+    const halfStamp = scale * 20 + 0.5;
+    const minX = halfStamp / faceWidthMm;
+    const minY = halfStamp / faceHeightMm;
+    const x = Math.max(minX, Math.min(1 - minX, stamp.x));
+    const y = Math.max(minY, Math.min(1 - minY, stamp.y));
+    const color = stamp.autoColor ? appearance.stampColor : stamp.color;
+    const panelColor = appearance[`${panel}Color`];
+    return renderStampMarkup({
+      shapeKey: stamp.shape,
+      text: stamp.text,
+      year: stamp.year,
+      scale,
+      px: panelX + x * faceWidthMm,
+      py: bodyTop + y * faceHeightMm,
+      rotation: stamp.r,
+      color,
+      idAttr: `box-stamp-${pageKey}-${panel}-${index}`,
+      style: {
+        fillMode: stamp.fillMode,
+        opacity: 95,
+        innerRing: true,
+        showYear: Boolean(stamp.year)
+      },
+      themeBg: panelColor
+    });
+  }).join("");
+}
+
 function renderBoxNet(dimensions, part = {}) {
   const {
     depthMm,
@@ -200,7 +310,8 @@ function renderBoxNet(dimensions, part = {}) {
     flatWidthMm,
     flatHeightMm,
     cardWidthMm,
-    cardHeightMm
+    cardHeightMm,
+    appearance
   } = dimensions;
   const geometry = boxCutPath({ depthMm, faceWidthMm, faceHeightMm });
   const isFrontSection = part.section === "front";
@@ -227,6 +338,23 @@ function renderBoxNet(dimensions, part = {}) {
   const notchStartX = (backStart + faceWidthMm * .36).toFixed(2);
   const notchRadiusX = (faceWidthMm * .14).toFixed(2);
   const notchEndX = (backStart + faceWidthMm * .64).toFixed(2);
+  const pageKey = part.section || "single";
+  const frontGradientId = `box-${pageKey}-front-gradient`;
+  const backGradientId = `box-${pageKey}-back-gradient`;
+  const gradientDefs = appearance.useGradient
+    ? `<defs>
+      <linearGradient id="${frontGradientId}" x1="0%" y1="0%" x2="100%" y2="0%" gradientTransform="rotate(${appearance.gradientAngle} .5 .5)"><stop offset="0%" stop-color="${appearance.frontColor}"/><stop offset="100%" stop-color="${appearance.frontGradientColor}"/></linearGradient>
+      <linearGradient id="${backGradientId}" x1="0%" y1="0%" x2="100%" y2="0%" gradientTransform="rotate(${appearance.gradientAngle} .5 .5)"><stop offset="0%" stop-color="${appearance.backColor}"/><stop offset="100%" stop-color="${appearance.backGradientColor}"/></linearGradient>
+    </defs>`
+    : "";
+  const defsMarkup = gradientDefs ? `${gradientDefs}\n  ` : "";
+  const panels = [
+    renderBoxPanelRect(frontStart, bodyTop, faceWidthMm, faceHeightMm, appearance, "front", frontGradientId),
+    renderBoxPanelRect(backStart, bodyTop, faceWidthMm, faceHeightMm, appearance, "back", backGradientId)
+  ].join("\n    ");
+  const stamps = appearance.stamps.length
+    ? `\n    ${renderBoxPanelStamps({ stamps: appearance.stamps, panel: "front", pageKey, panelX: frontStart, bodyTop, faceWidthMm, faceHeightMm, appearance })}${renderBoxPanelStamps({ stamps: appearance.stamps, panel: "back", pageKey, panelX: backStart, bodyTop, faceWidthMm, faceHeightMm, appearance })}`
+    : "";
   const svg = `<svg class="sheet box-template-page box-template-page-${dimensions.page.orientation}" data-name="box-template${part.section ? `-${part.section}` : ""}" data-page-orientation="${dimensions.page.orientation}" width="${dimensions.page.widthMm}mm" height="${dimensions.page.heightMm}mm" viewBox="0 0 ${dimensions.page.widthMm} ${dimensions.page.heightMm}" xmlns="http://www.w3.org/2000/svg">
   <style>
     .cut{fill:none;stroke:#d90429;stroke-width:.4;stroke-linecap:round;stroke-linejoin:round}
@@ -240,10 +368,9 @@ function renderBoxNet(dimensions, part = {}) {
   <rect x="0" y="0" width="${dimensions.page.widthMm}" height="${dimensions.page.heightMm}" fill="#fff"/>
   <text class="heading" x="${dimensions.page.widthMm / 2}" y="5" text-anchor="middle">${title} — ${cardWidthMm.toFixed(1)} x ${cardHeightMm.toFixed(1)} mm cards · ${dimensions.targetCards} cards @ ${dimensions.paperGsm} gsm</text>
   <svg x="${offsetX.toFixed(2)}" y="${offsetY.toFixed(2)}" width="${sectionWidthMm}" height="${flatHeightMm}" viewBox="${viewBoxX} 0 ${sectionWidthMm} ${flatHeightMm}" overflow="hidden">
-  <g>
+  ${defsMarkup}<g>
     <path class="guide" d="${path}"/>
-    <rect class="panel" x="${frontStart}" y="${bodyTop}" width="${faceWidthMm}" height="${faceHeightMm}"/>
-    <rect class="panel" x="${backStart}" y="${bodyTop}" width="${faceWidthMm}" height="${faceHeightMm}"/>
+    ${panels}${stamps}
     ${line(BOX_GLUE_TAB_MM, bodyTop, backEnd, bodyTop)}
     ${line(BOX_GLUE_TAB_MM, bodyBottom, backEnd, bodyBottom)}
     ${line(frontStart, BOX_TUCK_MM, frontEnd, BOX_TUCK_MM)}

@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Concert-Ticket NFC Card Studio</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12a-fix3">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12b-fix1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="css/tokens.css?v=phase12a-fix3">
-<link rel="stylesheet" href="css/app.css?v=phase12a-fix3">
+<link rel="stylesheet" href="css/tokens.css?v=phase12b-fix1">
+<link rel="stylesheet" href="css/app.css?v=phase12b-fix1">
 </head>
 <body class="editor-body">
 <header class="topbar">
@@ -360,6 +360,57 @@
                   </div>
                 </div>
                 <p class="hint">GSM is weight, not thickness. This estimate uses typical uncoated stock caliper and leaves 1 mm clearance. If the dieline will not fit one A4 sheet, it splits into two joinable A4 sections.</p>
+            <details class="insp-sub full box-appearance-fold" id="box-appearance-fold">
+              <summary><span>Panel colours, border &amp; stamps</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
+              <div class="ctrl-grid">
+                <p class="hint full">Front and back panels can have separate colours. Box stamps use one shared set mirrored on both panels.</p>
+                <label class="switch-row full" data-keywords="box gradient panel background">
+                  <input type="checkbox" role="switch" class="switch-input" id="box-use-gradient" data-live>
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="switch-text">Use gradients on both panels</span>
+                </label>
+                <div class="ctrl-grid full box-gradient-controls" id="box-gradient-controls" hidden>
+                  <label class="fld">
+                    <span>Front gradient colour</span>
+                    <input type="color" id="box-front-gradient-color" value="#f5a623" data-live>
+                  </label>
+                  <label class="fld">
+                    <span>Back gradient colour</span>
+                    <input type="color" id="box-back-gradient-color" value="#f5a623" data-live>
+                  </label>
+                  <label class="fld full">
+                    <span class="lbl-row"><span>Gradient angle</span><output id="box-gradient-angle-value">0°</output></span>
+                    <input type="range" id="box-gradient-angle" min="0" max="360" step="5" value="0" data-live>
+                  </label>
+                </div>
+                <label class="fld">
+                  <span>Front panel background</span>
+                  <input type="color" id="box-front-color" value="#ffffff" data-live>
+                </label>
+                <label class="fld">
+                  <span>Back panel background</span>
+                  <input type="color" id="box-back-color" value="#ffffff" data-live>
+                </label>
+                <label class="fld">
+                  <span>Panel border colour</span>
+                  <input type="color" id="box-border-color" value="#adb5bd" data-live>
+                </label>
+                <label class="fld">
+                  <span class="lbl-row"><span>Panel border width</span><output id="box-border-width-value">0.2 mm</output></span>
+                  <input type="range" id="box-border-width" min="0" max="3" step="0.1" value="0.2" data-live>
+                </label>
+                <label class="fld">
+                  <span>Shared box stamp ink</span>
+                  <input type="color" id="box-stamp-color" value="#d9322f" data-live>
+                </label>
+                <div class="lbl-row full">
+                  <span>Extra box stamps <span class="hint" id="box-stamps-count">0 / 12</span></span>
+                  <button class="g sm" type="button" id="box-stamp-add">+ Add stamp</button>
+                </div>
+                <p class="hint full" id="box-stamps-note" aria-live="polite">The same stamp layout appears on both front and back panels.</p>
+                <div class="extra-stamps-list full" id="box-stamps-list"></div>
+              </div>
+            </details>
             </div>
 
             <div class="insp-sub-divider full"></div>
@@ -2370,6 +2421,6 @@
   </div>
 </div>
 
-<script type="module" src="js/app.js?v=phase12a-fix3"></script>
+<script type="module" src="js/app.js?v=phase12b-fix1"></script>
 </body>
 </html>
