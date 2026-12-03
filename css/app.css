@@ -8585,6 +8585,251 @@ details.sec > summary {
     }
   }
 
+  #box-editor.pv-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 260;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.75);
+    backdrop-filter: blur(5px);
+  }
+
+  #box-editor.pv-modal[hidden] {
+    display: none;
+  }
+
+  #box-editor.pv-modal .pvbox {
+    width: min(980px, 94vw);
+    max-width: min(980px, 94vw);
+    max-height: min(88vh, 840px);
+    margin: 0 auto;
+    padding: 0;
+    gap: 0;
+    border-radius: 12px;
+    border: 1px solid var(--line-strong);
+    background: var(--panel);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #box-editor.pv-modal .pv-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 56px;
+    padding: 10px 18px;
+    margin: 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    flex: 0 0 auto;
+  }
+
+  #box-editor.pv-modal .pv-body {
+    display: grid;
+    grid-template-columns: minmax(280px, 43%) minmax(340px, 57%);
+    gap: 0;
+    align-items: stretch;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  #box-editor.pv-modal .pv-preview-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    gap: 10px;
+    padding: 14px;
+    border-right: 1px solid var(--line);
+  }
+
+  #box-editor-preview {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    min-height: 0;
+    padding: 10px;
+    overflow: auto;
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-md);
+    background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.03), transparent 72%);
+    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  }
+
+  #box-editor-preview .box-template-page {
+    display: block;
+    width: min(100%, 460px);
+    height: auto;
+    max-height: 45vh;
+    flex: 0 0 auto;
+    border-radius: 6px;
+    filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.52));
+  }
+
+  #box-editor-preview .box-preview-empty {
+    margin: auto;
+    text-align: center;
+  }
+
+  #box-editor.pv-modal .pv-preview-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  #box-editor.pv-modal .pv-preview-hint {
+    margin: 0;
+  }
+
+  #box-editor.pv-modal #box-editor-controls.pv-editor {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    max-height: none;
+    overflow: hidden;
+    padding: 0;
+    margin: 0;
+    gap: 0;
+    background: var(--panel);
+    border: 0;
+  }
+
+  #box-editor.pv-modal .pv-ed-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+
+  #box-editor.pv-modal .pv-ed-grid label,
+  #box-editor.pv-modal .pv-section label {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-secondary);
+    min-width: 0;
+  }
+
+  #box-editor.pv-modal .pv-section label.switch-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  #box-editor.pv-modal .pv-ed-grid .full,
+  #box-editor.pv-modal .pv-ed-grid label.full,
+  #box-editor.pv-modal .pv-section label.full {
+    grid-column: 1 / -1;
+  }
+
+  #box-editor.pv-modal #box-gradient-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+
+  #box-editor.pv-modal #box-gradient-controls[hidden] {
+    display: none !important;
+  }
+
+  #box-editor.pv-modal .pv-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  #box-editor.pv-modal .pv-section-head h3 {
+    margin: 0;
+  }
+
+  #box-editor.is-moving-stamps .box-stamp-hit {
+    fill: rgba(255, 90, 31, 0.03);
+    stroke: var(--accent);
+    stroke-width: 1.1;
+    stroke-dasharray: 3 2;
+    cursor: grab;
+    pointer-events: all;
+    vector-effect: non-scaling-stroke;
+    touch-action: none;
+  }
+
+  #box-editor.is-moving-stamps .box-stamp-hit:active {
+    cursor: grabbing;
+  }
+
+  #box-editor.is-moving-stamps .box-stamp-rotate-line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.4;
+    stroke-dasharray: 2 1.5;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+  }
+
+  #box-editor.is-moving-stamps .box-stamp-rot-hit {
+    fill: var(--accent);
+    stroke: #fff;
+    stroke-width: 1.5;
+    cursor: crosshair;
+    pointer-events: all;
+    vector-effect: non-scaling-stroke;
+    touch-action: none;
+  }
+
+  @media (max-width: 820px) {
+    #box-editor.pv-modal {
+      padding: 10px;
+    }
+
+    #box-editor.pv-modal .pvbox {
+      width: 100%;
+      max-width: 100%;
+      max-height: 94vh;
+      border-radius: var(--radius-lg);
+    }
+
+    #box-editor.pv-modal .pv-body {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto minmax(0, 1fr);
+      overflow-y: auto;
+    }
+
+    #box-editor.pv-modal .pv-preview-col {
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+      padding: 10px;
+      max-height: 42vh;
+    }
+
+    #box-editor-preview .box-template-page {
+      width: min(100%, 330px);
+      max-height: 31vh;
+    }
+
+    #box-editor.pv-modal #box-editor-controls.pv-editor {
+      overflow: visible;
+    }
+
+    #box-editor.pv-modal #box-gradient-controls,
+    #box-editor.pv-modal .pv-ed-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
   /* ========================================================================
      PHASE 5 — UNIFIED BAND & ALBUM SEARCH WORKSPACE (.lk-page)
      ======================================================================== */

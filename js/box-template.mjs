@@ -1,5 +1,6 @@
 import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12b-fix1";
 import { normalizeExtraStamp, renderStampMarkup } from "./stamps.mjs?v=phase12b-fix1";
+import { renderBoxPanelGradient } from "./gradient-renderer.mjs?v=phase12b-fix1";
 
 export const BOX_TEMPLATE_STAMP_MAX = 12;
 
@@ -9,7 +10,9 @@ const BOX_TEMPLATE_APPEARANCE_DEFAULTS = Object.freeze({
   frontGradientColor: "#f5a623",
   backColor: "#ffffff",
   backGradientColor: "#f5a623",
+  gradientMode: "linear",
   gradientAngle: 0,
+  gradientSpread: 100,
   borderColor: "#adb5bd",
   borderWidth: 0.2,
   stampColor: "#d9322f",
@@ -73,14 +76,18 @@ export function sanitizeBoxTemplateStamps(rawList) {
 function normalizeBoxAppearance(raw) {
   const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const angle = Number(source.gradientAngle);
+  const spread = Number(source.gradientSpread);
   const width = Number(source.borderWidth);
+  const gradientModes = ["linear", "radial", "diagonal", "wave", "top", "bottom"];
   return {
     useGradient: source.useGradient === true,
     frontColor: boxHex(source.frontColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontColor),
     frontGradientColor: boxHex(source.frontGradientColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontGradientColor),
     backColor: boxHex(source.backColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.backColor),
     backGradientColor: boxHex(source.backGradientColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.backGradientColor),
+    gradientMode: gradientModes.includes(source.gradientMode) ? source.gradientMode : BOX_TEMPLATE_APPEARANCE_DEFAULTS.gradientMode,
     gradientAngle: Number.isFinite(angle) ? Math.round(Math.max(0, Math.min(360, angle))) : BOX_TEMPLATE_APPEARANCE_DEFAULTS.gradientAngle,
+    gradientSpread: Number.isFinite(spread) ? Math.round(Math.max(10, Math.min(100, spread))) : BOX_TEMPLATE_APPEARANCE_DEFAULTS.gradientSpread,
     borderColor: boxHex(source.borderColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.borderColor),
     borderWidth: Number.isFinite(width)
       ? Math.round(Math.max(0, Math.min(3, width)) * 10) / 10
@@ -271,7 +278,7 @@ function renderBoxPanelRect(x, y, faceWidthMm, faceHeightMm, appearance, panel, 
   return `<rect class="panel" x="${x}" y="${y}" width="${faceWidthMm}" height="${faceHeightMm}" style="fill:${fill};stroke:${appearance.borderColor};stroke-width:${appearance.borderWidth}"/>`;
 }
 
-function renderBoxPanelStamps({ stamps, panel, pageKey, panelX, bodyTop, faceWidthMm, faceHeightMm, appearance }) {
+function renderBoxPanelStamps({ stamps, panel, pageKey, panelX, bodyTop, faceWidthMm, faceHeightMm, appearance, interactive }) {
   return stamps.map((stamp, index) => {
     const scale = Math.min(faceWidthMm, faceHeightMm) * 0.5 * (stamp.scale / 100) / 40;
     const halfStamp = scale * 20 + 0.5;
@@ -281,14 +288,18 @@ function renderBoxPanelStamps({ stamps, panel, pageKey, panelX, bodyTop, faceWid
     const y = Math.max(minY, Math.min(1 - minY, stamp.y));
     const color = stamp.autoColor ? appearance.stampColor : stamp.color;
     const panelColor = appearance[`${panel}Color`];
-    return renderStampMarkup({
+    const px = panelX + x * faceWidthMm;
+    const py = bodyTop + y * faceHeightMm;
+    const rotation = Number(stamp.r) || 0;
+    const transform = `translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${rotation.toFixed(1)}) scale(${scale})`;
+    const artwork = renderStampMarkup({
       shapeKey: stamp.shape,
       text: stamp.text,
       year: stamp.year,
       scale,
-      px: panelX + x * faceWidthMm,
-      py: bodyTop + y * faceHeightMm,
-      rotation: stamp.r,
+      px,
+      py,
+      rotation,
       color,
       idAttr: `box-stamp-${pageKey}-${panel}-${index}`,
       style: {
@@ -299,10 +310,18 @@ function renderBoxPanelStamps({ stamps, panel, pageKey, panelX, bodyTop, faceWid
       },
       themeBg: panelColor
     });
+    const handles = interactive
+      ? `<g class="box-stamp-handles" transform="${transform}">
+          <circle class="box-stamp-hit" cx="0" cy="0" r="22" aria-label="Move box stamp ${index + 1}"/>
+          <path class="box-stamp-rotate-line" d="M0 -20V-34"/>
+          <circle class="box-stamp-rot-hit" cx="0" cy="-34" r="5" aria-label="Rotate box stamp ${index + 1}"/>
+        </g>`
+      : "";
+    return `<g class="box-stamp-target" data-box-stamp-index="${index}" data-box-panel="${panel}" data-x="${x}" data-y="${y}" data-r="${rotation}" data-scale="${scale}" data-panel-x="${panelX}" data-panel-y="${bodyTop}" data-panel-width="${faceWidthMm}" data-panel-height="${faceHeightMm}"><g class="box-stamp-art">${artwork}</g>${handles}</g>`;
   }).join("");
 }
 
-function renderBoxNet(dimensions, part = {}) {
+function renderBoxNet(dimensions, part = {}, { interactive = false } = {}) {
   const {
     depthMm,
     faceWidthMm,
@@ -339,21 +358,50 @@ function renderBoxNet(dimensions, part = {}) {
   const notchRadiusX = (faceWidthMm * .14).toFixed(2);
   const notchEndX = (backStart + faceWidthMm * .64).toFixed(2);
   const pageKey = part.section || "single";
-  const frontGradientId = `box-${pageKey}-front-gradient`;
-  const backGradientId = `box-${pageKey}-back-gradient`;
+  const frontGradient = appearance.useGradient
+    ? renderBoxPanelGradient({
+      id: `box-${pageKey}-front-gradient`,
+      width: faceWidthMm,
+      height: faceHeightMm,
+      mode: appearance.gradientMode,
+      angle: appearance.gradientAngle + 90,
+      spread: appearance.gradientSpread,
+      startColor: appearance.frontColor,
+      endColor: appearance.frontGradientColor
+    })
+    : null;
+  const backGradient = appearance.useGradient
+    ? renderBoxPanelGradient({
+      id: `box-${pageKey}-back-gradient`,
+      width: faceWidthMm,
+      height: faceHeightMm,
+      mode: appearance.gradientMode,
+      angle: appearance.gradientAngle + 90,
+      spread: appearance.gradientSpread,
+      startColor: appearance.backColor,
+      endColor: appearance.backGradientColor
+    })
+    : null;
+  const frontGradientId = frontGradient?.id || "";
+  const backGradientId = backGradient?.id || "";
+  const wave = appearance.useGradient && appearance.gradientMode === "wave";
+  const frontWaveClipId = `box-${pageKey}-front-wave-clip`;
+  const backWaveClipId = `box-${pageKey}-back-wave-clip`;
   const gradientDefs = appearance.useGradient
-    ? `<defs>
-      <linearGradient id="${frontGradientId}" x1="0%" y1="0%" x2="100%" y2="0%" gradientTransform="rotate(${appearance.gradientAngle} .5 .5)"><stop offset="0%" stop-color="${appearance.frontColor}"/><stop offset="100%" stop-color="${appearance.frontGradientColor}"/></linearGradient>
-      <linearGradient id="${backGradientId}" x1="0%" y1="0%" x2="100%" y2="0%" gradientTransform="rotate(${appearance.gradientAngle} .5 .5)"><stop offset="0%" stop-color="${appearance.backColor}"/><stop offset="100%" stop-color="${appearance.backGradientColor}"/></linearGradient>
-    </defs>`
+    ? `<defs>${frontGradient.definition}${backGradient.definition}${wave
+      ? `<clipPath id="${frontWaveClipId}"><rect width="${faceWidthMm}" height="${faceHeightMm}"/></clipPath><clipPath id="${backWaveClipId}"><rect width="${faceWidthMm}" height="${faceHeightMm}"/></clipPath>`
+      : ""}</defs>`
     : "";
   const defsMarkup = gradientDefs ? `${gradientDefs}\n  ` : "";
   const panels = [
     renderBoxPanelRect(frontStart, bodyTop, faceWidthMm, faceHeightMm, appearance, "front", frontGradientId),
     renderBoxPanelRect(backStart, bodyTop, faceWidthMm, faceHeightMm, appearance, "back", backGradientId)
   ].join("\n    ");
+  const waveOverlays = wave
+    ? `<g transform="translate(${frontStart} ${bodyTop})" clip-path="url(#${frontWaveClipId})">${frontGradient.wave}</g><g transform="translate(${backStart} ${bodyTop})" clip-path="url(#${backWaveClipId})">${backGradient.wave}</g>`
+    : "";
   const stamps = appearance.stamps.length
-    ? `\n    ${renderBoxPanelStamps({ stamps: appearance.stamps, panel: "front", pageKey, panelX: frontStart, bodyTop, faceWidthMm, faceHeightMm, appearance })}${renderBoxPanelStamps({ stamps: appearance.stamps, panel: "back", pageKey, panelX: backStart, bodyTop, faceWidthMm, faceHeightMm, appearance })}`
+    ? `\n    ${renderBoxPanelStamps({ stamps: appearance.stamps, panel: "front", pageKey, panelX: frontStart, bodyTop, faceWidthMm, faceHeightMm, appearance, interactive })}${renderBoxPanelStamps({ stamps: appearance.stamps, panel: "back", pageKey, panelX: backStart, bodyTop, faceWidthMm, faceHeightMm, appearance, interactive })}`
     : "";
   const svg = `<svg class="sheet box-template-page box-template-page-${dimensions.page.orientation}" data-name="box-template${part.section ? `-${part.section}` : ""}" data-page-orientation="${dimensions.page.orientation}" width="${dimensions.page.widthMm}mm" height="${dimensions.page.heightMm}mm" viewBox="0 0 ${dimensions.page.widthMm} ${dimensions.page.heightMm}" xmlns="http://www.w3.org/2000/svg">
   <style>
@@ -370,7 +418,7 @@ function renderBoxNet(dimensions, part = {}) {
   <svg x="${offsetX.toFixed(2)}" y="${offsetY.toFixed(2)}" width="${sectionWidthMm}" height="${flatHeightMm}" viewBox="${viewBoxX} 0 ${sectionWidthMm} ${flatHeightMm}" overflow="hidden">
   ${defsMarkup}<g>
     <path class="guide" d="${path}"/>
-    ${panels}${stamps}
+    ${panels}${waveOverlays}${stamps}
     ${line(BOX_GLUE_TAB_MM, bodyTop, backEnd, bodyTop)}
     ${line(BOX_GLUE_TAB_MM, bodyBottom, backEnd, bodyBottom)}
     ${line(frontStart, BOX_TUCK_MM, frontEnd, BOX_TUCK_MM)}
@@ -417,7 +465,7 @@ function renderBoxNet(dimensions, part = {}) {
   return svg;
 }
 
-export function createBoxTemplatePages(cardSize, orientation, rawSettings) {
+export function createBoxTemplatePages(cardSize, orientation, rawSettings, options = {}) {
   const settings = normalizeBoxTemplateSettings(rawSettings);
   const dimensions = getBoxTemplateDimensions(cardSize, orientation, settings);
   if (!dimensions.pageCount) {
@@ -431,8 +479,8 @@ export function createBoxTemplatePages(cardSize, orientation, rawSettings) {
   return {
     dimensions,
     pages: dimensions.pageCount === 1
-      ? [renderBoxNet(dimensions)]
-      : [renderBoxNet(dimensions, { section: "front" }), renderBoxNet(dimensions, { section: "back" })],
+      ? [renderBoxNet(dimensions, {}, options)]
+      : [renderBoxNet(dimensions, { section: "front" }, options), renderBoxNet(dimensions, { section: "back" }, options)],
     capacity: estimateCardsInBox(dimensions.depthMm, settings.paperGsm),
     cardCaliperMm: dimensions.cardCaliperMm
   };

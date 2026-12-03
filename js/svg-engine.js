@@ -6,6 +6,7 @@ import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=p
 import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase12b-fix1";
 import { renderQrSvgMarkup } from "./qr.mjs?v=phase12b-fix1";
 import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12b-fix1";
+import { renderGradientDefinition, renderGradientWaveOverlay } from "./gradient-renderer.mjs?v=phase12b-fix1";
 
 export { SKINDS, STAMPS };
 export { SIZES, isVisitingSize };
@@ -255,85 +256,29 @@ function tape(x, y, r, sd, T) {
   return `<g transform="translate(${x} ${y}) rotate(${r})"><polygon points="${pts}" fill="${T.tape}" fill-opacity=".86" stroke="${T.te}" stroke-width=".3" stroke-opacity=".7" stroke-linejoin="round"/><path d="M${(-L + 3).toFixed(1)} -1.4H${(E - 3).toFixed(1)}" stroke="#fff" stroke-opacity=".2" stroke-width="1.3" stroke-linecap="round"/><path d="M${(-L + 4).toFixed(1)} 1.8h5M${(E - 9).toFixed(1)} 2.4h4" stroke="${T.te}" stroke-opacity=".35" stroke-width=".3"/></g>`;
 }
 
-function gradDir(ga, gd, CH, gradMode = "") {
-  if (gradMode === "top") {
-    const h = Math.max(24, CH * Math.max(0.2, Math.min(1, gd / 100)));
-    return `x1="${(CW / 2).toFixed(1)}" y1="0" x2="${(CW / 2).toFixed(1)}" y2="${h.toFixed(1)}"`;
-  }
-  if (gradMode === "bottom") {
-    const h = CH * (1 - Math.max(0.2, Math.min(1, gd / 100)));
-    return `x1="${(CW / 2).toFixed(1)}" y1="${CH.toFixed(1)}" x2="${(CW / 2).toFixed(1)}" y2="${Math.max(0, Math.min(CH - 24, h)).toFixed(1)}"`;
-  }
-  const effAngle = gradMode === "diagonal" && ga === 180 ? 135 : ga;
-  const t = effAngle * Math.PI / 180, dx = Math.sin(t), dy = -Math.cos(t);
-  const e = (Math.abs(dx) * CW + Math.abs(dy) * CH) / 2, L = 2 * e * gd / 100;
-  const x2 = CW / 2 + dx * e, y2 = CH / 2 + dy * e;
-  return `x1="${(x2 - dx * L).toFixed(1)}" y1="${(y2 - dy * L).toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"`;
+function renderGradDef(T, i, CH, angle, spread, hue, sat, explicitEnd, isCustomSat, gradMode = "", customStops = null, customOffsets = null, width = CW) {
+  return renderGradientDefinition(T, i, CH, angle, spread, hue, sat, explicitEnd, isCustomSat, gradMode, customStops, customOffsets, width, { hsl, lum, mix });
 }
 
-function renderGradDef(T, i, CH, angle, spread, hue, sat, explicitEnd, isCustomSat, gradMode = "", customStops = null, customOffsets = null) {
-  if (!T.grad) return "";
-  const id = `bgg${i}`;
-  const mode = gradMode || T.gradType || "";
-  const endSat = isCustomSat ? Math.min(1, sat) : Math.min(1, Math.max(0.5, sat));
-  const computedEnd = explicitEnd || hsl(hue, endSat, T.gl);
-
-  const hasCustomOffsets = Array.isArray(customOffsets) && customOffsets.length >= 2;
-  const formatStops = stops => stops.map((col, idx) => {
-    const rawPct = hasCustomOffsets && customOffsets[idx] !== undefined
-      ? Math.max(0, Math.min(1, Number(customOffsets[idx]) / 100))
-      : (idx / Math.max(1, stops.length - 1));
-    return `<stop offset="${rawPct.toFixed(2)}" stop-color="${col}"/>`;
-  }).join("");
-
-  // Preserve exact legacy 2-stop markup when theme uses standard linear mode without extra stops/offsets
-  if (!mode && !Array.isArray(T.gradStops) && !Array.isArray(customStops) && !hasCustomOffsets) {
-    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" ${gradDir(angle, spread, CH)}><stop offset="0" stop-color="${T.gs}"/><stop offset="1" stop-color="${computedEnd}"/></linearGradient>`;
-  }
-
-  if (mode === "radial") {
-    const t = angle * Math.PI / 180;
-    const cx = (CW / 2 + Math.sin(t) * CW * 0.16).toFixed(1);
-    const cy = (CH / 2 - Math.cos(t) * CH * 0.16).toFixed(1);
-    const r = (Math.max(CW, CH) * (0.36 + (Math.max(10, Math.min(100, spread)) / 100) * 0.62)).toFixed(1);
-    let stops;
-    if (Array.isArray(customStops) && customStops.length >= 2) {
-      stops = customStops;
-    } else if (Array.isArray(T.gradStops) && T.gradStops.length >= 2) {
-      stops = T.gradStops;
-    } else if (lum(T.gs) < 0.45) {
-      const midHex = explicitEnd ? mix(explicitEnd, T.gs, 0.55) : hsl(hue, isCustomSat ? endSat : Math.max(0.42, sat * 0.8), Math.max(0.14, T.gl * 0.55));
-      stops = [computedEnd, midHex, T.gs];
-    } else {
-      const mid = explicitEnd ? mix(T.gs, explicitEnd, 0.48) : hsl(hue, isCustomSat ? endSat : Math.max(0.4, sat * 0.75), Math.min(0.95, T.gl + (0.98 - T.gl) * 0.48));
-      stops = [T.gs, mid, computedEnd];
-    }
-    return `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" fx="${cx}" fy="${cy}" r="${r}">${formatStops(stops)}</radialGradient>`;
-  }
-
-  let stops;
-  if (Array.isArray(customStops) && customStops.length >= 2) {
-    stops = customStops;
-  } else if (Array.isArray(T.gradStops) && T.gradStops.length >= 2) {
-    stops = explicitEnd ? [...T.gradStops.slice(0, -1), explicitEnd] : T.gradStops;
-  } else {
-    const gsLum = lum(T.gs);
-    const mid = explicitEnd
-      ? mix(T.gs, explicitEnd, 0.52)
-      : hsl(hue, isCustomSat ? endSat : Math.max(0.38, sat * 0.78), Number(((gsLum < 0.45 ? 0.18 : 0.88) + T.gl) / 2));
-    stops = [T.gs, mid, computedEnd];
-  }
-  return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" ${gradDir(angle, spread, CH, mode)}>${formatStops(stops)}</linearGradient>`;
+function renderWaveOverlay(T, gradMode, CH, bl, accent, width = CW) {
+  return renderGradientWaveOverlay(T, gradMode, CH, bl, accent, width);
 }
 
-function renderWaveOverlay(T, gradMode, CH, bl, accent) {
-  if (gradMode !== "wave" || !T.grad) return "";
-  const wFill = T.fixed || accent || (T.gradStops && T.gradStops[1]) || "#ff5a36";
-  const c2 = (T.gradStops && T.gradStops[T.gradStops.length - 1]) || wFill;
-  return `<g opacity=".22" pointer-events="none">`
-    + `<path d="M${(-bl - 2).toFixed(1)} ${(CH * 0.56).toFixed(1)}C${(CW * 0.28).toFixed(1)} ${(CH * 0.40).toFixed(1)},${(CW * 0.70).toFixed(1)} ${(CH * 0.72).toFixed(1)},${(CW + bl + 2).toFixed(1)} ${(CH * 0.52).toFixed(1)}V${(CH + bl + 2).toFixed(1)}H${(-bl - 2).toFixed(1)}Z" fill="${wFill}"/>`
-    + `<path d="M${(-bl - 2).toFixed(1)} ${(CH * 0.74).toFixed(1)}C${(CW * 0.36).toFixed(1)} ${(CH * 0.86).toFixed(1)},${(CW * 0.66).toFixed(1)} ${(CH * 0.60).toFixed(1)},${(CW + bl + 2).toFixed(1)} ${(CH * 0.76).toFixed(1)}V${(CH + bl + 2).toFixed(1)}H${(-bl - 2).toFixed(1)}Z" fill="${c2}" opacity=".75"/>`
-    + `</g>`;
+export function renderBoxPanelGradient({ id, width, height, mode, angle, spread, startColor, endColor }) {
+  const gradientMode = mode === "linear" ? "" : mode;
+  const theme = {
+    grad: 1,
+    gradType: gradientMode,
+    gradStops: [startColor, endColor],
+    gs: startColor,
+    gl: 0.5,
+    fixed: endColor
+  };
+  return {
+    id: `bgg${id}`,
+    definition: renderGradDef(theme, id, height, angle, spread, 35, 0.72, endColor, true, gradientMode, [startColor, endColor], null, width),
+    wave: renderWaveOverlay(theme, gradientMode, height, 0, endColor, width)
+  };
 }
 
 function mount(tt, PX, PY, PS, PB, odd, i, A, T) {
