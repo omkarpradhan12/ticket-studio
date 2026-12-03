@@ -6095,6 +6095,10 @@ details.sec > summary {
     gap: 24px;
   }
 
+  #sheets[hidden] {
+    display: none !important;
+  }
+
   .canvas-desk #sheets .sheet {
     background: #fff;
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -6107,6 +6111,12 @@ details.sec > summary {
   .canvas-desk #sheets .sheet.is-active-page {
     outline: 2px solid rgba(255, 98, 67, 0.55);
     outline-offset: 4px;
+  }
+
+  .box-summary {
+    display: block;
+    color: var(--ink);
+    line-height: 1.5;
   }
 
   @media screen {
@@ -6709,6 +6719,7 @@ details.sec > summary {
       box-shadow: none !important;
       margin: 0 !important;
     }
+
   }
 
   .inspector-panel .color-field {

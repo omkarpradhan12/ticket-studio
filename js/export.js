@@ -1,8 +1,8 @@
 // Vector SVG, 300 DPI PNG, 300 DPI Raster PDF, Cutter SVG & JSON Export Helpers
-import { FONTCSS } from "./fonts.js?v=phase11b";
-import { hslToHex } from "./image-utils.js?v=phase11b";
-import { abbr } from "./svg-engine.js?v=phase11b";
-import { embedRemotePhotos, serializeJsonWithinLimit } from "./remote-images.mjs?v=phase11b";
+import { FONTCSS } from "./fonts.js?v=phase12a-fix3";
+import { hslToHex } from "./image-utils.js?v=phase12a-fix3";
+import { abbr } from "./svg-engine.js?v=phase12a-fix3";
+import { embedRemotePhotos, serializeJsonWithinLimit } from "./remote-images.mjs?v=phase12a-fix3";
 
 export function triggerDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -13,11 +13,30 @@ export function triggerDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+function svgLengthToPoints(value) {
+  const match = String(value || "").trim().match(/^([0-9]+(?:\.[0-9]+)?)\s*(mm|cm|in|pt|px)?$/i);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  const unit = (match[2] || "px").toLowerCase();
+  const factor = { mm: 72 / 25.4, cm: 72 / 2.54, in: 72, pt: 1, px: 72 / 96 }[unit];
+  return amount * factor;
+}
+
+function getSheetDimensions(el, fallbackW, fallbackH) {
+  if (!el.classList?.contains("box-template-page")) {
+    return { W: fallbackW, H: fallbackH };
+  }
+  return {
+    W: svgLengthToPoints(el.getAttribute("width")) || fallbackW,
+    H: svgLengthToPoints(el.getAttribute("height")) || fallbackH
+  };
+}
+
 export function serializeSheetSvg(el, W, H, { embedFonts = true } = {}) {
   const t = el.cloneNode(true);
   t.querySelectorAll(".pp, .st-ui, .st-snap-guide").forEach(n => n.remove());
-  t.setAttribute("width", (W / 2.83465).toFixed(2) + "mm");
-  t.setAttribute("height", (H / 2.83465).toFixed(2) + "mm");
+  if (Number.isFinite(W)) t.setAttribute("width", (W / 2.83465).toFixed(2) + "mm");
+  if (Number.isFinite(H)) t.setAttribute("height", (H / 2.83465).toFixed(2) + "mm");
   if (embedFonts) {
     const st = document.createElementNS("http://www.w3.org/2000/svg", "style");
     st.textContent = FONTCSS;
@@ -61,7 +80,8 @@ export function rasterizeSvg(svgStr, w, h) {
 export function exportAllSvgs(sheets, W, H, onStatus) {
   sheets.forEach((el, p) => {
     const name = (el.dataset.name || `ticket-cards-p${p + 1}`) + ".svg";
-    setTimeout(() => triggerDownload(new Blob([serializeSheetSvg(el, W, H)], { type: "image/svg+xml" }), name), p * 400);
+    const size = getSheetDimensions(el, W, H);
+    setTimeout(() => triggerDownload(new Blob([serializeSheetSvg(el, size.W, size.H)], { type: "image/svg+xml" }), name), p * 400);
   });
   if (onStatus) onStatus(`Downloading ${sheets.length} vector SVG page(s)…`);
 }
@@ -70,7 +90,8 @@ export async function exportAllPngs(sheets, W, H, onStatus) {
   try {
     for (let p = 0; p < sheets.length; p++) {
       if (onStatus) onStatus(`Rendering PNG ${p + 1}/${sheets.length}…`);
-      const c = await rasterizeSvg(serializeSheetSvg(sheets[p], W, H), Math.round(W / 72 * 300), Math.round(H / 72 * 300));
+      const size = getSheetDimensions(sheets[p], W, H);
+      const c = await rasterizeSvg(serializeSheetSvg(sheets[p], size.W, size.H), Math.round(size.W / 72 * 300), Math.round(size.H / 72 * 300));
       const name = (sheets[p].dataset.name || `ticket-cards-p${p + 1}`) + ".png";
       await new Promise((r, rej) => c.toBlob(b => b ? (triggerDownload(b, name), r()) : rej(new Error("Canvas tainted by CORS image"))));
       await new Promise(r => setTimeout(r, 350));
@@ -81,21 +102,25 @@ export async function exportAllPngs(sheets, W, H, onStatus) {
   }
 }
 
-export async function exportPdf(sheets, W, H, onStatus) {
+export async function exportPdf(sheets, W, H, onStatus, filename = "ticket-cards.pdf") {
   try {
     const J = window.jspdf && window.jspdf.jsPDF;
     if (!J) {
       if (onStatus) onStatus("PDF library offline. Use 'Print / save PDF' instead.");
       return;
     }
-    const d = new J({ unit: "pt", format: [W, H], orientation: "portrait" });
+    const firstSize = getSheetDimensions(sheets[0], W, H);
+    const firstOrientation = firstSize.W > firstSize.H ? "landscape" : "portrait";
+    const d = new J({ unit: "pt", format: [firstSize.W, firstSize.H], orientation: firstOrientation });
     for (let p = 0; p < sheets.length; p++) {
       if (onStatus) onStatus(`Rendering PDF page ${p + 1}/${sheets.length}…`);
-      const c = await rasterizeSvg(serializeSheetSvg(sheets[p], W, H), Math.round(W / 72 * 300), Math.round(H / 72 * 300));
-      if (p) d.addPage([W, H], "portrait");
-      d.addImage(c.toDataURL("image/jpeg", 0.93), "JPEG", 0, 0, W, H);
+      const size = getSheetDimensions(sheets[p], W, H);
+      const orientation = size.W > size.H ? "landscape" : "portrait";
+      const c = await rasterizeSvg(serializeSheetSvg(sheets[p], size.W, size.H), Math.round(size.W / 72 * 300), Math.round(size.H / 72 * 300));
+      if (p) d.addPage([size.W, size.H], orientation);
+      d.addImage(c.toDataURL("image/jpeg", 0.93), "JPEG", 0, 0, size.W, size.H);
     }
-    d.save("ticket-cards.pdf");
+    d.save(filename);
     if (onStatus) onStatus("PDF saved (300 dpi). For infinite vector sharpness, use Print / save PDF.");
   } catch (e) {
     if (onStatus) onStatus("PDF export failed: " + e.message + " — use Print / save PDF.");

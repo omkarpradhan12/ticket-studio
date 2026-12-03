@@ -1,9 +1,9 @@
 # Progress
 
 ## Resume status
-- Current branch: `feature/audiodb-json-export`
-- Current phase: **Phase 11B Complete** (approved-host server-assisted image embedding in JSON exports; final JSON capped at 45 MiB; `?v=phase11b`).
-- Next step: owner review of Phase 11B before starting another phase.
+- Current branch: `feature/box-template`
+- Current phase: **Phase 12A Complete** (single-toggle A4 box dieline, target-count depth, approximate GSM capacity, and conditional two-section join; `?v=phase12a-fix3`).
+- Next step: owner review and approval before Phase 12B panel styling and stamp customization.
 
 ## Task conventions
 - Status values: `todo`, `in_progress`, `done`, `blocked`, `not an issue`.
@@ -79,6 +79,7 @@
 | P10-03 | Matching back colours and adding theme border overrides | M | medium | done | 2403940 | Global solid-base-colour toggle; card border style/colours inherited by default; optional per-sheet theme-keyed back-border colour; back patterns and stamp colour remain adjustable; 7 browser checks, UI colour override/reset and save/reload verification, zero console errors, and all 12 Node suites passed |
 | P11-01 | Removing MusicBrainz and switching lookup defaults | M | medium | done | - | Band Lookup defaults to TheAudioDB; Album Lookup defaults to iTunes; removed MusicBrainz and Cover Art Archive requests, retaining Wikipedia alternatives; `?v=phase11a` |
 | P11-02 | Embedding CORS-blocked images in JSON exports | L | high | done | f2bdfc9 | The local server fetches approved HTTPS AudioDB/iTunes image hosts with redirect, MIME/signature, timeout, 8 MiB per-image, 32 MiB raw aggregate, and 300 URL limits. JSON export embeds fetched images, retains source URLs, reports external fallbacks, and enforces a 45 MiB final JSON cap. `?v=phase11b`. |
+| P12-01 | Generating A4 box dieline and GSM capacity estimate | M | medium | done | - | Single in-sheet toggle beside Cut template; target-count sizing; one A4 page when it fits, otherwise two joinable portrait sections; 100–700 gsm estimate; SVG/PNG/PDF/print; `?v=phase12a-fix3`. |
 
 ## Known issue disposition
 - Phase 3 verified and addressed B4, B5, B14, and U1-U8 at desktop and 390px. U6's Surprise me/search controls are intentionally disabled placeholders for Phases 8-9.
@@ -929,3 +930,10 @@ Tested cross-origin from `http://127.0.0.1:8090` in real Chromium (`0` console e
 - Added pure-module coverage for deduplication, embedding, failure fallback, untrusted response rejection, and the final-size guard, plus Python route tests for host/origin/redirect/content/size rules.
 - Verification: all 13 Node test suites passed; all 5 Python image-route tests passed; the app server returned HTTP 200; an actual TheAudioDB Radiohead thumbnail was fetched and embedded by `/api/image-cache` (57,042 bytes); browser execution of the export helper embedded that same approved-host image with no warning; `git diff --check` passed.
 - No migration or saved-data schema changes. Old image URLs remain importable; external images are kept linked when embedding is unsupported or exceeds limits.
+
+## Phase 12A Box Template Core (`?v=phase12a-fix3`)
+- Added one optional `Box template page` toggle beside the cutting-guide toggle. The box dieline joins the normal preview and exports rather than opening a separate canvas.
+- Box depth is based on the user's target card count and an approximate 100–700 gsm uncoated-stock caliper, with 1 mm clearance. A net that fits uses one A4 sheet; only a net that cannot fit one sheet is split into front/back sections on two joinable A4 portrait pages. Oversized targets report the supported maximum.
+- Optional settings use existing save/undo/autosave behavior; older sheets remain compatible. Shared card-size definitions keep template dimensions aligned with the renderer. A4 portrait and landscape page sizes are retained in SVG, PNG, PDF, and print.
+- Verification: all 14 Node test files passed. Browser checks confirmed a wide visiting-card dieline at A4 landscape, a two-page Tarot dieline, visible oversized-target feedback, valid SVG notch arcs with no console errors, and no horizontal overflow at 390 px. Print layout dimensions were verified in print emulation; physical paper sizing and the two-sheet join still need a printer check.
+- Phase 12B (panel backgrounds/gradients/borders and repeatable synchronized stamps) remains pending owner approval.
