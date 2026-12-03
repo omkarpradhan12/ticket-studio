@@ -1,13 +1,13 @@
-import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase12a-fix3";
-import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12a-fix3";
-import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12a-fix3";
-import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12a-fix3";
-import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12a-fix3";
-import { createProjectSaveStore } from "./project-saves.mjs?v=phase12a-fix3";
-import { FONTCSS, injectFonts } from "./fonts.js?v=phase12a-fix3";
-import { History } from "./history.mjs?v=phase12a-fix3";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12a-fix3";
-import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12a-fix3";
+import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase12c-fix2";
+import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12c-fix2";
+import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c-fix2";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix2";
+import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c-fix2";
+import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c-fix2";
+import { FONTCSS, injectFonts } from "./fonts.js?v=phase12c-fix2";
+import { History } from "./history.mjs?v=phase12c-fix2";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12c-fix2";
+import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12c-fix2";
 import {
   BORDER_STYLES,
   compactBorderOverrides,
@@ -20,7 +20,7 @@ import {
   sanitizeBorderPatch,
   saveBorderPresetsList,
   uniquePresetName
-} from "./borders.mjs?v=phase12a-fix3";
+} from "./borders.mjs?v=phase12c-fix2";
 import {
   EXTRA_STAMP_MAX,
   SKINDS,
@@ -42,7 +42,7 @@ import {
   saveStampPresetsList,
   snapStampNorm,
   uniqueStampPresetName
-} from "./stamps.mjs?v=phase12a-fix3";
+} from "./stamps.mjs?v=phase12c-fix2";
 import {
   MAX_CARDS_LIMIT,
   blendHex,
@@ -51,23 +51,26 @@ import {
   hslObjectToHex,
   normalizeHex,
   sanitizeCardStyleOverrides
-} from "./card-styles.mjs?v=phase12a-fix3";
+} from "./card-styles.mjs?v=phase12c-fix2";
 import {
   generateSeed,
   getSurprisePrefs,
   saveSurprisePrefs,
   surpriseCardsBatch
-} from "./randomiser.mjs?v=phase12a-fix3";
+} from "./randomiser.mjs?v=phase12c-fix2";
 import {
   cardSearchHaystack,
   debounce,
   filterCardIndices,
   formatSearchCount
-} from "./search.mjs?v=phase12a-fix3";
+} from "./search.mjs?v=phase12c-fix2";
+import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12c-fix2";
 import {
+  BOX_TEMPLATE_STAMP_MAX,
   createBoxTemplatePages,
-  normalizeBoxTemplateSettings
-} from "./box-template.mjs?v=phase12a-fix3";
+  normalizeBoxTemplateSettings,
+  sanitizeBoxTemplateStamps
+} from "./box-template.mjs?v=phase12c-fix2";
 
 const MOUNT_NAMES = {
   "0": "Tape",
@@ -139,7 +142,10 @@ const studioState = {
   stampStyle: undefined,
   extraStamps: [],
   quickColors: undefined,
-  settings: { customTheme: { ...CUSTOM } }
+  settings: {
+    customTheme: { ...CUSTOM },
+    boxTemplate: normalizeBoxTemplateSettings(SET0.boxTemplate)
+  }
 };
 let lastSwatchThemeKey = "";
 let lastStampSwatchKey = "";
@@ -168,6 +174,12 @@ let pvbSlotIndex = 0;
 let pvbEntrySnapshot = null;
 let pvbActiveGradStop = 0;
 let previousFocus = null;
+let boxEditorEntrySnapshot = null;
+let boxEditorPreviousFocus = null;
+let boxMoveStampsMode = false;
+let boxStampDragState = null;
+let boxGradientDraft = null;
+const boxActiveGradientStops = { front: 0, back: 0 };
 let historyReady = false;
 let batchImportInProgress = false;
 let undoToastTimer;
@@ -267,6 +279,179 @@ function message(text) {
   $("msg").textContent = text;
 }
 
+function ensureBoxGradientDraft(appearance = normalizeBoxTemplateSettings(studioState.settings.boxTemplate).appearance) {
+  if (!boxGradientDraft) {
+    boxGradientDraft = {
+      front: {
+        stops: appearance.frontGradientStops.slice(),
+        offsets: appearance.frontGradientStopOffsets.slice()
+      },
+      back: {
+        stops: appearance.backGradientStops.slice(),
+        offsets: appearance.backGradientStopOffsets.slice()
+      }
+    };
+  }
+  return boxGradientDraft;
+}
+
+function renderBoxGradientSlider(panel, { rebuildSwatches = false } = {}) {
+  const model = ensureBoxGradientDraft()[panel];
+  const bar = $(`box-${panel}-gradient-slider`);
+  const stopsRow = $(`box-${panel}-gradient-stops`);
+  if (!bar || !stopsRow) return;
+  const activeIndex = Math.max(0, Math.min(model.stops.length - 1, boxActiveGradientStops[panel]));
+  boxActiveGradientStops[panel] = activeIndex;
+  renderGradientSliderBar(bar, model.stops, model.offsets, activeIndex);
+
+  const existingInputs = [...stopsRow.querySelectorAll("input[data-box-gradient-stop]")];
+  if (rebuildSwatches || existingInputs.length !== model.stops.length) {
+    stopsRow.innerHTML = model.stops.map((color, index) =>
+      `<label class="swatch-control"><span>Stop ${index + 1}</span><input type="color" data-box-gradient-stop="${panel}" data-stop-index="${index}" data-live aria-label="${panel} panel gradient stop ${index + 1}" value="${color}"></label>`
+    ).join("");
+    attachColorHexFields(stopsRow);
+  } else {
+    model.stops.forEach((color, index) => {
+      if (existingInputs[index].value !== color) existingInputs[index].value = color;
+    });
+    syncColorHexFields(stopsRow);
+  }
+  const mode = $("box-gradient-mode")?.value || "linear";
+  const typeLabel = $(`box-${panel}-gradient-type`);
+  if (typeLabel) {
+    typeLabel.textContent = mode === "radial"
+      ? "Radial"
+      : model.stops.length >= 4 ? "4-stop" : model.stops.length === 3 ? "3-stop" : "Linear";
+  }
+  const add = $(`box-${panel}-gradient-add`);
+  const remove = $(`box-${panel}-gradient-remove`);
+  if (add) add.disabled = model.stops.length >= 4;
+  if (remove) remove.disabled = model.stops.length <= 2;
+  syncBoxSameColorControls();
+}
+
+function syncBoxSameColorControls() {
+  const linked = Boolean($("box-same-colors")?.checked);
+  const backColor = $("box-back-color");
+  if (backColor) {
+    backColor.disabled = linked;
+    backColor.closest("label")?.querySelectorAll(".color-hex").forEach(input => {
+      input.disabled = linked;
+    });
+  }
+  $("box-back-gradient-stops")?.querySelectorAll("input[type='color'], input.color-hex").forEach(input => {
+    input.disabled = linked;
+  });
+}
+
+function syncLinkedBoxGradientStops(panel, action, index, color = "") {
+  if (!$("box-same-colors")?.checked) return;
+  const gradients = ensureBoxGradientDraft();
+  const peerPanel = panel === "front" ? "back" : "front";
+  const source = gradients[panel];
+  const peer = gradients[peerPanel];
+  if (action === "add") {
+    const offset = index <= 0
+      ? 0
+      : index >= peer.offsets.length
+        ? 100
+        : Math.round((peer.offsets[index - 1] + peer.offsets[index]) / 2);
+    peer.stops.splice(index, 0, color || source.stops[index]);
+    peer.offsets.splice(index, 0, offset);
+    renderBoxGradientSlider(peerPanel, { rebuildSwatches: true });
+  } else if (action === "remove") {
+    peer.stops.splice(index, 1);
+    peer.offsets.splice(index, 1);
+    renderBoxGradientSlider(peerPanel, { rebuildSwatches: true });
+  } else if (action === "color") {
+    peer.stops[index] = color;
+    renderBoxGradientSlider(peerPanel);
+  }
+}
+
+function enableLinkedBoxColors() {
+  if (!$("box-same-colors")?.checked) {
+    syncBoxSameColorControls();
+    return;
+  }
+  const gradients = ensureBoxGradientDraft();
+  const front = gradients.front;
+  const back = gradients.back;
+  if ($("box-back-color")) $("box-back-color").value = $("box-front-color")?.value || "#ffffff";
+  back.stops = front.stops.slice();
+  if (back.offsets.length !== front.offsets.length) {
+    back.offsets = front.stops.map((_, index) => Math.round(index / (front.stops.length - 1) * 100));
+  }
+  if ($("box-back-color")) syncColorHexFields($("box-back-color").parentElement?.parentElement || document);
+  renderBoxGradientSlider("back", { rebuildSwatches: true });
+  syncBoxSameColorControls();
+}
+
+function readBoxTemplateSettings() {
+  const current = normalizeBoxTemplateSettings(studioState.settings.boxTemplate);
+  const previous = current.appearance;
+  const gradients = ensureBoxGradientDraft(previous);
+  return normalizeBoxTemplateSettings({
+    ...current,
+    paperGsm: $("box-paper-gsm")?.value,
+    targetCards: $("box-target-cards")?.value,
+    appearance: {
+      ...previous,
+      useGradient: $("box-use-gradient")?.checked ?? previous.useGradient,
+      samePanelColors: $("box-same-colors")?.checked ?? previous.samePanelColors,
+      frontColor: $("box-front-color")?.value || previous.frontColor,
+      frontGradientColor: gradients.front.stops[gradients.front.stops.length - 1] || previous.frontGradientColor,
+      frontGradientStops: gradients.front.stops,
+      frontGradientStopOffsets: gradients.front.offsets,
+      backColor: $("box-back-color")?.value || previous.backColor,
+      backGradientColor: gradients.back.stops[gradients.back.stops.length - 1] || previous.backGradientColor,
+      backGradientStops: gradients.back.stops,
+      backGradientStopOffsets: gradients.back.offsets,
+      gradientMode: $("box-gradient-mode")?.value || previous.gradientMode,
+      gradientAngle: $("box-gradient-angle")?.value ?? previous.gradientAngle,
+      gradientSpread: $("box-gradient-spread")?.value ?? previous.gradientSpread,
+      paperPattern: $("box-paper-pattern")?.value || previous.paperPattern,
+      paperPatternOpacity: $("box-paper-pattern-opacity")?.value ?? previous.paperPatternOpacity,
+      stampColor: $("box-stamp-color")?.value || previous.stampColor
+    }
+  });
+}
+
+function syncBoxAppearanceControls(boxTemplate) {
+  const appearance = boxTemplate.appearance;
+  boxGradientDraft = {
+    front: {
+      stops: appearance.frontGradientStops.slice(),
+      offsets: appearance.frontGradientStopOffsets.slice()
+    },
+    back: {
+      stops: appearance.backGradientStops.slice(),
+      offsets: appearance.backGradientStopOffsets.slice()
+    }
+  };
+  if ($("box-use-gradient")) $("box-use-gradient").checked = appearance.useGradient;
+  if ($("box-same-colors")) $("box-same-colors").checked = appearance.samePanelColors;
+  if ($("box-front-color")) $("box-front-color").value = appearance.frontColor;
+  if ($("box-back-color")) $("box-back-color").value = appearance.backColor;
+  if ($("box-gradient-mode")) $("box-gradient-mode").value = appearance.gradientMode;
+  if ($("box-gradient-angle")) $("box-gradient-angle").value = String(appearance.gradientAngle);
+  if ($("box-gradient-spread")) $("box-gradient-spread").value = String(appearance.gradientSpread);
+  if ($("box-gradient-controls")) $("box-gradient-controls").hidden = !appearance.useGradient;
+  if ($("box-gradient-angle-value")) $("box-gradient-angle-value").textContent = `${appearance.gradientAngle}°`;
+  if ($("box-gradient-spread-value")) $("box-gradient-spread-value").textContent = `${appearance.gradientSpread}%`;
+  if ($("box-paper-pattern")) $("box-paper-pattern").value = appearance.paperPattern;
+  if ($("box-paper-pattern-opacity")) $("box-paper-pattern-opacity").value = String(appearance.paperPatternOpacity);
+  if ($("box-paper-pattern-opacity-value")) $("box-paper-pattern-opacity-value").textContent = `${appearance.paperPatternOpacity}%`;
+  if ($("box-stamp-color")) $("box-stamp-color").value = appearance.stampColor;
+  renderBoxGradientSlider("front", { rebuildSwatches: true });
+  renderBoxGradientSlider("back", { rebuildSwatches: true });
+  const patternTheme = THEMES[$("style")?.value] || THEMES.cream || {};
+  visualSwatchControllers.get($("box-paper-pattern"))?.sync({
+    themeObj: patternTheme,
+    accentHex: patternTheme.fixed || "#ff5a36"
+  });
+}
+
 function readSettings() {
   const settings = {};
   for (const [key, id] of Object.entries(SETTINGS_FIELDS)) {
@@ -279,10 +464,7 @@ function readSettings() {
     const el = $(id);
     if (el) settings[key] = el.checked;
   }
-  settings.boxTemplate = normalizeBoxTemplateSettings({
-    paperGsm: $("box-paper-gsm")?.value,
-    targetCards: $("box-target-cards")?.value
-  });
+  settings.boxTemplate = readBoxTemplateSettings();
   settings.gradientAngle = studioState.gradientAngle;
   if (Array.isArray(studioState.gradStopOffsets) && studioState.gradStopOffsets.length >= 2) {
     settings.gradStopOffsets = studioState.gradStopOffsets.slice();
@@ -418,9 +600,11 @@ function applySettings(settings = {}) {
     if (el && typeof normalizedSettings[key] === "boolean") el.checked = normalizedSettings[key];
   }
   const boxTemplateSettings = normalizeBoxTemplateSettings(normalizedSettings.boxTemplate);
+  studioState.settings.boxTemplate = boxTemplateSettings;
   if ($("box-paper-gsm")) $("box-paper-gsm").value = String(boxTemplateSettings.paperGsm);
   if ($("box-target-cards")) $("box-target-cards").value = String(boxTemplateSettings.targetCards);
   if ($("box-gsm-value")) $("box-gsm-value").textContent = `${boxTemplateSettings.paperGsm} gsm`;
+  syncBoxAppearanceControls(boxTemplateSettings);
   if (Array.isArray(normalizedSettings.photoMounts)) {
     const savedMounts = normalizedSettings.photoMounts.slice(0, 2).map(Number);
     const selectedMounts = savedMounts.includes(3) ? [3] : savedMounts;
@@ -504,6 +688,7 @@ function applySettings(settings = {}) {
   syncQuickColorsControls({ rebuildStops: true });
   syncThemeDropdown();
   renderGlobalExtraStampsEditor();
+  renderBoxStampsEditor();
   syncVisitingControlsUi();
   studioState.settings = readSettings();
   syncColorHexFields();
@@ -1025,7 +1210,21 @@ function populateFilteredThemeSelects() {
   }
 }
 
-function renderExtraStampsEditor({ containerId, getList, setList, labelPrefix = "Extra stamp" }) {
+function renderExtraStampsEditor({
+  containerId,
+  getList,
+  setList,
+  labelPrefix = "Extra stamp",
+  autoColorLabel = "Use card accent colour",
+  includePosition = false,
+  maxScale = 200,
+  fillModeOptions = [
+    { value: "inherit", label: "Inherit main" },
+    { value: "outline", label: "Outline" },
+    { value: "tinted", label: "Tinted wash" },
+    { value: "solid", label: "Solid badge" }
+  ]
+}) {
   const container = $(containerId);
   if (!container) return;
   const list = getList() || [];
@@ -1038,6 +1237,9 @@ function renderExtraStampsEditor({ containerId, getList, setList, labelPrefix = 
     return;
   }
   const shapeOptsHtml = SKINDS.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(STAMPS[k]?.name || k)}</option>`).join("");
+  const fillModeOptsHtml = fillModeOptions
+    .map(option => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`)
+    .join("");
   list.forEach((rawItem, idx) => {
     const item = normalizeExtraStamp(rawItem, idx);
     const cardEl = document.createElement("div");
@@ -1049,15 +1251,17 @@ function renderExtraStampsEditor({ containerId, getList, setList, labelPrefix = 
       </div>
       <div class="extra-stamp-grid">
         <label class="fld"><span>Shape</span><select data-xs-field="shape">${shapeOptsHtml}</select></label>
-        <label class="fld"><span>Ink style</span><select data-xs-field="fillMode"><option value="inherit">Inherit main</option><option value="outline">Outline</option><option value="tinted">Tinted wash</option><option value="solid">Solid badge</option></select></label>
+        <label class="fld"><span>Ink style</span><select data-xs-field="fillMode">${fillModeOptsHtml}</select></label>
         <label class="fld"><span>Year (opt)</span><input type="text" data-xs-field="year" placeholder="Blank" value="${escapeHtml(item.year || "")}"></label>
-        <label class="fld"><span class="lbl-row"><span>Size</span><output data-xs-out="scale">${item.scale}%</output></span><input type="range" data-xs-field="scale" min="40" max="200" step="5" value="${item.scale}"></label>
+        <label class="fld"><span class="lbl-row"><span>Size</span><output data-xs-out="scale">${item.scale}%</output></span><input type="range" data-xs-field="scale" min="40" max="${maxScale}" step="5" value="${Math.min(maxScale, item.scale)}"></label>
         <label class="fld"><span class="lbl-row"><span>Angle</span><output data-xs-out="r">${Math.round(item.r || 0)}°</output></span><input type="range" data-xs-field="r" min="-180" max="180" step="5" value="${Math.round(item.r || 0)}"></label>
+        ${includePosition ? `<label class="fld"><span class="lbl-row"><span>X position</span><output data-xs-out="x">${Math.round(item.x * 100)}%</output></span><input type="range" data-xs-field="x" min="10" max="90" step="1" value="${Math.round(item.x * 100)}"></label>
+        <label class="fld"><span class="lbl-row"><span>Y position</span><output data-xs-out="y">${Math.round(item.y * 100)}%</output></span><input type="range" data-xs-field="y" min="10" max="90" step="1" value="${Math.round(item.y * 100)}"></label>` : ""}
         <label class="fld"><span>Custom hex</span><input type="color" data-xs-field="color" value="${escapeHtml(item.color || "#d9322f")}"${item.autoColor ? " disabled" : ""}></label>
         <label class="switch-row" style="grid-column:1 / -1">
           <input type="checkbox" role="switch" class="switch-input" data-xs-field="autoColor"${item.autoColor ? " checked" : ""}>
           <span class="switch-track" aria-hidden="true"></span>
-          <span class="switch-text">Use card accent colour</span>
+          <span class="switch-text">${escapeHtml(autoColorLabel)}</span>
         </label>
       </div>`;
     cardEl.querySelector("[data-xs-field='shape']").value = item.shape;
@@ -1076,12 +1280,15 @@ function renderExtraStampsEditor({ containerId, getList, setList, labelPrefix = 
         const cur = normalizeExtraStamp(curList[idx] || {}, idx);
         const val = ctrl.type === "checkbox"
           ? ctrl.checked
-          : (field === "scale" || field === "r" ? Number(ctrl.value) : ctrl.value);
+          : (field === "scale" || field === "r" ? Number(ctrl.value)
+            : field === "x" || field === "y" ? Number(ctrl.value) / 100
+              : ctrl.value);
         cur[field] = val;
         if (field === "color") cur.autoColor = false;
         curList[idx] = normalizeExtraStamp(cur, idx);
         if (field === "scale") cardEl.querySelector("[data-xs-out='scale']").textContent = `${curList[idx].scale}%`;
         if (field === "r") cardEl.querySelector("[data-xs-out='r']").textContent = `${Math.round(curList[idx].r)}°`;
+        if (field === "x" || field === "y") cardEl.querySelector(`[data-xs-out='${field}']`).textContent = `${Math.round(curList[idx][field] * 100)}%`;
         if (field === "autoColor") {
           const colorIn = cardEl.querySelector("[data-xs-field='color']");
           if (colorIn) colorIn.disabled = Boolean(curList[idx].autoColor);
@@ -1112,6 +1319,87 @@ function renderGlobalExtraStampsEditor() {
     labelPrefix: "Extra stamp"
   });
   if ($("extra-stamp-add")) $("extra-stamp-add").disabled = (studioState.extraStamps?.length || 0) >= EXTRA_STAMP_MAX;
+}
+
+function renderBoxStampsEditor() {
+  const boxTemplate = normalizeBoxTemplateSettings(studioState.settings.boxTemplate);
+  const stamps = boxTemplate.appearance.stamps;
+  renderExtraStampsEditor({
+    containerId: "box-stamps-list",
+    getList: () => normalizeBoxTemplateSettings(studioState.settings.boxTemplate).appearance.stamps,
+    setList: (next, label, discrete) => {
+      const current = normalizeBoxTemplateSettings(studioState.settings.boxTemplate);
+      studioState.settings.boxTemplate = normalizeBoxTemplateSettings({
+        ...current,
+        appearance: { ...current.appearance, stamps: sanitizeBoxTemplateStamps(next) }
+      });
+      if (discrete) {
+        renderBoxStampsEditor();
+        recordDiscrete(label);
+        render();
+      } else {
+        scheduleRender();
+      }
+    },
+    labelPrefix: "Box stamp",
+    autoColorLabel: "Use shared box stamp ink",
+    includePosition: true,
+    maxScale: 100,
+    fillModeOptions: [
+      { value: "outline", label: "Outline" },
+      { value: "tinted", label: "Tinted wash" },
+      { value: "solid", label: "Solid badge" }
+    ]
+  });
+  if ($("box-stamp-add")) $("box-stamp-add").disabled = stamps.length >= BOX_TEMPLATE_STAMP_MAX;
+  if ($("box-stamps-count")) $("box-stamps-count").textContent = `${stamps.length} / ${BOX_TEMPLATE_STAMP_MAX}`;
+}
+
+function updateBoxStampData(index, patch) {
+  const current = normalizeBoxTemplateSettings(studioState.settings.boxTemplate);
+  if (!current.appearance.stamps[index]) return;
+  const stamps = current.appearance.stamps.map((stamp, stampIndex) =>
+    stampIndex === index ? { ...stamp, ...patch } : stamp
+  );
+  studioState.settings.boxTemplate = normalizeBoxTemplateSettings({
+    ...current,
+    appearance: { ...current.appearance, stamps }
+  });
+}
+
+function clampBoxStampPosition(x, y, stamp, panelWidth, panelHeight) {
+  const scale = Math.min(panelWidth, panelHeight) * 0.5 * (stamp.scale / 100) / 40;
+  const halfStamp = scale * 20 + 0.5;
+  const minX = Math.max(0.1, halfStamp / panelWidth);
+  const maxX = Math.min(0.9, 1 - halfStamp / panelWidth);
+  const minY = Math.max(0.1, halfStamp / panelHeight);
+  const maxY = Math.min(0.9, 1 - halfStamp / panelHeight);
+  return {
+    x: Number(Math.max(minX, Math.min(maxX, x)).toFixed(4)),
+    y: Number(Math.max(minY, Math.min(maxY, y)).toFixed(4))
+  };
+}
+
+function patchBoxStampPreview(index) {
+  const stamp = normalizeBoxTemplateSettings(studioState.settings.boxTemplate).appearance.stamps[index];
+  if (!stamp) return;
+  document.querySelectorAll(`#box-editor-preview .box-stamp-target[data-box-stamp-index="${index}"]`).forEach(target => {
+    const panelWidth = Number(target.dataset.panelWidth);
+    const panelHeight = Number(target.dataset.panelHeight);
+    const scale = Math.min(panelWidth, panelHeight) * 0.5 * (stamp.scale / 100) / 40;
+    const { x, y } = clampBoxStampPosition(stamp.x, stamp.y, stamp, panelWidth, panelHeight);
+    const px = Number(target.dataset.panelX) + x * panelWidth;
+    const py = Number(target.dataset.panelY) + y * panelHeight;
+    const transform = `translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${stamp.r.toFixed(1)}) scale(${scale})`;
+    target.dataset.x = String(x);
+    target.dataset.y = String(y);
+    target.dataset.r = String(stamp.r);
+    target.dataset.scale = String(scale);
+    const artwork = target.querySelector(".box-stamp-art > g");
+    const handles = target.querySelector(".box-stamp-handles");
+    if (artwork) artwork.setAttribute("transform", transform);
+    if (handles) handles.setAttribute("transform", transform);
+  });
 }
 
 function themeTagLabel(theme) {
@@ -1283,6 +1571,16 @@ function bindHistoryControlEvents() {
   const controls = new Map();
   for (const [field, id] of Object.entries(SETTINGS_FIELDS)) controls.set(id, labels[field]);
   for (const [field, id] of Object.entries(CHECK_FIELDS)) controls.set(id, labels[field]);
+  for (const [id, label] of [
+    ["box-front-color", "change front box panel colour"],
+    ["box-back-color", "change back box panel colour"],
+    ["box-gradient-mode", "change box gradient style"],
+    ["box-gradient-angle", "change box gradient angle"],
+    ["box-gradient-spread", "change box gradient spread"],
+    ["box-paper-pattern", "change box paper pattern"],
+    ["box-paper-pattern-opacity", "change box paper pattern strength"],
+    ["box-stamp-color", "change shared box stamp ink"]
+  ]) controls.set(id, label);
   for (const key of CUSTOM_FIELDS) controls.set("ct_" + key, `change custom ${key} colour`);
   for (const id of BORDER_CONTROL_IDS) controls.set(id, "customise border");
   for (const id of STAMP_CONTROL_IDS) controls.set(id, "customise stamp");
@@ -1979,6 +2277,7 @@ function initVisualSelectPickers() {
   mountVisualSwatchSelect($("pv-paper-pattern"), { kind: "pattern", allowSameAsSheet: true, allowKeepMixed: false, columns: 3 });
 
   mountVisualSwatchSelect($("card-back-paper-pattern"), { kind: "pattern", allowSameAsSheet: true, allowKeepMixed: false, columns: 3 });
+  mountVisualSwatchSelect($("box-paper-pattern"), { kind: "pattern", allowSameAsSheet: false, allowKeepMixed: false, columns: 3 });
   mountVisualSwatchSelect($("card-back-border-style"), { kind: "border", allowSameAsSheet: true, allowKeepMixed: false, columns: 4 });
   mountVisualSwatchSelect($("card-back-stamp-shape"), { kind: "stamp", allowSameAsSheet: true, allowKeepMixed: false, columns: 4 });
 }
@@ -2392,7 +2691,9 @@ function isValidBoxTargetCount(value, maxCards) {
 function renderBoxTemplateSummary(settings, generated) {
   const { dimensions, capacity, cardCaliperMm } = generated;
   const targetInput = $("box-target-cards");
+  const targetCountValid = isValidBoxTargetCount(targetInput?.value, dimensions.maxCards);
   if ($("box-template-options")) $("box-template-options").hidden = !settings.boxTemplateEnabled;
+  if ($("box-customize-btn")) $("box-customize-btn").disabled = !settings.boxTemplateEnabled || !targetCountValid || !dimensions.pageCount;
   if (targetInput) targetInput.max = String(Math.max(1, dimensions.maxCards));
   if ($("box-dimensions")) {
     $("box-dimensions").textContent =
@@ -2402,7 +2703,6 @@ function renderBoxTemplateSummary(settings, generated) {
   }
   if ($("box-gsm-value")) $("box-gsm-value").textContent = `${settings.boxTemplate.paperGsm} gsm`;
   if ($("box-capacity")) {
-    const targetCountValid = isValidBoxTargetCount(targetInput?.value, dimensions.maxCards);
     $("box-capacity").textContent = !targetCountValid
       ? `Enter a whole number from 1 to ${dimensions.maxCards} cards.`
       : dimensions.pageCount
@@ -2459,6 +2759,7 @@ function render() {
   }
   $("sheets").innerHTML = svgPages.join("");
   renderBoxTemplateSummary(studioState.settings, boxTemplateResult);
+  refreshBoxCustomizerPreview();
   updatePreviewZoom(previewZoom);
   const printStyle = $("print-page-style");
   if (printStyle) {
@@ -4349,6 +4650,105 @@ function resetBackSettings() {
   refreshBackPreview();
 }
 
+function switchBoxEditorTab(tab) {
+  const target = ["bg", "pattern", "stamp"].includes(tab) ? tab : "bg";
+  document.querySelectorAll("#box-editor-tabs [data-box-tab]").forEach(button => {
+    const active = button.dataset.boxTab === target;
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+  });
+  document.querySelectorAll("#box-editor-controls [data-box-panel]").forEach(panel => {
+    panel.hidden = panel.dataset.boxPanel !== target;
+  });
+}
+
+function refreshBoxCustomizerPreview() {
+  const modal = $("box-editor");
+  if (!modal || modal.hidden) return;
+  modal.classList.toggle("is-moving-stamps", boxMoveStampsMode);
+  const generated = createBoxTemplatePages(
+    studioState.settings.cardSize,
+    studioState.settings.cardOrientation,
+    studioState.settings.boxTemplate,
+    { interactive: boxMoveStampsMode }
+  );
+  const valid = isValidBoxTargetCount($("box-target-cards")?.value, generated.dimensions.maxCards);
+  const pages = valid ? generated.pages : [];
+  const preview = $("box-editor-preview");
+  if (preview) {
+    preview.innerHTML = pages.length
+      ? scopePreviewSvgIds(pages.join(""), "box-editor-")
+      : `<p class="hint box-preview-empty">This target does not fit on the supported A4 template. Reduce the card count to ${generated.dimensions.maxCards} or less.</p>`;
+  }
+  if ($("box-editor-pages")) {
+    $("box-editor-pages").textContent = pages.length
+      ? `${pages.length} A4 ${generated.dimensions.page.orientation} page${pages.length === 1 ? "" : "s"}`
+      : "Template too large";
+  }
+  const moveButton = $("box-move-stamps");
+  if (moveButton) {
+    moveButton.disabled = !pages.length || !studioState.settings.boxTemplate.appearance.stamps.length;
+    moveButton.setAttribute("aria-pressed", String(boxMoveStampsMode));
+    moveButton.classList.toggle("is-active", boxMoveStampsMode);
+  }
+}
+
+function openBoxCustomizer() {
+  const modal = $("box-editor");
+  if (!modal || $("box-customize-btn")?.disabled) return;
+  studioState.settings = readSettings();
+  const generated = createBoxTemplatePages(
+    studioState.settings.cardSize,
+    studioState.settings.cardOrientation,
+    studioState.settings.boxTemplate
+  );
+  if (!studioState.settings.boxTemplateEnabled
+    || !isValidBoxTargetCount($("box-target-cards")?.value, generated.dimensions.maxCards)) return;
+  syncBoxAppearanceControls(studioState.settings.boxTemplate);
+  boxEditorPreviousFocus = document.activeElement;
+  boxEditorEntrySnapshot = normalizeBoxTemplateSettings(studioState.settings.boxTemplate);
+  boxMoveStampsMode = false;
+  switchBoxEditorTab("bg");
+  const scroller = document.querySelector("#box-editor-controls .pv-editor-scroll");
+  if (scroller) scroller.scrollTop = 0;
+  modal.hidden = false;
+  refreshBoxCustomizerPreview();
+  syncColorHexFields($("box-editor-controls"));
+  $("box-editor-close")?.focus();
+}
+
+function closeBoxCustomizer() {
+  const modal = $("box-editor");
+  if (!modal) return;
+  modal.hidden = true;
+  boxMoveStampsMode = false;
+  boxStampDragState = null;
+  boxEditorEntrySnapshot = null;
+  $("box-editor-preview")?.replaceChildren();
+  if (boxEditorPreviousFocus?.isConnected) boxEditorPreviousFocus.focus();
+}
+
+function cancelBoxCustomizer() {
+  if (boxEditorEntrySnapshot) {
+    const current = normalizeBoxTemplateSettings(studioState.settings.boxTemplate);
+    if (JSON.stringify(current) !== JSON.stringify(boxEditorEntrySnapshot)) {
+      studioState.settings.boxTemplate = boxEditorEntrySnapshot;
+      syncBoxAppearanceControls(boxEditorEntrySnapshot);
+      renderBoxStampsEditor();
+      render();
+      message("Cancelled box customisation.");
+    }
+  }
+  closeBoxCustomizer();
+}
+
+function applyBoxCustomizer() {
+  boxEditorEntrySnapshot = null;
+  recordDiscrete("customize box");
+  render();
+  closeBoxCustomizer();
+}
+
 function updatePreviewZoom(value) {
   previewZoom = Math.max(.5, Math.min(2, Math.round(value * 10) / 10));
   const desk = $("canvas-desk") || $("stage");
@@ -4484,7 +4884,102 @@ function bindEvents() {
   document.querySelectorAll("[data-live]").forEach(input => input.addEventListener("input", scheduleRender));
   bindContinuousHistory($("box-paper-gsm"), "change box paper weight", "box:paper-gsm");
   bindContinuousHistory($("box-target-cards"), "change target box deck count", "box:target-cards");
-  ["marks", "bleed", "card-back", "nfc", "punch", "tpl", "box-template", "regmarks", "sauto", "corner-hw", "design-badge", "design-badge-washed", "design-tear", "design-notches", "design-filter", "design-center", "design-halftone", "nfc-platform", "grad-mode", "sfont", "paper-pattern"].forEach(id => $(id)?.addEventListener("change", scheduleRender));
+  $("box-use-gradient")?.addEventListener("change", () => {
+    syncBoxAppearanceControls(readBoxTemplateSettings());
+    recordDiscrete("toggle box panel gradients");
+    scheduleRender();
+  });
+  $("box-same-colors")?.addEventListener("change", () => {
+    enableLinkedBoxColors();
+    render();
+    recordDiscrete("toggle shared box colours");
+  });
+  $("box-front-color")?.addEventListener("input", event => {
+    if (!$("box-same-colors")?.checked || !$("box-back-color")) return;
+    $("box-back-color").value = event.target.value;
+    syncColorHexFields($("box-back-color").parentElement?.parentElement || document);
+  });
+  $("box-gradient-angle")?.addEventListener("input", event => {
+    if ($("box-gradient-angle-value")) $("box-gradient-angle-value").textContent = `${event.target.value}°`;
+  });
+  $("box-gradient-spread")?.addEventListener("input", event => {
+    if ($("box-gradient-spread-value")) $("box-gradient-spread-value").textContent = `${event.target.value}%`;
+  });
+  ["front", "back"].forEach(panel => {
+    const bar = $(`box-${panel}-gradient-slider`);
+    bindGradientSliderBar(bar, {
+      getModel: () => ensureBoxGradientDraft()[panel],
+      setActiveIndex: index => { boxActiveGradientStops[panel] = index; },
+      blendColors: blendHex,
+      onSelect: () => renderBoxGradientSlider(panel),
+      onChange: ({ action, rebuildSwatches, index }) => {
+        if (action === "add") {
+          const model = ensureBoxGradientDraft()[panel];
+          syncLinkedBoxGradientStops(panel, action, index, model.stops[index]);
+        }
+        renderBoxGradientSlider(panel, { rebuildSwatches });
+        scheduleRender();
+        if (action === "add") recordDiscrete(`add ${panel} box gradient stop`);
+        else recordContinuous(`adjust ${panel} box gradient`, `setting:box-${panel}-gradient-slider:${action === "midpoint" ? index : "position"}`);
+      },
+      onCommit: ({ action, index }) => {
+        if (action !== "add") {
+          finishContinuous(`adjust ${panel} box gradient`, `setting:box-${panel}-gradient-slider:${action === "midpoint" ? index : "position"}`);
+        }
+      }
+    });
+    $(`box-${panel}-gradient-stops`)?.addEventListener("input", event => {
+      const input = event.target.closest?.("input[data-box-gradient-stop]");
+      if (!input) return;
+      const index = Number(input.dataset.stopIndex);
+      const model = ensureBoxGradientDraft()[panel];
+      if (!/^#[\da-f]{6}$/i.test(input.value) || !model.stops[index]) return;
+      model.stops[index] = input.value.toLowerCase();
+      syncLinkedBoxGradientStops(panel, "color", index, model.stops[index]);
+      renderBoxGradientSlider(panel);
+      scheduleRender();
+      recordContinuous(`change ${panel} box gradient stop`, `setting:box-${panel}-gradient-stop:${index}`);
+    });
+    $(`box-${panel}-gradient-stops`)?.addEventListener("change", event => {
+      const input = event.target.closest?.("input[data-box-gradient-stop]");
+      if (!input) return;
+      finishContinuous(`change ${panel} box gradient stop`, `setting:box-${panel}-gradient-stop:${input.dataset.stopIndex}`);
+    });
+    $(`box-${panel}-gradient-add`)?.addEventListener("click", () => {
+      const model = ensureBoxGradientDraft()[panel];
+      if (model.stops.length >= 4) return;
+      const insertAfter = Math.max(0, Math.min(model.stops.length - 2, boxActiveGradientStops[panel]));
+      const color = blendHex(model.stops[insertAfter], model.stops[insertAfter + 1], 0.5);
+      const offset = Math.round((model.offsets[insertAfter] + model.offsets[insertAfter + 1]) / 2);
+      model.stops.splice(insertAfter + 1, 0, color);
+      model.offsets.splice(insertAfter + 1, 0, offset);
+      syncLinkedBoxGradientStops(panel, "add", insertAfter + 1, color);
+      boxActiveGradientStops[panel] = insertAfter + 1;
+      renderBoxGradientSlider(panel, { rebuildSwatches: true });
+      render();
+      recordDiscrete(`add ${panel} box gradient stop`);
+    });
+    $(`box-${panel}-gradient-remove`)?.addEventListener("click", () => {
+      const model = ensureBoxGradientDraft()[panel];
+      if (model.stops.length <= 2) return;
+      const index = Math.max(0, Math.min(model.stops.length - 1, boxActiveGradientStops[panel]));
+      model.stops.splice(index, 1);
+      model.offsets.splice(index, 1);
+      syncLinkedBoxGradientStops(panel, "remove", index);
+      boxActiveGradientStops[panel] = Math.max(0, Math.min(model.stops.length - 1, index));
+      renderBoxGradientSlider(panel, { rebuildSwatches: true });
+      render();
+      recordDiscrete(`remove ${panel} box gradient stop`);
+    });
+  });
+  $("box-gradient-mode")?.addEventListener("change", () => {
+    renderBoxGradientSlider("front");
+    renderBoxGradientSlider("back");
+  });
+  $("box-paper-pattern-opacity")?.addEventListener("input", event => {
+    if ($("box-paper-pattern-opacity-value")) $("box-paper-pattern-opacity-value").textContent = `${event.target.value}%`;
+  });
+  ["marks", "bleed", "card-back", "nfc", "punch", "tpl", "box-template", "box-gradient-mode", "box-paper-pattern", "regmarks", "sauto", "corner-hw", "design-badge", "design-badge-washed", "design-tear", "design-notches", "design-filter", "design-center", "design-halftone", "nfc-platform", "grad-mode", "sfont", "paper-pattern"].forEach(id => $(id)?.addEventListener("change", scheduleRender));
   $("paper-pattern-opacity")?.addEventListener("input", event => {
     if ($("paper-pattern-opacity-val")) $("paper-pattern-opacity-val").textContent = `${event.target.value}%`;
     scheduleRender();
@@ -4499,6 +4994,12 @@ function bindEvents() {
     const layout = currentLayout || layoutFromControls();
     const slotIdx = (studioState.activePage || 0) * Math.max(1, layout.PER);
     openBackPreview(slotIdx);
+  });
+  $("box-customize-btn")?.addEventListener("click", openBoxCustomizer);
+  $("box-move-stamps")?.addEventListener("click", () => {
+    if (!studioState.settings.boxTemplate.appearance.stamps.length) return;
+    boxMoveStampsMode = !boxMoveStampsMode;
+    refreshBoxCustomizerPreview();
   });
   ["csize", "corient", "vc-badge"].forEach(id => $(id)?.addEventListener("change", () => {
     syncCardBackControls();
@@ -4635,6 +5136,16 @@ function bindEvents() {
   $("pvb-tabs")?.addEventListener("click", event => {
     const btn = event.target.closest?.("[data-pvb-tab]");
     if (btn) switchPvbTab(btn.dataset.pvbTab);
+  });
+  $("box-editor-tabs")?.addEventListener("click", event => {
+    const btn = event.target.closest?.("[data-box-tab]");
+    if (btn) switchBoxEditorTab(btn.dataset.boxTab);
+  });
+  $("box-editor-close")?.addEventListener("click", cancelBoxCustomizer);
+  $("box-editor-cancel")?.addEventListener("click", cancelBoxCustomizer);
+  $("box-editor-apply")?.addEventListener("click", applyBoxCustomizer);
+  $("box-editor")?.addEventListener("click", event => {
+    if (event.target === $("box-editor")) cancelBoxCustomizer();
   });
   $("pvbx")?.addEventListener("click", cancelBackPreview);
   $("pvb-cancel")?.addEventListener("click", cancelBackPreview);
@@ -4874,6 +5385,32 @@ function bindEvents() {
     ];
     renderGlobalExtraStampsEditor();
     recordDiscrete("add extra stamp");
+    render();
+  });
+  $("box-stamp-add")?.addEventListener("click", () => {
+    const current = normalizeBoxTemplateSettings(studioState.settings.boxTemplate);
+    if (current.appearance.stamps.length >= BOX_TEMPLATE_STAMP_MAX) return;
+    const idx = current.appearance.stamps.length + 1;
+    studioState.settings.boxTemplate = normalizeBoxTemplateSettings({
+      ...current,
+      appearance: {
+        ...current.appearance,
+        stamps: sanitizeBoxTemplateStamps([
+          ...current.appearance.stamps,
+          {
+            id: `box_${Date.now().toString(36)}`,
+            text: idx === 1 ? "VIP" : `STAMP ${idx}`,
+            shape: "rect",
+            fillMode: "outline",
+            autoColor: true,
+            scale: 65,
+            r: 0
+          }
+        ])
+      }
+    });
+    renderBoxStampsEditor();
+    recordDiscrete("add box stamp");
     render();
   });
   $("pv-extra-stamp-add")?.addEventListener("click", () => {
@@ -6444,6 +6981,10 @@ function bindEvents() {
   });
   bindRightInspectorEvents();
   document.addEventListener("keydown", event => {
+    if ($("box-editor") && !$("box-editor").hidden) {
+      if (event.key === "Escape") cancelBoxCustomizer();
+      return;
+    }
     if ($("pvb") && !$("pvb").hidden) {
       if (event.key === "Escape") cancelBackPreview();
       return;
@@ -6699,6 +7240,84 @@ function bindEvents() {
     });
   };
 
+  $("box-editor-preview")?.addEventListener("pointerdown", event => {
+    if (!boxMoveStampsMode) return;
+    const rotateTarget = event.target.closest?.(".box-stamp-rot-hit");
+    const moveTarget = event.target.closest?.(".box-stamp-hit");
+    const handle = rotateTarget || moveTarget;
+    const target = handle?.closest(".box-stamp-target");
+    if (!target) return;
+    const matrix = target.getScreenCTM();
+    if (!matrix) return;
+    event.preventDefault();
+    const inverse = matrix.inverse();
+    const pointer = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+    const panelWidth = Number(target.dataset.panelWidth);
+    const panelHeight = Number(target.dataset.panelHeight);
+    const panelX = Number(target.dataset.panelX);
+    const panelY = Number(target.dataset.panelY);
+    const centerX = panelX + Number(target.dataset.x) * panelWidth;
+    const centerY = panelY + Number(target.dataset.y) * panelHeight;
+    const center = new DOMPoint(centerX, centerY).matrixTransform(matrix);
+    handle.setPointerCapture?.(event.pointerId);
+    boxStampDragState = {
+      pointerId: event.pointerId,
+      index: Number(target.dataset.boxStampIndex),
+      mode: rotateTarget ? "rotate" : "move",
+      inverse,
+      cx: center.x,
+      cy: center.y,
+      offsetX: centerX - pointer.x,
+      offsetY: centerY - pointer.y,
+      panelX,
+      panelY,
+      panelWidth,
+      panelHeight,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false
+    };
+  });
+
+  $("box-editor-preview")?.addEventListener("pointerdown", event => {
+    if (!boxMoveStampsMode) return;
+    const rotateTarget = event.target.closest?.(".box-stamp-rot-hit");
+    const moveTarget = event.target.closest?.(".box-stamp-hit");
+    const handle = rotateTarget || moveTarget;
+    const target = handle?.closest(".box-stamp-target");
+    if (!target) return;
+    const matrix = target.getScreenCTM();
+    if (!matrix) return;
+    event.preventDefault();
+    const inverse = matrix.inverse();
+    const pointer = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+    const panelWidth = Number(target.dataset.panelWidth);
+    const panelHeight = Number(target.dataset.panelHeight);
+    const panelX = Number(target.dataset.panelX);
+    const panelY = Number(target.dataset.panelY);
+    const centerX = panelX + Number(target.dataset.x) * panelWidth;
+    const centerY = panelY + Number(target.dataset.y) * panelHeight;
+    const center = new DOMPoint(centerX, centerY).matrixTransform(matrix);
+    handle.setPointerCapture?.(event.pointerId);
+    boxStampDragState = {
+      pointerId: event.pointerId,
+      index: Number(target.dataset.boxStampIndex),
+      mode: rotateTarget ? "rotate" : "move",
+      inverse,
+      cx: center.x,
+      cy: center.y,
+      offsetX: centerX - pointer.x,
+      offsetY: centerY - pointer.y,
+      panelX,
+      panelY,
+      panelWidth,
+      panelHeight,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false
+    };
+  });
+
   bindCardStageInteractions($("sheets"));
   bindCardStageInteractions($("pvi"));
 
@@ -6727,6 +7346,39 @@ function bindEvents() {
       updateCard(pinchState.index, { zm: nextZm, px, py });
       recordContinuous("zoom and pan card photo", `card:${pinchState.index}:photo-pinch`);
       patchLivePhotoDom(pinchState.index, px, py, box, pinchState.isPolaroid, true);
+      return;
+    }
+
+    if (boxStampDragState) {
+      if (event.pointerId !== boxStampDragState.pointerId) return;
+      const state = boxStampDragState;
+      const stamp = normalizeBoxTemplateSettings(studioState.settings.boxTemplate).appearance.stamps[state.index];
+      if (!stamp) return;
+      if (state.mode === "rotate") {
+        if (!state.moved && Math.hypot(event.clientX - state.startX, event.clientY - state.startY) < 2) return;
+        const rawAngle = Math.atan2(event.clientX - state.cx, -(event.clientY - state.cy)) * 180 / Math.PI;
+        const angle = normalizeAngle(event.shiftKey ? Math.round(rawAngle / 15) * 15 : rawAngle);
+        if (Math.abs(angle - stamp.r) >= 0.1) {
+          updateBoxStampData(state.index, { r: angle });
+          patchBoxStampPreview(state.index);
+          state.moved = true;
+        }
+      } else {
+        if (!state.moved && Math.hypot(event.clientX - state.startX, event.clientY - state.startY) < 2) return;
+        const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(state.inverse);
+        const position = clampBoxStampPosition(
+          (point.x + state.offsetX - state.panelX) / state.panelWidth,
+          (point.y + state.offsetY - state.panelY) / state.panelHeight,
+          stamp,
+          state.panelWidth,
+          state.panelHeight
+        );
+        if (Math.abs(position.x - stamp.x) >= 0.0001 || Math.abs(position.y - stamp.y) >= 0.0001) {
+          updateBoxStampData(state.index, position);
+          patchBoxStampPreview(state.index);
+          state.moved = true;
+        }
+      }
       return;
     }
 
@@ -6793,6 +7445,16 @@ function bindEvents() {
       render();
       return;
     }
+    if (boxStampDragState && event.pointerId === boxStampDragState.pointerId) {
+      const { index, mode, moved } = boxStampDragState;
+      boxStampDragState = null;
+      if (moved) {
+        renderBoxStampsEditor();
+        recordDiscrete(mode === "rotate" ? "rotate box stamp" : "move box stamp");
+        render();
+      }
+      return;
+    }
     if (stampDragState) {
       const { mode, moved } = stampDragState;
       stampDragState = null;
@@ -6840,6 +7502,7 @@ function populateInspectorSelects() {
   if ($("paper-pattern") && !$("paper-pattern").options.length) $("paper-pattern").innerHTML = patOpts;
   if ($("insp-paper-pattern") && !$("insp-paper-pattern").options.length) $("insp-paper-pattern").innerHTML = inspPatOpts;
   if ($("card-back-paper-pattern") && !$("card-back-paper-pattern").options.length) $("card-back-paper-pattern").innerHTML = inspPatOpts;
+  if ($("box-paper-pattern") && !$("box-paper-pattern").options.length) $("box-paper-pattern").innerHTML = patOpts;
   if ($("card-back-border-style") && !$("card-back-border-style").options.length) $("card-back-border-style").innerHTML = borderOpts;
   if ($("card-back-stamp-shape") && !$("card-back-stamp-shape").options.length) {
     const backStampOpts = [["", "Same as sheet"], ["none", "No stamp"], ...Object.keys(STAMPS).map(key => [key, STAMPS[key].name || (key[0].toUpperCase() + key.slice(1))])]
@@ -7715,6 +8378,7 @@ async function init() {
   populateStampPresets();
   syncStampControls();
   renderGlobalExtraStampsEditor();
+  renderBoxStampsEditor();
   syncCustomControls();
   updatePreviewZoom(1);
   const printStyle = document.createElement("style");

@@ -176,6 +176,16 @@ Optional/runtime fields: `iw`, `ih`, `zm`, `px`, `py`, plus optional styling fie
 - Gradient dial remains visible but is disabled for non-gradient themes, removed from keyboard tab order, guarded against pointer/keyboard input, and accompanied by a helper message.
 - Modal keyboard focus trap and full dialog focus management are incomplete for nested/preview use.
 
+## 16. Box template customizer (Phase 12C)
+- The in-sheet box-template toggle still generates printable A4 SVG dielines through `createBoxTemplatePages()`; the modal editor is a separate preview/customization surface.
+- The modal has Panels, Pattern, and Stamps sections. Front/back solid colours and gradient-stop colours can be linked or separated; when linked, stop colours and additions/removals stay aligned while each panel's stop positions remain independently editable.
+- Box patterns reuse the shared `PAPER_PATTERNS` definitions and render across the printable net, including lids/flaps and side faces, while glue tabs and assembly guides remain clear.
+- Adjustable box-border controls are no longer exposed. Existing optional border values remain accepted and rendered for backward compatibility.
+- Adding visual customization hides panel/side labels in the generated custom dieline.
+- The optional uploaded-image preview was removed at the owner's request; box artwork remains limited to the supported panel colours/gradients, paper patterns, and stamps.
+- The live customized dieline preview remains in the modal and is refreshed from `createBoxTemplatePages()`; only the image overlay/upload workflow was removed.
+- Manual owner testing remains pending. Automated test cases were intentionally not run for Phase 12C.
+
 ## 15. Other bugs and risks
 - B1: title fitting will shrink long titles, but verify visual “touch/overflow” at all card sizes and real fonts.
 - B2: subtitle is hard-coded 9/page.
@@ -292,4 +302,10 @@ Browser checks used the existing browser harness; no Playwright dependency was a
 - Users choose a target card count and 100–700 gsm. The estimated uncoated-stock caliper determines box depth with 1 mm clearance; GSM is only an approximation and actual card thickness/capacity varies. The optional saved settings remain backward-compatible and use the existing history/autosave path.
 - SVG, PNG, PDF, and print preserve the generated A4 page dimensions, including portrait/landscape box pages; shared card-size definitions keep generator geometry aligned with the renderer.
 - Browser verification at 390 px confirmed no horizontal overflow; a wide visiting-card template printed at A4 landscape size, and a 78-card Tarot box produced two A4 portrait sections. An oversized target produced no template and a visible limit message. The SVG notch arc is browser-renderable without console errors; all 14 Node test files passed. Physical printing and joining the two sections still need manual validation.
-- Pending Phase 12B: per-panel background/gradient/border controls and additional repeatable stamps synchronized across front/back.
+
+## Phase 12B Box Appearance (`?v=phase12b-fix1`)
+- Optional settings nested under `settings.boxTemplate.appearance` add separate front/back solid fills or linear gradients, gradient angle, a shared panel border colour/width, and editable stamps mirrored on both panels. Older sheets receive defaults without a migration.
+- Box stamps reuse the shared sanitization and SVG renderer, are positioned within their panels, and are capped at 12. Colour pickers have validated hex companions; all appearance edits use the app's existing history/autosave behavior. Default panel markup remains unchanged.
+- Focused tests cover default markup, solid/gradient panel styles, validation and stamp caps, and distinct mirrored stamp IDs across one- and two-section output. All 14 Node test files passed.
+- Browser verification covered gradient rendering, border styling, hex synchronization, mirrored stamps, the 12-stamp cap, save/reload, stamp undo/redo, one-page Ticket and two-page Tarot output, zero console errors, and no horizontal overflow at 390 px.
+- Residual manual check: physical printing at actual size and assembly of a customized two-sheet box, as noted in Phase 12A.

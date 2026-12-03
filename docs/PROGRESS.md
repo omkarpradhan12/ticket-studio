@@ -2,8 +2,8 @@
 
 ## Resume status
 - Current branch: `feature/box-template`
-- Current phase: **Phase 12A Complete** (single-toggle A4 box dieline, target-count depth, approximate GSM capacity, and conditional two-section join; `?v=phase12a-fix3`).
-- Next step: owner review and approval before Phase 12B panel styling and stamp customization.
+- Current phase: **Phase 12C Implemented** (linked/separate panel colours and paper patterns; optional image-upload feature removed while retaining the customized dieline preview; `?v=phase12c-fix2`).
+- Next step: owner manual testing. Automated test cases were not run as requested.
 
 ## Task conventions
 - Status values: `todo`, `in_progress`, `done`, `blocked`, `not an issue`.
@@ -80,6 +80,8 @@
 | P11-01 | Removing MusicBrainz and switching lookup defaults | M | medium | done | - | Band Lookup defaults to TheAudioDB; Album Lookup defaults to iTunes; removed MusicBrainz and Cover Art Archive requests, retaining Wikipedia alternatives; `?v=phase11a` |
 | P11-02 | Embedding CORS-blocked images in JSON exports | L | high | done | f2bdfc9 | The local server fetches approved HTTPS AudioDB/iTunes image hosts with redirect, MIME/signature, timeout, 8 MiB per-image, 32 MiB raw aggregate, and 300 URL limits. JSON export embeds fetched images, retains source URLs, reports external fallbacks, and enforces a 45 MiB final JSON cap. `?v=phase11b`. |
 | P12-01 | Generating A4 box dieline and GSM capacity estimate | M | medium | done | - | Single in-sheet toggle beside Cut template; target-count sizing; one A4 page when it fits, otherwise two joinable portrait sections; 100–700 gsm estimate; SVG/PNG/PDF/print; `?v=phase12a-fix3`. |
+| P12-02 | Customizing box panels and stamps | M | medium | done | - | Optional front/back solid or gradient fills, shared border colour/width, validated hex companions, and a shared editable stamp set mirrored on both panels (12 maximum). Backward-compatible optional settings; `?v=phase12b-fix1`. |
+| P12-03 | Linking box colours and adding patterns | M | medium | in_progress | - | Same/separate front/back solid and gradient-stop colours (stop positions stay independent); shared paper-pattern picker on printable faces; removed box-border controls but retained legacy rendering. Shared gradient slider reused from Theme Studio; cache token `?v=phase12c-fix2`. Owner manual verification is pending; automated tests were intentionally not run. |
 
 ## Known issue disposition
 - Phase 3 verified and addressed B4, B5, B14, and U1-U8 at desktop and 390px. U6's Surprise me/search controls are intentionally disabled placeholders for Phases 8-9.
@@ -936,4 +938,7 @@ Tested cross-origin from `http://127.0.0.1:8090` in real Chromium (`0` console e
 - Box depth is based on the user's target card count and an approximate 100–700 gsm uncoated-stock caliper, with 1 mm clearance. A net that fits uses one A4 sheet; only a net that cannot fit one sheet is split into front/back sections on two joinable A4 portrait pages. Oversized targets report the supported maximum.
 - Optional settings use existing save/undo/autosave behavior; older sheets remain compatible. Shared card-size definitions keep template dimensions aligned with the renderer. A4 portrait and landscape page sizes are retained in SVG, PNG, PDF, and print.
 - Verification: all 14 Node test files passed. Browser checks confirmed a wide visiting-card dieline at A4 landscape, a two-page Tarot dieline, visible oversized-target feedback, valid SVG notch arcs with no console errors, and no horizontal overflow at 390 px. Print layout dimensions were verified in print emulation; physical paper sizing and the two-sheet join still need a printer check.
-- Phase 12B (panel backgrounds/gradients/borders and repeatable synchronized stamps) remains pending owner approval.
+
+## Phase 12B Box Visual Customization (`?v=phase12b-fix1`)
+- Optional backward-compatible appearance settings provide independent solid/gradient front and back fills, adjustable shared border colour/width, and up to 12 editable stamps mirrored across panels. Colour pickers retain the app's validated hex companions and history/autosave flow. Default panel markup remains unchanged.
+- Verification: all 14 Node test files passed. Browser checks covered gradient fills, panel borders, stamp editing/mirroring and the 12-stamp limit, save/reload, stamp undo/redo, one-page and two-section Tarot layouts, no console errors, and no horizontal overflow at 390 px. Physical paper sizing and joining still need a printer check.

@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Concert-Ticket NFC Card Studio</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12a-fix3">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12c-fix2">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="css/tokens.css?v=phase12a-fix3">
-<link rel="stylesheet" href="css/app.css?v=phase12a-fix3">
+<link rel="stylesheet" href="css/tokens.css?v=phase12c-fix2">
+<link rel="stylesheet" href="css/app.css?v=phase12c-fix2">
 </head>
 <body class="editor-body">
 <header class="topbar">
@@ -360,7 +360,11 @@
                   </div>
                 </div>
                 <p class="hint">GSM is weight, not thickness. This estimate uses typical uncoated stock caliper and leaves 1 mm clearance. If the dieline will not fit one A4 sheet, it splits into two joinable A4 sections.</p>
-            </div>
+                <div class="ctrl-grid full">
+                  <button class="g sm full" type="button" id="box-customize-btn"><span data-icon="palette"></span> Customize box…</button>
+                  <p class="hint full">Choose panel colours, gradients, borders, and stamps in the live box editor.</p>
+                </div>
+              </div>
 
             <div class="insp-sub-divider full"></div>
 
@@ -2147,6 +2151,159 @@
   </div>
 </div>
 
+<!-- BOX CUSTOMIZATION MODAL -->
+<div id="box-editor" class="pv-modal" hidden role="dialog" aria-modal="true" aria-labelledby="box-editor-heading">
+  <div class="pvbox" id="box-editor-panel">
+    <header class="pvbar pv-modal-header">
+      <div class="pv-header-title">
+        <span class="pv-title-badge" aria-hidden="true"><span data-icon="palette"></span></span>
+        <h2 id="box-editor-heading">Customize Box</h2>
+        <span id="box-editor-pages" class="pv-card-pill">Live A4 dieline</span>
+      </div>
+      <div class="pv-header-tools">
+        <button class="g icon-only" id="box-editor-close" type="button" aria-label="Close box editor" data-tooltip="Close (Esc)"><span data-icon="close"></span></button>
+      </div>
+    </header>
+
+    <div class="pv-body">
+      <div class="pv-preview-col">
+        <div id="box-editor-preview"></div>
+        <div class="pv-preview-meta">
+          <p class="hint pv-preview-hint">Panel colours, patterns, gradients, and stamps preview and export with the dieline.</p>
+          <button class="g sm" id="box-move-stamps" type="button" aria-pressed="false" disabled><span data-icon="move"></span> Move stamps</button>
+        </div>
+      </div>
+
+      <div class="pv-editor" id="box-editor-controls" aria-label="Edit box design">
+        <div class="pv-editor-top">
+          <div class="pv-tabs" id="box-editor-tabs" role="tablist" aria-label="Box editor sections">
+            <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-bg" data-box-tab="bg" aria-selected="true" aria-controls="box-editor-panel-bg">Panels</button>
+            <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-pattern" data-box-tab="pattern" aria-selected="false" aria-controls="box-editor-panel-pattern">Pattern</button>
+            <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-stamp" data-box-tab="stamp" aria-selected="false" aria-controls="box-editor-panel-stamp">Stamps</button>
+          </div>
+        </div>
+
+        <div class="pv-editor-scroll">
+          <div class="pv-tab-panel" id="box-editor-panel-bg" role="tabpanel" aria-labelledby="box-editor-tab-btn-bg" data-box-panel="bg">
+            <section class="pv-section">
+              <div class="pv-section-head"><h3>Panel colours &amp; gradients</h3></div>
+              <p class="hint">The left side matches the front panel; the right side matches the back. Gradient style, angle, and spread are shared, while each panel has its own stops.</p>
+              <label class="switch-row">
+                <input type="checkbox" role="switch" class="switch-input" id="box-use-gradient" data-live>
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="switch-text">Use gradients on front and back</span>
+              </label>
+              <label class="switch-row">
+                <input type="checkbox" role="switch" class="switch-input" id="box-same-colors" data-live>
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="switch-text">Use the same colours on front and back</span>
+              </label>
+              <div class="pv-ed-grid">
+                <label><span>Front panel colour</span><input type="color" id="box-front-color" value="#ffffff" data-live></label>
+                <label><span>Back panel colour</span><input type="color" id="box-back-color" value="#ffffff" data-live></label>
+                <div class="pv-ed-grid full" id="box-gradient-controls" hidden>
+                  <label class="full"><span>Gradient style</span>
+                    <select id="box-gradient-mode" data-live>
+                      <option value="linear">Linear</option>
+                      <option value="radial">Radial</option>
+                      <option value="diagonal">Diagonal</option>
+                      <option value="wave">Wave</option>
+                      <option value="top">Top glow</option>
+                      <option value="bottom">Bottom glow</option>
+                    </select>
+                  </label>
+                  <section class="box-gradient-section" aria-labelledby="box-front-gradient-heading">
+                    <h4 id="box-front-gradient-heading">Front panel gradient</h4>
+                    <div class="grad-slider-wrap">
+                      <div class="lbl-row">
+                        <span>Gradient stops</span>
+                        <div class="grad-stops-actions">
+                          <span class="hint" id="box-front-gradient-type">Linear</span>
+                          <button class="g sm" type="button" id="box-front-gradient-add" title="Add front gradient colour stop">+ Stop</button>
+                        </div>
+                      </div>
+                      <div class="grad-slider-row">
+                        <div class="grad-bar-track" id="box-front-gradient-slider" role="group" aria-label="Front panel gradient stops slider"></div>
+                        <button class="g icon-only sm grad-trash-btn" type="button" id="box-front-gradient-remove" title="Delete selected front gradient stop" aria-label="Delete selected front gradient stop" data-tooltip="Delete selected front gradient stop"><span data-icon="delete"></span></button>
+                      </div>
+                      <div class="swatch-row grad-stops-row" id="box-front-gradient-stops"></div>
+                      <p class="hint">Drag pins to move stops, drag midpoint diamonds, or click the bar to add a stop.</p>
+                    </div>
+                  </section>
+                  <section class="box-gradient-section" aria-labelledby="box-back-gradient-heading">
+                    <h4 id="box-back-gradient-heading">Back panel gradient</h4>
+                    <div class="grad-slider-wrap">
+                      <div class="lbl-row">
+                        <span>Gradient stops</span>
+                        <div class="grad-stops-actions">
+                          <span class="hint" id="box-back-gradient-type">Linear</span>
+                          <button class="g sm" type="button" id="box-back-gradient-add" title="Add back gradient colour stop">+ Stop</button>
+                        </div>
+                      </div>
+                      <div class="grad-slider-row">
+                        <div class="grad-bar-track" id="box-back-gradient-slider" role="group" aria-label="Back panel gradient stops slider"></div>
+                        <button class="g icon-only sm grad-trash-btn" type="button" id="box-back-gradient-remove" title="Delete selected back gradient stop" aria-label="Delete selected back gradient stop" data-tooltip="Delete selected back gradient stop"><span data-icon="delete"></span></button>
+                      </div>
+                      <div class="swatch-row grad-stops-row" id="box-back-gradient-stops"></div>
+                      <p class="hint">Drag pins to move stops, drag midpoint diamonds, or click the bar to add a stop.</p>
+                    </div>
+                  </section>
+                  <label class="full">
+                    <span class="lbl-row"><span>Gradient angle</span><output id="box-gradient-angle-value">0°</output></span>
+                    <input type="range" id="box-gradient-angle" min="0" max="360" step="5" value="0" data-live>
+                  </label>
+                  <label class="full">
+                    <span class="lbl-row"><span>Gradient spread</span><output id="box-gradient-spread-value">100%</output></span>
+                    <input type="range" id="box-gradient-spread" min="10" max="100" step="2" value="100" data-live>
+                  </label>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="pv-tab-panel" id="box-editor-panel-pattern" role="tabpanel" aria-labelledby="box-editor-tab-btn-pattern" data-box-panel="pattern" hidden>
+            <section class="pv-section">
+              <div class="pv-section-head"><h3>Paper surface pattern</h3></div>
+              <p class="hint">The selected pattern covers all printable faces, including the panels, sides, lids, and flaps. Glue tabs and assembly guides stay clear.</p>
+              <div class="pv-ed-grid">
+                <div class="fld w full visual-fld" data-keywords="box paper pattern wave halftone hatching crosshatch linen stripes grid chevron">
+                  <span>Pattern</span>
+                  <select id="box-paper-pattern" class="sr-only" tabindex="-1" aria-hidden="true" aria-label="Box paper pattern"></select>
+                </div>
+                <label class="full">
+                  <span class="lbl-row"><span>Pattern strength</span><output id="box-paper-pattern-opacity-value">24%</output></span>
+                  <input type="range" id="box-paper-pattern-opacity" min="0" max="100" step="2" value="24" data-live>
+                </label>
+              </div>
+            </section>
+          </div>
+
+          <div class="pv-tab-panel" id="box-editor-panel-stamp" role="tabpanel" aria-labelledby="box-editor-tab-btn-stamp" data-box-panel="stamp" hidden>
+            <section class="pv-section">
+              <div class="pv-section-head">
+                <h3>Shared stamps</h3>
+                <button class="g sm" type="button" id="box-stamp-add">+ Add stamp</button>
+              </div>
+              <p class="hint">Add up to 12 stamps. They appear on both panels; use Move stamps on the preview to drag and rotate them.</p>
+              <label><span>Shared stamp ink</span><input type="color" id="box-stamp-color" value="#d9322f" data-live></label>
+              <p class="hint" id="box-stamps-count">0 / 12</p>
+              <div class="extra-stamps-list" id="box-stamps-list"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="pv-footer">
+      <div class="pv-footer-left"></div>
+      <div class="pv-footer-right">
+        <button class="g" id="box-editor-cancel" type="button">Cancel</button>
+        <button class="accent" id="box-editor-apply" type="button">Apply</button>
+      </div>
+    </footer>
+  </div>
+</div>
+
 <!-- EDIT CARD BACK MODAL -->
 <div id="pvb" class="pv-modal" hidden role="dialog" aria-modal="true" aria-labelledby="pvb-modal-heading">
   <div class="pvbox" id="pvb-modal-panel">
@@ -2370,6 +2527,6 @@
   </div>
 </div>
 
-<script type="module" src="js/app.js?v=phase12a-fix3"></script>
+<script type="module" src="js/app.js?v=phase12c-fix2"></script>
 </body>
 </html>
