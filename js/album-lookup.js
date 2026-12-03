@@ -1,15 +1,15 @@
-import { DEFAULT_CARDS, SET0, blankCard, clearSession, loadSession, persistSession } from "./storage.js?v=phase12a";
-import { populateThemeSelect } from "./themes.js?v=phase12a";
-import { FONTCSS, injectFonts } from "./fonts.js?v=phase12a";
-import { processImageFile, processImageUrl } from "./image-utils.js?v=phase12a";
-import { CW, abbr, computeLayout, hueOf, renderCard } from "./svg-engine.js?v=phase12a";
-import { rasterizeSvg, triggerDownload } from "./export.js?v=phase12a";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12a";
+import { DEFAULT_CARDS, SET0, blankCard, clearSession, loadSession, persistSession } from "./storage.js?v=phase12a-fix3";
+import { populateThemeSelect } from "./themes.js?v=phase12a-fix3";
+import { FONTCSS, injectFonts } from "./fonts.js?v=phase12a-fix3";
+import { processImageFile, processImageUrl } from "./image-utils.js?v=phase12a-fix3";
+import { CW, abbr, computeLayout, hueOf, renderCard } from "./svg-engine.js?v=phase12a-fix3";
+import { rasterizeSvg, triggerDownload } from "./export.js?v=phase12a-fix3";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12a-fix3";
 import {
   ALBUM_LOOKUP_CONFIG,
   fetchAlbumCoverArt,
   searchOnlineAlbums
-} from "./album-lookup-providers.mjs?v=phase12a";
+} from "./album-lookup-providers.mjs?v=phase12a-fix3";
 
 const $ = id => document.getElementById(id);
 const MAX_CARDS = 300;

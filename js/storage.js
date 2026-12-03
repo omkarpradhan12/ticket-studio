@@ -86,6 +86,8 @@ export const SET0 = {
   nfcWithYt: true,
   nfcScale: 100,
   cutTemplate: true,
+  boxTemplateEnabled: false,
+  boxTemplate: { paperGsm: 300, targetCards: 48 },
   punchHole: false,
   pageThemes: [],
   borderStyle: 0,

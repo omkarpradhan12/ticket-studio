@@ -1,14 +1,18 @@
-import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12a";
+import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12a-fix3";
 
 export const BOX_TEMPLATE_DEFAULTS = Object.freeze({
-  paperGsm: 300
+  paperGsm: 300,
+  targetCards: 48
 });
 
 const BOX_GLUE_TAB_MM = 12;
 const BOX_FACE_WIDTH_CLEARANCE_MM = 6;
 const BOX_FACE_HEIGHT_CLEARANCE_MM = 8;
 const BOX_TUCK_MM = 15;
-const BOX_DEPTH_MM = 18;
+const BOX_JOIN_TAB_MM = 12;
+const BOX_PAGE_HEADER_MM = 10;
+const BOX_PAGE_FOOTER_MM = 14;
+const MAX_BOX_TARGET_CARDS = 500;
 const BOX_PAGE_LANDSCAPE = Object.freeze({ widthMm: 297, heightMm: 210, orientation: "landscape" });
 const BOX_PAGE_PORTRAIT = Object.freeze({ widthMm: 210, heightMm: 297, orientation: "portrait" });
 const GSM_CALIPER_MM = [
@@ -24,8 +28,12 @@ const GSM_CALIPER_MM = [
 export function normalizeBoxTemplateSettings(raw = {}) {
   const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const gsm = Number(source.paperGsm);
+  const targetCards = Number(source.targetCards);
   return {
-    paperGsm: Number.isFinite(gsm) ? Math.max(100, Math.min(700, Math.round(gsm / 50) * 50)) : BOX_TEMPLATE_DEFAULTS.paperGsm
+    paperGsm: Number.isFinite(gsm) ? Math.max(100, Math.min(700, Math.round(gsm / 50) * 50)) : BOX_TEMPLATE_DEFAULTS.paperGsm,
+    targetCards: Number.isFinite(targetCards)
+      ? Math.max(1, Math.min(MAX_BOX_TARGET_CARDS, Math.round(targetCards)))
+      : BOX_TEMPLATE_DEFAULTS.targetCards
   };
 }
 
@@ -46,7 +54,7 @@ export function estimateCardsInBox(depthMm, paperGsm) {
   const depth = Number(depthMm);
   if (!Number.isFinite(depth) || depth <= 1) return 0;
   const caliper = estimateCardCaliperMm(paperGsm);
-  return Math.floor((depth - 1) / caliper);
+  return Math.floor((depth - 1) / caliper + 1e-9);
 }
 
 export function getBoxTemplateDimensions(cardSize = "ticket", orientation = "landscape", rawSettings = {}) {
@@ -59,13 +67,47 @@ export function getBoxTemplateDimensions(cardSize = "ticket", orientation = "lan
   const cardHeightMm = visiting && orientation === "portrait"
     ? Math.max(rawWidth, rawHeight)
     : visiting ? Math.min(rawWidth, rawHeight) : rawHeight;
-  const { paperGsm } = normalizeBoxTemplateSettings(rawSettings);
-  const depthMm = BOX_DEPTH_MM;
+  const { paperGsm, targetCards } = normalizeBoxTemplateSettings(rawSettings);
+  const cardCaliperMm = estimateCardCaliperMm(paperGsm);
+  const depthMm = Math.round((targetCards * cardCaliperMm + 1) * 100) / 100;
   const faceWidthMm = cardWidthMm + BOX_FACE_WIDTH_CLEARANCE_MM;
   const faceHeightMm = cardHeightMm + BOX_FACE_HEIGHT_CLEARANCE_MM;
   const flatWidthMm = BOX_GLUE_TAB_MM + (2 * depthMm) + (2 * faceWidthMm);
   const flatHeightMm = faceHeightMm + (2 * (depthMm + BOX_TUCK_MM));
-  const page = flatWidthMm >= flatHeightMm ? BOX_PAGE_LANDSCAPE : BOX_PAGE_PORTRAIT;
+  const frontStart = BOX_GLUE_TAB_MM + depthMm;
+  const splitX = frontStart + faceWidthMm;
+  const frontSectionWidthMm = splitX;
+  const backSectionWidthMm = flatWidthMm - splitX + BOX_JOIN_TAB_MM;
+  const pageHeightAvailable = BOX_PAGE_PORTRAIT.heightMm - BOX_PAGE_HEADER_MM - BOX_PAGE_FOOTER_MM;
+  const fitsPortrait = flatWidthMm <= BOX_PAGE_PORTRAIT.widthMm
+    && flatHeightMm <= pageHeightAvailable;
+  const fitsLandscape = flatWidthMm <= BOX_PAGE_LANDSCAPE.widthMm
+    && flatHeightMm <= BOX_PAGE_LANDSCAPE.heightMm - BOX_PAGE_HEADER_MM - BOX_PAGE_FOOTER_MM;
+  const fitsTwoPortraitPages = Math.max(frontSectionWidthMm, backSectionWidthMm) <= BOX_PAGE_PORTRAIT.widthMm
+    && flatHeightMm <= pageHeightAvailable;
+  const page = fitsPortrait
+    ? BOX_PAGE_PORTRAIT
+    : fitsLandscape ? BOX_PAGE_LANDSCAPE : BOX_PAGE_PORTRAIT;
+  const pageCount = fitsPortrait || fitsLandscape ? 1 : fitsTwoPortraitPages ? 2 : 0;
+  const maxDepthOnePage = [
+    Math.min(
+      (BOX_PAGE_PORTRAIT.widthMm - BOX_GLUE_TAB_MM - (2 * faceWidthMm)) / 2,
+      (pageHeightAvailable - faceHeightMm) / 2 - BOX_TUCK_MM
+    ),
+    Math.min(
+      (BOX_PAGE_LANDSCAPE.widthMm - BOX_GLUE_TAB_MM - (2 * faceWidthMm)) / 2,
+      (BOX_PAGE_LANDSCAPE.heightMm - BOX_PAGE_HEADER_MM - BOX_PAGE_FOOTER_MM - faceHeightMm) / 2 - BOX_TUCK_MM
+    )
+  ];
+  const maxDepthTwoPages = Math.min(
+    BOX_PAGE_PORTRAIT.widthMm - BOX_GLUE_TAB_MM - faceWidthMm,
+    (pageHeightAvailable - faceHeightMm) / 2 - BOX_TUCK_MM
+  );
+  const maxDepthMm = Math.max(...maxDepthOnePage, maxDepthTwoPages);
+  const maxCards = Math.min(
+    MAX_BOX_TARGET_CARDS,
+    Math.max(0, Math.floor((maxDepthMm - 1) / cardCaliperMm))
+  );
   return {
     cardWidthMm,
     cardHeightMm,
@@ -73,9 +115,16 @@ export function getBoxTemplateDimensions(cardSize = "ticket", orientation = "lan
     faceHeightMm,
     depthMm,
     paperGsm,
+    targetCards,
+    cardCaliperMm,
     flatWidthMm,
     flatHeightMm,
-    page
+    page,
+    pageCount,
+    maxCards,
+    splitX,
+    frontSectionWidthMm,
+    backSectionWidthMm
   };
 }
 
@@ -143,7 +192,7 @@ function text(value, x, y, { rotate = null, size = 3.5 } = {}) {
   return `<text class="label"${transform} x="${x}" y="${y}" style="font-size:${size}px">${value}</text>`;
 }
 
-function renderBoxNet(dimensions, side) {
+function renderBoxNet(dimensions, part = {}) {
   const {
     depthMm,
     faceWidthMm,
@@ -154,21 +203,31 @@ function renderBoxNet(dimensions, side) {
     cardHeightMm
   } = dimensions;
   const geometry = boxCutPath({ depthMm, faceWidthMm, faceHeightMm });
-  const offsetX = (dimensions.page.widthMm - flatWidthMm) / 2;
-  const footerHeightMm = 14;
-  const offsetY = Math.max(0, (dimensions.page.heightMm - footerHeightMm - flatHeightMm) / 2);
+  const isFrontSection = part.section === "front";
+  const isBackSection = part.section === "back";
+  const sectionWidthMm = isFrontSection
+    ? dimensions.frontSectionWidthMm
+    : isBackSection ? dimensions.backSectionWidthMm : flatWidthMm;
+  const viewBoxX = isBackSection ? dimensions.splitX - BOX_JOIN_TAB_MM : 0;
+  const offsetX = (dimensions.page.widthMm - sectionWidthMm) / 2;
+  const offsetY = BOX_PAGE_HEADER_MM
+    + Math.max(0, (dimensions.page.heightMm - BOX_PAGE_HEADER_MM - BOX_PAGE_FOOTER_MM - flatHeightMm) / 2);
   const { frontStart, frontEnd, backStart, backEnd, bodyTop, bodyBottom, bottomLidEnd, path } = geometry;
   const frontCenter = (frontStart + frontEnd) / 2;
   const backCenter = (backStart + backEnd) / 2;
   const sideCenter = frontStart - depthMm / 2;
   const rightSideCenter = frontEnd + depthMm / 2;
-  const title = side === "outside" ? "Outside / front" : "Inside / reverse";
-  const panelLabel = side === "outside" ? "Front panel" : "Inside of front panel";
-  const backLabel = side === "outside" ? "Back panel" : "Inside of back panel";
+  const title = isFrontSection
+    ? "Box template — front section"
+    : isBackSection ? "Box template — back section" : "Box template";
+  const panelLabel = "Front panel";
+  const backLabel = "Back panel";
   const sizeLabel = `${faceWidthMm.toFixed(1)} x ${faceHeightMm.toFixed(1)} mm`;
-  const lineEnd = 15 + 50;
-  const scaleY = dimensions.page.heightMm - footerHeightMm;
-  const svg = `<svg class="sheet box-sheet" data-name="box-template-${side}" data-box-side="${side}" width="${dimensions.page.widthMm}mm" height="${dimensions.page.heightMm}mm" viewBox="0 0 ${dimensions.page.widthMm} ${dimensions.page.heightMm}" xmlns="http://www.w3.org/2000/svg">
+  const scaleY = dimensions.page.heightMm - BOX_PAGE_FOOTER_MM;
+  const notchStartX = (backStart + faceWidthMm * .36).toFixed(2);
+  const notchRadiusX = (faceWidthMm * .14).toFixed(2);
+  const notchEndX = (backStart + faceWidthMm * .64).toFixed(2);
+  const svg = `<svg class="sheet box-template-page box-template-page-${dimensions.page.orientation}" data-name="box-template${part.section ? `-${part.section}` : ""}" data-page-orientation="${dimensions.page.orientation}" width="${dimensions.page.widthMm}mm" height="${dimensions.page.heightMm}mm" viewBox="0 0 ${dimensions.page.widthMm} ${dimensions.page.heightMm}" xmlns="http://www.w3.org/2000/svg">
   <style>
     .cut{fill:none;stroke:#d90429;stroke-width:.4;stroke-linecap:round;stroke-linejoin:round}
     .fold{fill:none;stroke:#0077b6;stroke-width:.35;stroke-dasharray:2 1.5}
@@ -179,8 +238,9 @@ function renderBoxNet(dimensions, side) {
     .heading{font-family:Arial,sans-serif;font-size:4px;font-weight:700;fill:#212529}
   </style>
   <rect x="0" y="0" width="${dimensions.page.widthMm}" height="${dimensions.page.heightMm}" fill="#fff"/>
-  <text class="heading" transform="rotate(-90 8 ${dimensions.page.heightMm / 2})" x="8" y="${dimensions.page.heightMm / 2}">${title} — ${cardWidthMm.toFixed(1)} x ${cardHeightMm.toFixed(1)} mm cards</text>
-  <g transform="translate(${offsetX.toFixed(2)} ${offsetY.toFixed(2)})">
+  <text class="heading" x="${dimensions.page.widthMm / 2}" y="5" text-anchor="middle">${title} — ${cardWidthMm.toFixed(1)} x ${cardHeightMm.toFixed(1)} mm cards · ${dimensions.targetCards} cards @ ${dimensions.paperGsm} gsm</text>
+  <svg x="${offsetX.toFixed(2)}" y="${offsetY.toFixed(2)}" width="${sectionWidthMm}" height="${flatHeightMm}" viewBox="${viewBoxX} 0 ${sectionWidthMm} ${flatHeightMm}" overflow="hidden">
+  <g>
     <path class="guide" d="${path}"/>
     <rect class="panel" x="${frontStart}" y="${bodyTop}" width="${faceWidthMm}" height="${faceHeightMm}"/>
     <rect class="panel" x="${backStart}" y="${bodyTop}" width="${faceWidthMm}" height="${faceHeightMm}"/>
@@ -197,7 +257,9 @@ function renderBoxNet(dimensions, side) {
     ${line(frontEnd, BOX_TUCK_MM, frontEnd, bodyTop, "cut")}
     ${line(frontStart, bodyBottom, frontStart, bottomLidEnd, "cut")}
     ${line(frontEnd, bodyBottom, frontEnd, bottomLidEnd, "cut")}
-    <path class="cut" d="M ${backStart + faceWidthMm * .36} ${bodyTop} A ${faceWidthMm * .14} 7 0 0 ${backStart + faceWidthMm * .64} ${bodyTop}"/>
+    ${isFrontSection ? line(frontEnd, bodyTop, frontEnd, bodyBottom, "cut") : ""}
+    ${isBackSection ? `<path class="guide" d="M ${frontEnd} ${bodyTop} L ${frontEnd - BOX_JOIN_TAB_MM} ${bodyTop + 4} L ${frontEnd - BOX_JOIN_TAB_MM} ${bodyBottom - 4} L ${frontEnd} ${bodyBottom} Z"/><path class="cut" d="M ${frontEnd} ${bodyTop} L ${frontEnd - BOX_JOIN_TAB_MM} ${bodyTop + 4} L ${frontEnd - BOX_JOIN_TAB_MM} ${bodyBottom - 4} L ${frontEnd} ${bodyBottom} Z"/>${line(frontEnd, bodyTop, frontEnd, bodyBottom)}${text("Glue tab", frontEnd - BOX_JOIN_TAB_MM / 2, bodyTop + faceHeightMm / 2, { rotate: -90, size: 2.4 })}` : ""}
+    <path class="cut" d="M ${notchStartX} ${bodyTop} A ${notchRadiusX} 7 0 0 0 ${notchEndX} ${bodyTop}"/>
     ${text(`${panelLabel} (${sizeLabel})`, frontCenter, bodyTop + faceHeightMm / 2)}
     ${text(`${backLabel} (${sizeLabel})`, backCenter, bodyTop + faceHeightMm / 2)}
     ${text("Glue tab", BOX_GLUE_TAB_MM / 2, bodyTop + faceHeightMm / 2, { rotate: -90, size: 2.8 })}
@@ -212,6 +274,8 @@ function renderBoxNet(dimensions, side) {
     ${text("Dust flap", sideCenter, bodyBottom + depthMm / 2, { size: 2.6 })}
     ${text("Dust flap", rightSideCenter, bodyBottom + depthMm / 2, { size: 2.6 })}
   </g>
+  </svg>
+  ${isFrontSection ? `<text class="legend" x="${offsetX + sectionWidthMm - 2}" y="${offsetY + bodyTop + faceHeightMm / 2}" transform="rotate(-90 ${offsetX + sectionWidthMm - 2} ${offsetY + bodyTop + faceHeightMm / 2})" text-anchor="end">Join to glue tab on back section</text>` : ""}
   <g transform="translate(15 ${scaleY})">
     <line class="cut" x1="0" y1="0" x2="12" y2="0"/>
     <text class="legend" x="15" y="1">Cut line</text>
@@ -229,13 +293,20 @@ function renderBoxNet(dimensions, side) {
 export function createBoxTemplatePages(cardSize, orientation, rawSettings) {
   const settings = normalizeBoxTemplateSettings(rawSettings);
   const dimensions = getBoxTemplateDimensions(cardSize, orientation, settings);
+  if (!dimensions.pageCount) {
+    return {
+      dimensions,
+      pages: [],
+      capacity: 0,
+      cardCaliperMm: dimensions.cardCaliperMm
+    };
+  }
   return {
     dimensions,
-    pages: [
-      renderBoxNet(dimensions, "outside"),
-      renderBoxNet(dimensions, "inside")
-    ],
-    capacity: estimateCardsInBox(BOX_DEPTH_MM, settings.paperGsm),
-    cardCaliperMm: estimateCardCaliperMm(settings.paperGsm)
+    pages: dimensions.pageCount === 1
+      ? [renderBoxNet(dimensions)]
+      : [renderBoxNet(dimensions, { section: "front" }), renderBoxNet(dimensions, { section: "back" })],
+    capacity: estimateCardsInBox(dimensions.depthMm, settings.paperGsm),
+    cardCaliperMm: dimensions.cardCaliperMm
   };
 }
