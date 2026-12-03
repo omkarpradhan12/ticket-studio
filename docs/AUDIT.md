@@ -176,6 +176,15 @@ Optional/runtime fields: `iw`, `ih`, `zm`, `px`, `py`, plus optional styling fie
 - Gradient dial remains visible but is disabled for non-gradient themes, removed from keyboard tab order, guarded against pointer/keyboard input, and accompanied by a helper message.
 - Modal keyboard focus trap and full dialog focus management are incomplete for nested/preview use.
 
+## 16. Box template customizer (Phase 12C)
+- The in-sheet box-template toggle still generates printable A4 SVG dielines through `createBoxTemplatePages()`; the modal editor is a separate preview/customization surface.
+- The modal now has Panels, Pattern, Image, and Stamps sections. Front/back solid colours and gradient-stop colours can be linked or separated; when linked, stop colours and additions/removals stay aligned while each panel's stop positions remain independently editable.
+- Box patterns reuse the shared `PAPER_PATTERNS` definitions and render across the printable net, including lids/flaps and side faces, while glue tabs and assembly guides remain clear.
+- Adjustable box-border controls are no longer exposed. Existing optional border values remain accepted and rendered for backward compatibility.
+- An uploaded image is compressed using the existing image utility and held only in `boxUploadedImageDraft`; independent front/back positions are transient. The preview overlay is inserted after SVG generation and is excluded from persisted sheet settings and all exports.
+- Adding visual customization hides panel/side labels in the generated custom dieline. An uploaded preview image hides those labels only in the modal preview; it does not change exported artwork.
+- Manual owner testing remains pending. Automated test cases were intentionally not run for Phase 12C.
+
 ## 15. Other bugs and risks
 - B1: title fitting will shrink long titles, but verify visual “touch/overflow” at all card sizes and real fonts.
 - B2: subtitle is hard-coded 9/page.

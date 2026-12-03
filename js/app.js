@@ -1,13 +1,13 @@
-import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase12b-fix1";
-import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12b-fix1";
-import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12b-fix1";
-import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12b-fix1";
-import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12b-fix1";
-import { createProjectSaveStore } from "./project-saves.mjs?v=phase12b-fix1";
-import { FONTCSS, injectFonts } from "./fonts.js?v=phase12b-fix1";
-import { History } from "./history.mjs?v=phase12b-fix1";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12b-fix1";
-import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12b-fix1";
+import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase12c";
+import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12c";
+import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c";
+import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c";
+import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c";
+import { FONTCSS, injectFonts } from "./fonts.js?v=phase12c";
+import { History } from "./history.mjs?v=phase12c";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12c";
+import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12c";
 import {
   BORDER_STYLES,
   compactBorderOverrides,
@@ -20,7 +20,7 @@ import {
   sanitizeBorderPatch,
   saveBorderPresetsList,
   uniquePresetName
-} from "./borders.mjs?v=phase12b-fix1";
+} from "./borders.mjs?v=phase12c";
 import {
   EXTRA_STAMP_MAX,
   SKINDS,
@@ -42,7 +42,7 @@ import {
   saveStampPresetsList,
   snapStampNorm,
   uniqueStampPresetName
-} from "./stamps.mjs?v=phase12b-fix1";
+} from "./stamps.mjs?v=phase12c";
 import {
   MAX_CARDS_LIMIT,
   blendHex,
@@ -51,26 +51,26 @@ import {
   hslObjectToHex,
   normalizeHex,
   sanitizeCardStyleOverrides
-} from "./card-styles.mjs?v=phase12b-fix1";
+} from "./card-styles.mjs?v=phase12c";
 import {
   generateSeed,
   getSurprisePrefs,
   saveSurprisePrefs,
   surpriseCardsBatch
-} from "./randomiser.mjs?v=phase12b-fix1";
+} from "./randomiser.mjs?v=phase12c";
 import {
   cardSearchHaystack,
   debounce,
   filterCardIndices,
   formatSearchCount
-} from "./search.mjs?v=phase12b-fix1";
-import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12b-fix1";
+} from "./search.mjs?v=phase12c";
+import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12c";
 import {
   BOX_TEMPLATE_STAMP_MAX,
   createBoxTemplatePages,
   normalizeBoxTemplateSettings,
   sanitizeBoxTemplateStamps
-} from "./box-template.mjs?v=phase12b-fix1";
+} from "./box-template.mjs?v=phase12c";
 
 const MOUNT_NAMES = {
   "0": "Tape",
@@ -180,6 +180,11 @@ let boxMoveStampsMode = false;
 let boxStampDragState = null;
 let boxGradientDraft = null;
 const boxActiveGradientStops = { front: 0, back: 0 };
+let boxMoveImageMode = false;
+let boxImageDragState = null;
+let boxUploadedImageDraft = null;
+let boxImagePositions = { front: { x: 0.5, y: 0.5 }, back: { x: 0.5, y: 0.5 } };
+let boxEditorEntryImageSnapshot = null;
 let historyReady = false;
 let batchImportInProgress = false;
 let undoToastTimer;
@@ -327,6 +332,64 @@ function renderBoxGradientSlider(panel, { rebuildSwatches = false } = {}) {
   const remove = $(`box-${panel}-gradient-remove`);
   if (add) add.disabled = model.stops.length >= 4;
   if (remove) remove.disabled = model.stops.length <= 2;
+  syncBoxSameColorControls();
+}
+
+function syncBoxSameColorControls() {
+  const linked = Boolean($("box-same-colors")?.checked);
+  const backColor = $("box-back-color");
+  if (backColor) {
+    backColor.disabled = linked;
+    backColor.closest("label")?.querySelectorAll(".color-hex").forEach(input => {
+      input.disabled = linked;
+    });
+  }
+  $("box-back-gradient-stops")?.querySelectorAll("input[type='color'], input.color-hex").forEach(input => {
+    input.disabled = linked;
+  });
+}
+
+function syncLinkedBoxGradientStops(panel, action, index, color = "") {
+  if (!$("box-same-colors")?.checked) return;
+  const gradients = ensureBoxGradientDraft();
+  const peerPanel = panel === "front" ? "back" : "front";
+  const source = gradients[panel];
+  const peer = gradients[peerPanel];
+  if (action === "add") {
+    const offset = index <= 0
+      ? 0
+      : index >= peer.offsets.length
+        ? 100
+        : Math.round((peer.offsets[index - 1] + peer.offsets[index]) / 2);
+    peer.stops.splice(index, 0, color || source.stops[index]);
+    peer.offsets.splice(index, 0, offset);
+    renderBoxGradientSlider(peerPanel, { rebuildSwatches: true });
+  } else if (action === "remove") {
+    peer.stops.splice(index, 1);
+    peer.offsets.splice(index, 1);
+    renderBoxGradientSlider(peerPanel, { rebuildSwatches: true });
+  } else if (action === "color") {
+    peer.stops[index] = color;
+    renderBoxGradientSlider(peerPanel);
+  }
+}
+
+function enableLinkedBoxColors() {
+  if (!$("box-same-colors")?.checked) {
+    syncBoxSameColorControls();
+    return;
+  }
+  const gradients = ensureBoxGradientDraft();
+  const front = gradients.front;
+  const back = gradients.back;
+  if ($("box-back-color")) $("box-back-color").value = $("box-front-color")?.value || "#ffffff";
+  back.stops = front.stops.slice();
+  if (back.offsets.length !== front.offsets.length) {
+    back.offsets = front.stops.map((_, index) => Math.round(index / (front.stops.length - 1) * 100));
+  }
+  if ($("box-back-color")) syncColorHexFields($("box-back-color").parentElement?.parentElement || document);
+  renderBoxGradientSlider("back", { rebuildSwatches: true });
+  syncBoxSameColorControls();
 }
 
 function readBoxTemplateSettings() {
@@ -340,6 +403,7 @@ function readBoxTemplateSettings() {
     appearance: {
       ...previous,
       useGradient: $("box-use-gradient")?.checked ?? previous.useGradient,
+      samePanelColors: $("box-same-colors")?.checked ?? previous.samePanelColors,
       frontColor: $("box-front-color")?.value || previous.frontColor,
       frontGradientColor: gradients.front.stops[gradients.front.stops.length - 1] || previous.frontGradientColor,
       frontGradientStops: gradients.front.stops,
@@ -351,8 +415,8 @@ function readBoxTemplateSettings() {
       gradientMode: $("box-gradient-mode")?.value || previous.gradientMode,
       gradientAngle: $("box-gradient-angle")?.value ?? previous.gradientAngle,
       gradientSpread: $("box-gradient-spread")?.value ?? previous.gradientSpread,
-      borderColor: $("box-border-color")?.value || previous.borderColor,
-      borderWidth: $("box-border-width")?.value ?? previous.borderWidth,
+      paperPattern: $("box-paper-pattern")?.value || previous.paperPattern,
+      paperPatternOpacity: $("box-paper-pattern-opacity")?.value ?? previous.paperPatternOpacity,
       stampColor: $("box-stamp-color")?.value || previous.stampColor
     }
   });
@@ -371,6 +435,7 @@ function syncBoxAppearanceControls(boxTemplate) {
     }
   };
   if ($("box-use-gradient")) $("box-use-gradient").checked = appearance.useGradient;
+  if ($("box-same-colors")) $("box-same-colors").checked = appearance.samePanelColors;
   if ($("box-front-color")) $("box-front-color").value = appearance.frontColor;
   if ($("box-back-color")) $("box-back-color").value = appearance.backColor;
   if ($("box-gradient-mode")) $("box-gradient-mode").value = appearance.gradientMode;
@@ -379,12 +444,127 @@ function syncBoxAppearanceControls(boxTemplate) {
   if ($("box-gradient-controls")) $("box-gradient-controls").hidden = !appearance.useGradient;
   if ($("box-gradient-angle-value")) $("box-gradient-angle-value").textContent = `${appearance.gradientAngle}°`;
   if ($("box-gradient-spread-value")) $("box-gradient-spread-value").textContent = `${appearance.gradientSpread}%`;
-  if ($("box-border-color")) $("box-border-color").value = appearance.borderColor;
-  if ($("box-border-width")) $("box-border-width").value = String(appearance.borderWidth);
-  if ($("box-border-width-value")) $("box-border-width-value").textContent = `${appearance.borderWidth.toFixed(1)} mm`;
+  if ($("box-paper-pattern")) $("box-paper-pattern").value = appearance.paperPattern;
+  if ($("box-paper-pattern-opacity")) $("box-paper-pattern-opacity").value = String(appearance.paperPatternOpacity);
+  if ($("box-paper-pattern-opacity-value")) $("box-paper-pattern-opacity-value").textContent = `${appearance.paperPatternOpacity}%`;
   if ($("box-stamp-color")) $("box-stamp-color").value = appearance.stampColor;
   renderBoxGradientSlider("front", { rebuildSwatches: true });
   renderBoxGradientSlider("back", { rebuildSwatches: true });
+  const patternTheme = THEMES[$("style")?.value] || THEMES.cream || {};
+  visualSwatchControllers.get($("box-paper-pattern"))?.sync({
+    themeObj: patternTheme,
+    accentHex: patternTheme.fixed || "#ff5a36"
+  });
+}
+
+function snapshotBoxImageDraft() {
+  return {
+    image: boxUploadedImageDraft,
+    positions: {
+      front: { ...boxImagePositions.front },
+      back: { ...boxImagePositions.back }
+    }
+  };
+}
+
+function boxImageDraftChanged(snapshot) {
+  if (!snapshot) return Boolean(boxUploadedImageDraft);
+  return snapshot.image !== boxUploadedImageDraft
+    || ["front", "back"].some(panel =>
+      snapshot.positions[panel].x !== boxImagePositions[panel].x
+      || snapshot.positions[panel].y !== boxImagePositions[panel].y
+    );
+}
+
+function restoreBoxImageDraft(snapshot) {
+  boxUploadedImageDraft = snapshot?.image || null;
+  boxImagePositions = snapshot
+    ? { front: { ...snapshot.positions.front }, back: { ...snapshot.positions.back } }
+    : { front: { x: 0.5, y: 0.5 }, back: { x: 0.5, y: 0.5 } };
+  boxMoveImageMode = false;
+  boxImageDragState = null;
+  if ($("box-image-clear")) $("box-image-clear").disabled = !boxUploadedImageDraft;
+  if ($("box-image-status")) $("box-image-status").textContent = boxUploadedImageDraft
+    ? "Image preview restored for this session only. It will not be saved or exported."
+    : "No image uploaded.";
+}
+
+function patchBoxUploadedImageDom(panel) {
+  if (!boxUploadedImageDraft) return;
+  document.querySelectorAll(`#box-editor-preview .box-uploaded-image-target[data-box-image-panel="${panel}"]`).forEach(target => {
+    const panelX = Number(target.dataset.panelX);
+    const panelY = Number(target.dataset.panelY);
+    const panelWidth = Number(target.dataset.panelWidth);
+    const panelHeight = Number(target.dataset.panelHeight);
+    const frameWidth = Number(target.dataset.frameWidth);
+    const frameHeight = Number(target.dataset.frameHeight);
+    const position = boxImagePositions[panel];
+    const x = panelX + position.x * panelWidth - frameWidth / 2;
+    const y = panelY + position.y * panelHeight - frameHeight / 2;
+    target.dataset.centerX = String(panelX + position.x * panelWidth);
+    target.dataset.centerY = String(panelY + position.y * panelHeight);
+    target.querySelector("image")?.setAttribute("x", x.toFixed(2));
+    target.querySelector("image")?.setAttribute("y", y.toFixed(2));
+    target.querySelector(".box-uploaded-image-frame")?.setAttribute("x", x.toFixed(2));
+    target.querySelector(".box-uploaded-image-frame")?.setAttribute("y", y.toFixed(2));
+  });
+}
+
+function renderBoxUploadedImageOverlay() {
+  if (!boxUploadedImageDraft) return;
+  const preview = $("box-editor-preview");
+  if (!preview) return;
+  const namespace = "http://www.w3.org/2000/svg";
+  preview.querySelectorAll("svg.box-template-page").forEach(page => {
+    const faces = [...page.querySelectorAll("rect.panel:not(.side-panel)")];
+    faces.forEach((face, index) => {
+      const panel = index === 0 ? "front" : "back";
+      const panelX = Number(face.getAttribute("x"));
+      const panelY = Number(face.getAttribute("y"));
+      const panelWidth = Number(face.getAttribute("width"));
+      const panelHeight = Number(face.getAttribute("height"));
+      const frameWidth = panelWidth * 0.58;
+      const frameHeight = panelHeight * 0.46;
+      const position = boxImagePositions[panel];
+      const x = panelX + position.x * panelWidth - frameWidth / 2;
+      const y = panelY + position.y * panelHeight - frameHeight / 2;
+      const target = document.createElementNS(namespace, "g");
+      target.setAttribute("class", "box-uploaded-image-target");
+      target.dataset.boxImagePanel = panel;
+      target.dataset.panelX = String(panelX);
+      target.dataset.panelY = String(panelY);
+      target.dataset.panelWidth = String(panelWidth);
+      target.dataset.panelHeight = String(panelHeight);
+      target.dataset.frameWidth = String(frameWidth);
+      target.dataset.frameHeight = String(frameHeight);
+      target.dataset.centerX = String(panelX + position.x * panelWidth);
+      target.dataset.centerY = String(panelY + position.y * panelHeight);
+
+      const image = document.createElementNS(namespace, "image");
+      image.setAttribute("href", boxUploadedImageDraft.img);
+      image.setAttribute("x", x.toFixed(2));
+      image.setAttribute("y", y.toFixed(2));
+      image.setAttribute("width", frameWidth.toFixed(2));
+      image.setAttribute("height", frameHeight.toFixed(2));
+      image.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      image.setAttribute("pointer-events", "none");
+      image.setAttribute("aria-label", `Uploaded preview image on ${panel} panel`);
+
+      const frame = document.createElementNS(namespace, "rect");
+      frame.setAttribute("class", "box-uploaded-image-frame");
+      frame.setAttribute("x", x.toFixed(2));
+      frame.setAttribute("y", y.toFixed(2));
+      frame.setAttribute("width", frameWidth.toFixed(2));
+      frame.setAttribute("height", frameHeight.toFixed(2));
+      frame.setAttribute("fill", "transparent");
+      frame.setAttribute("pointer-events", "none");
+      target.append(image, frame);
+
+      const parent = face.parentElement;
+      const anchor = parent.querySelector(".box-stamp-target, line.fold, path.cut, text.label");
+      parent.insertBefore(target, anchor || null);
+    });
+  });
 }
 
 function readSettings() {
@@ -1512,8 +1692,8 @@ function bindHistoryControlEvents() {
     ["box-gradient-mode", "change box gradient style"],
     ["box-gradient-angle", "change box gradient angle"],
     ["box-gradient-spread", "change box gradient spread"],
-    ["box-border-color", "change box panel border colour"],
-    ["box-border-width", "change box panel border width"],
+    ["box-paper-pattern", "change box paper pattern"],
+    ["box-paper-pattern-opacity", "change box paper pattern strength"],
     ["box-stamp-color", "change shared box stamp ink"]
   ]) controls.set(id, label);
   for (const key of CUSTOM_FIELDS) controls.set("ct_" + key, `change custom ${key} colour`);
@@ -2212,6 +2392,7 @@ function initVisualSelectPickers() {
   mountVisualSwatchSelect($("pv-paper-pattern"), { kind: "pattern", allowSameAsSheet: true, allowKeepMixed: false, columns: 3 });
 
   mountVisualSwatchSelect($("card-back-paper-pattern"), { kind: "pattern", allowSameAsSheet: true, allowKeepMixed: false, columns: 3 });
+  mountVisualSwatchSelect($("box-paper-pattern"), { kind: "pattern", allowSameAsSheet: false, allowKeepMixed: false, columns: 3 });
   mountVisualSwatchSelect($("card-back-border-style"), { kind: "border", allowSameAsSheet: true, allowKeepMixed: false, columns: 4 });
   mountVisualSwatchSelect($("card-back-stamp-shape"), { kind: "stamp", allowSameAsSheet: true, allowKeepMixed: false, columns: 4 });
 }
@@ -4585,7 +4766,7 @@ function resetBackSettings() {
 }
 
 function switchBoxEditorTab(tab) {
-  const target = ["bg", "border", "stamp"].includes(tab) ? tab : "bg";
+  const target = ["bg", "pattern", "image", "stamp"].includes(tab) ? tab : "bg";
   document.querySelectorAll("#box-editor-tabs [data-box-tab]").forEach(button => {
     const active = button.dataset.boxTab === target;
     button.setAttribute("aria-selected", String(active));
@@ -4600,11 +4781,15 @@ function refreshBoxCustomizerPreview() {
   const modal = $("box-editor");
   if (!modal || modal.hidden) return;
   modal.classList.toggle("is-moving-stamps", boxMoveStampsMode);
+  modal.classList.toggle("is-moving-image", boxMoveImageMode);
   const generated = createBoxTemplatePages(
     studioState.settings.cardSize,
     studioState.settings.cardOrientation,
     studioState.settings.boxTemplate,
-    { interactive: boxMoveStampsMode }
+    {
+      interactive: boxMoveStampsMode,
+      hidePanelLabels: Boolean(boxUploadedImageDraft)
+    }
   );
   const valid = isValidBoxTargetCount($("box-target-cards")?.value, generated.dimensions.maxCards);
   const pages = valid ? generated.pages : [];
@@ -4613,6 +4798,7 @@ function refreshBoxCustomizerPreview() {
     preview.innerHTML = pages.length
       ? scopePreviewSvgIds(pages.join(""), "box-editor-")
       : `<p class="hint box-preview-empty">This target does not fit on the supported A4 template. Reduce the card count to ${generated.dimensions.maxCards} or less.</p>`;
+    renderBoxUploadedImageOverlay();
   }
   if ($("box-editor-pages")) {
     $("box-editor-pages").textContent = pages.length
@@ -4624,6 +4810,12 @@ function refreshBoxCustomizerPreview() {
     moveButton.disabled = !pages.length || !studioState.settings.boxTemplate.appearance.stamps.length;
     moveButton.setAttribute("aria-pressed", String(boxMoveStampsMode));
     moveButton.classList.toggle("is-active", boxMoveStampsMode);
+  }
+  const imageMoveButton = $("box-move-image");
+  if (imageMoveButton) {
+    imageMoveButton.disabled = !pages.length || !boxUploadedImageDraft;
+    imageMoveButton.setAttribute("aria-pressed", String(boxMoveImageMode));
+    imageMoveButton.classList.toggle("is-active", boxMoveImageMode);
   }
 }
 
@@ -4638,9 +4830,16 @@ function openBoxCustomizer() {
   );
   if (!studioState.settings.boxTemplateEnabled
     || !isValidBoxTargetCount($("box-target-cards")?.value, generated.dimensions.maxCards)) return;
+  syncBoxAppearanceControls(studioState.settings.boxTemplate);
   boxEditorPreviousFocus = document.activeElement;
   boxEditorEntrySnapshot = normalizeBoxTemplateSettings(studioState.settings.boxTemplate);
+  boxEditorEntryImageSnapshot = snapshotBoxImageDraft();
+  if ($("box-image-clear")) $("box-image-clear").disabled = !boxUploadedImageDraft;
+  if ($("box-image-status")) $("box-image-status").textContent = boxUploadedImageDraft
+    ? "Image preview is available for this session only. It will not be saved or exported."
+    : "No image uploaded.";
   boxMoveStampsMode = false;
+  boxMoveImageMode = false;
   switchBoxEditorTab("bg");
   const scroller = document.querySelector("#box-editor-controls .pv-editor-scroll");
   if (scroller) scroller.scrollTop = 0;
@@ -4655,13 +4854,18 @@ function closeBoxCustomizer() {
   if (!modal) return;
   modal.hidden = true;
   boxMoveStampsMode = false;
+  boxMoveImageMode = false;
   boxStampDragState = null;
+  boxImageDragState = null;
   boxEditorEntrySnapshot = null;
+  boxEditorEntryImageSnapshot = null;
   $("box-editor-preview")?.replaceChildren();
   if (boxEditorPreviousFocus?.isConnected) boxEditorPreviousFocus.focus();
 }
 
 function cancelBoxCustomizer() {
+  const imageChanged = boxImageDraftChanged(boxEditorEntryImageSnapshot);
+  restoreBoxImageDraft(boxEditorEntryImageSnapshot);
   if (boxEditorEntrySnapshot) {
     const current = normalizeBoxTemplateSettings(studioState.settings.boxTemplate);
     if (JSON.stringify(current) !== JSON.stringify(boxEditorEntrySnapshot)) {
@@ -4672,6 +4876,7 @@ function cancelBoxCustomizer() {
       message("Cancelled box customisation.");
     }
   }
+  if (imageChanged && $("box-image-status")) $("box-image-status").textContent = "Cancelled image preview changes.";
   closeBoxCustomizer();
 }
 
@@ -4822,6 +5027,16 @@ function bindEvents() {
     recordDiscrete("toggle box panel gradients");
     scheduleRender();
   });
+  $("box-same-colors")?.addEventListener("change", () => {
+    enableLinkedBoxColors();
+    render();
+    recordDiscrete("toggle shared box colours");
+  });
+  $("box-front-color")?.addEventListener("input", event => {
+    if (!$("box-same-colors")?.checked || !$("box-back-color")) return;
+    $("box-back-color").value = event.target.value;
+    syncColorHexFields($("box-back-color").parentElement?.parentElement || document);
+  });
   $("box-gradient-angle")?.addEventListener("input", event => {
     if ($("box-gradient-angle-value")) $("box-gradient-angle-value").textContent = `${event.target.value}°`;
   });
@@ -4836,6 +5051,10 @@ function bindEvents() {
       blendColors: blendHex,
       onSelect: () => renderBoxGradientSlider(panel),
       onChange: ({ action, rebuildSwatches, index }) => {
+        if (action === "add") {
+          const model = ensureBoxGradientDraft()[panel];
+          syncLinkedBoxGradientStops(panel, action, index, model.stops[index]);
+        }
         renderBoxGradientSlider(panel, { rebuildSwatches });
         scheduleRender();
         if (action === "add") recordDiscrete(`add ${panel} box gradient stop`);
@@ -4854,6 +5073,8 @@ function bindEvents() {
       const model = ensureBoxGradientDraft()[panel];
       if (!/^#[\da-f]{6}$/i.test(input.value) || !model.stops[index]) return;
       model.stops[index] = input.value.toLowerCase();
+      syncLinkedBoxGradientStops(panel, "color", index, model.stops[index]);
+      renderBoxGradientSlider(panel);
       scheduleRender();
       recordContinuous(`change ${panel} box gradient stop`, `setting:box-${panel}-gradient-stop:${index}`);
     });
@@ -4870,6 +5091,7 @@ function bindEvents() {
       const offset = Math.round((model.offsets[insertAfter] + model.offsets[insertAfter + 1]) / 2);
       model.stops.splice(insertAfter + 1, 0, color);
       model.offsets.splice(insertAfter + 1, 0, offset);
+      syncLinkedBoxGradientStops(panel, "add", insertAfter + 1, color);
       boxActiveGradientStops[panel] = insertAfter + 1;
       renderBoxGradientSlider(panel, { rebuildSwatches: true });
       render();
@@ -4881,6 +5103,7 @@ function bindEvents() {
       const index = Math.max(0, Math.min(model.stops.length - 1, boxActiveGradientStops[panel]));
       model.stops.splice(index, 1);
       model.offsets.splice(index, 1);
+      syncLinkedBoxGradientStops(panel, "remove", index);
       boxActiveGradientStops[panel] = Math.max(0, Math.min(model.stops.length - 1, index));
       renderBoxGradientSlider(panel, { rebuildSwatches: true });
       render();
@@ -4891,10 +5114,10 @@ function bindEvents() {
     renderBoxGradientSlider("front");
     renderBoxGradientSlider("back");
   });
-  $("box-border-width")?.addEventListener("input", event => {
-    if ($("box-border-width-value")) $("box-border-width-value").textContent = `${Number(event.target.value).toFixed(1)} mm`;
+  $("box-paper-pattern-opacity")?.addEventListener("input", event => {
+    if ($("box-paper-pattern-opacity-value")) $("box-paper-pattern-opacity-value").textContent = `${event.target.value}%`;
   });
-  ["marks", "bleed", "card-back", "nfc", "punch", "tpl", "box-template", "box-gradient-mode", "regmarks", "sauto", "corner-hw", "design-badge", "design-badge-washed", "design-tear", "design-notches", "design-filter", "design-center", "design-halftone", "nfc-platform", "grad-mode", "sfont", "paper-pattern"].forEach(id => $(id)?.addEventListener("change", scheduleRender));
+  ["marks", "bleed", "card-back", "nfc", "punch", "tpl", "box-template", "box-gradient-mode", "box-paper-pattern", "regmarks", "sauto", "corner-hw", "design-badge", "design-badge-washed", "design-tear", "design-notches", "design-filter", "design-center", "design-halftone", "nfc-platform", "grad-mode", "sfont", "paper-pattern"].forEach(id => $(id)?.addEventListener("change", scheduleRender));
   $("paper-pattern-opacity")?.addEventListener("input", event => {
     if ($("paper-pattern-opacity-val")) $("paper-pattern-opacity-val").textContent = `${event.target.value}%`;
     scheduleRender();
@@ -4914,6 +5137,39 @@ function bindEvents() {
   $("box-move-stamps")?.addEventListener("click", () => {
     if (!studioState.settings.boxTemplate.appearance.stamps.length) return;
     boxMoveStampsMode = !boxMoveStampsMode;
+    if (boxMoveStampsMode) boxMoveImageMode = false;
+    refreshBoxCustomizerPreview();
+  });
+  $("box-move-image")?.addEventListener("click", () => {
+    if (!boxUploadedImageDraft) return;
+    boxMoveImageMode = !boxMoveImageMode;
+    if (boxMoveImageMode) boxMoveStampsMode = false;
+    refreshBoxCustomizerPreview();
+  });
+  $("box-image-upload")?.addEventListener("click", () => $("box-image-file")?.click());
+  $("box-image-file")?.addEventListener("change", async event => {
+    const input = event.target;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if ($("box-image-status")) $("box-image-status").textContent = "Loading image for preview…";
+    try {
+      boxUploadedImageDraft = await processImageFile(file);
+      boxImagePositions = { front: { x: 0.5, y: 0.5 }, back: { x: 0.5, y: 0.5 } };
+      boxMoveImageMode = false;
+      if ($("box-image-clear")) $("box-image-clear").disabled = false;
+      if ($("box-image-status")) $("box-image-status").textContent = `${file.name} loaded for this session only. It will not be saved or exported.`;
+      refreshBoxCustomizerPreview();
+    } catch (error) {
+      if ($("box-image-status")) $("box-image-status").textContent = error instanceof Error ? error.message : "Could not load the image.";
+    }
+  });
+  $("box-image-clear")?.addEventListener("click", () => {
+    boxUploadedImageDraft = null;
+    boxImagePositions = { front: { x: 0.5, y: 0.5 }, back: { x: 0.5, y: 0.5 } };
+    boxMoveImageMode = false;
+    $("box-image-clear").disabled = true;
+    if ($("box-image-status")) $("box-image-status").textContent = "No image uploaded.";
     refreshBoxCustomizerPreview();
   });
   ["csize", "corient", "vc-badge"].forEach(id => $(id)?.addEventListener("change", () => {
@@ -7233,6 +7489,39 @@ function bindEvents() {
     };
   });
 
+  $("box-editor-preview")?.addEventListener("pointerdown", event => {
+    if (!boxMoveImageMode || !boxUploadedImageDraft) return;
+    const target = event.target.closest?.(".box-uploaded-image-target");
+    if (!target) return;
+    const svg = target.ownerSVGElement;
+    const matrix = svg?.getScreenCTM();
+    if (!matrix) return;
+    event.preventDefault();
+    const inverse = matrix.inverse();
+    const pointer = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+    const panel = target.dataset.boxImagePanel;
+    const panelX = Number(target.dataset.panelX);
+    const panelY = Number(target.dataset.panelY);
+    const panelWidth = Number(target.dataset.panelWidth);
+    const panelHeight = Number(target.dataset.panelHeight);
+    const centerX = Number(target.dataset.centerX);
+    const centerY = Number(target.dataset.centerY);
+    target.setPointerCapture?.(event.pointerId);
+    boxImageDragState = {
+      pointerId: event.pointerId,
+      panel,
+      inverse,
+      offsetX: centerX - pointer.x,
+      offsetY: centerY - pointer.y,
+      panelX,
+      panelY,
+      panelWidth,
+      panelHeight,
+      frameWidth: Number(target.dataset.frameWidth),
+      frameHeight: Number(target.dataset.frameHeight)
+    };
+  });
+
   bindCardStageInteractions($("sheets"));
   bindCardStageInteractions($("pvi"));
 
@@ -7261,6 +7550,26 @@ function bindEvents() {
       updateCard(pinchState.index, { zm: nextZm, px, py });
       recordContinuous("zoom and pan card photo", `card:${pinchState.index}:photo-pinch`);
       patchLivePhotoDom(pinchState.index, px, py, box, pinchState.isPolaroid, true);
+      return;
+    }
+
+    if (boxImageDragState) {
+      if (event.pointerId !== boxImageDragState.pointerId) return;
+      const state = boxImageDragState;
+      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(state.inverse);
+      const centerX = Math.max(
+        state.panelX + state.frameWidth / 2,
+        Math.min(state.panelX + state.panelWidth - state.frameWidth / 2, point.x + state.offsetX)
+      );
+      const centerY = Math.max(
+        state.panelY + state.frameHeight / 2,
+        Math.min(state.panelY + state.panelHeight - state.frameHeight / 2, point.y + state.offsetY)
+      );
+      boxImagePositions[state.panel] = {
+        x: (centerX - state.panelX) / state.panelWidth,
+        y: (centerY - state.panelY) / state.panelHeight
+      };
+      patchBoxUploadedImageDom(state.panel);
       return;
     }
 
@@ -7360,6 +7669,10 @@ function bindEvents() {
       render();
       return;
     }
+    if (boxImageDragState && event.pointerId === boxImageDragState.pointerId) {
+      boxImageDragState = null;
+      return;
+    }
     if (boxStampDragState && event.pointerId === boxStampDragState.pointerId) {
       const { index, mode, moved } = boxStampDragState;
       boxStampDragState = null;
@@ -7417,6 +7730,7 @@ function populateInspectorSelects() {
   if ($("paper-pattern") && !$("paper-pattern").options.length) $("paper-pattern").innerHTML = patOpts;
   if ($("insp-paper-pattern") && !$("insp-paper-pattern").options.length) $("insp-paper-pattern").innerHTML = inspPatOpts;
   if ($("card-back-paper-pattern") && !$("card-back-paper-pattern").options.length) $("card-back-paper-pattern").innerHTML = inspPatOpts;
+  if ($("box-paper-pattern") && !$("box-paper-pattern").options.length) $("box-paper-pattern").innerHTML = patOpts;
   if ($("card-back-border-style") && !$("card-back-border-style").options.length) $("card-back-border-style").innerHTML = borderOpts;
   if ($("card-back-stamp-shape") && !$("card-back-stamp-shape").options.length) {
     const backStampOpts = [["", "Same as sheet"], ["none", "No stamp"], ...Object.keys(STAMPS).map(key => [key, STAMPS[key].name || (key[0].toUpperCase() + key.slice(1))])]

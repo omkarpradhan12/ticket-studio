@@ -1,53 +1,20 @@
 // Core SVG Card, Stamp, Frame, Texture, Cut-Template & Cutter Renderer
-import { THEMES, TF, lum, hslLum, mix } from "./themes.js?v=phase12b-fix1";
-import { hsl } from "./image-utils.js?v=phase12b-fix1";
-import { hasBorderOverrides, renderBorder, resolveBorderConfig } from "./borders.mjs?v=phase12b-fix1";
-import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=phase12b-fix1";
-import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase12b-fix1";
-import { renderQrSvgMarkup } from "./qr.mjs?v=phase12b-fix1";
-import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12b-fix1";
-import { renderGradientDefinition, renderGradientWaveOverlay } from "./gradient-renderer.mjs?v=phase12b-fix1";
+import { THEMES, TF, lum, hslLum, mix } from "./themes.js?v=phase12c";
+import { hsl } from "./image-utils.js?v=phase12c";
+import { hasBorderOverrides, renderBorder, resolveBorderConfig } from "./borders.mjs?v=phase12c";
+import { normalizeCornerHardware, renderCornerHardware } from "./corners.mjs?v=phase12c";
+import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTransform, sanitizeExtraStamps } from "./stamps.mjs?v=phase12c";
+import { renderQrSvgMarkup } from "./qr.mjs?v=phase12c";
+import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c";
+import { renderGradientDefinition, renderGradientWaveOverlay } from "./gradient-renderer.mjs?v=phase12c";
+import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c";
 
 export { SKINDS, STAMPS };
 export { SIZES, isVisitingSize };
+export { PAPER_PATTERNS };
 
 export const CW = 170;
-export const PAPER_PATTERNS = Object.freeze([
-  { id: "none", name: "None" },
-  { id: "wave", name: "Waves" },
-  { id: "halftone", name: "Halftone" },
-  { id: "hatching", name: "Hatching" },
-  { id: "crosshatch", name: "Crosshatch" },
-  { id: "linen", name: "Linen" },
-  { id: "stripes", name: "Stripes" },
-  { id: "grid", name: "Grid" },
-  { id: "herringbone", name: "Chevron" }
-]);
 const VALID_PAPER_PATTERNS = new Set(PAPER_PATTERNS.map(p => p.id));
-
-function paperPatternMarkup(patternId, pid, strokeCol, strokeScale = 1) {
-  const sw = (w) => (w * strokeScale).toFixed(2);
-  switch (patternId) {
-    case "wave":
-      return `<pattern id="${pid}" width="18" height="8" patternUnits="userSpaceOnUse"><path d="M0 4Q4.5 1 9 4T18 4" fill="none" stroke="${strokeCol}" stroke-width="${sw(.45)}"/></pattern>`;
-    case "halftone":
-      return `<pattern id="${pid}" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="${sw(.72)}" fill="${strokeCol}"/><circle cx="4.5" cy="4.5" r="${sw(.72)}" fill="${strokeCol}"/></pattern>`;
-    case "hatching":
-      return `<pattern id="${pid}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 3H6" stroke="${strokeCol}" stroke-width="${sw(.42)}" fill="none"/></pattern>`;
-    case "crosshatch":
-      return `<pattern id="${pid}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 3.5H7M3.5 0V7" stroke="${strokeCol}" stroke-width="${sw(.38)}" fill="none"/></pattern>`;
-    case "linen":
-      return `<pattern id="${pid}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 2H4M4 6H8M2 4V8M6 0V4" stroke="${strokeCol}" stroke-width="${sw(.45)}" fill="none" stroke-linecap="square"/></pattern>`;
-    case "stripes":
-      return `<pattern id="${pid}" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M2.5 0V5" stroke="${strokeCol}" stroke-width="${sw(.42)}" fill="none"/></pattern>`;
-    case "grid":
-      return `<pattern id="${pid}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M8 0H0V8" stroke="${strokeCol}" stroke-width="${sw(.35)}" fill="none"/></pattern>`;
-    case "herringbone":
-      return `<pattern id="${pid}" width="10" height="8" patternUnits="userSpaceOnUse"><path d="M0 6L5 2L10 6" stroke="${strokeCol}" stroke-width="${sw(.45)}" fill="none" stroke-linejoin="round"/></pattern>`;
-    default:
-      return "";
-  }
-}
 
 export function renderPaperPatternSwatchSvg(patternId, theme = {}, scope = "sw") {
   const bg = theme.bg || "#f2eadb";
@@ -57,7 +24,7 @@ export function renderPaperPatternSwatchSvg(patternId, theme = {}, scope = "sw")
   if (patternId === "none" || !VALID_PAPER_PATTERNS.has(patternId)) {
     return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true"><rect width="48" height="34" rx="3" fill="${bg}"/><path d="M12 25L36 9" stroke="${strokeCol}" stroke-opacity=".45" stroke-width="1.4" stroke-dasharray="3 2.5"/></svg>`;
   }
-  const def = paperPatternMarkup(patternId, pid, strokeCol, 1.5);
+  const def = renderPaperPatternMarkup(patternId, pid, strokeCol, 1.5);
   return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true"><defs>${def}</defs><rect width="48" height="34" rx="3" fill="${bg}"/><rect width="48" height="34" rx="3" fill="url(#${pid})" opacity=".65"/></svg>`;
 }
 
@@ -69,7 +36,7 @@ function renderPaperPatternBg({ uid, CW, CH, bl = 0, bgHex = "#f2eadb", paperPat
   const patCol = dkp ? "#ffffff" : "#261b12";
   const bx = -bl, by = -bl, bw = CW + 2 * bl, bh = CH + 2 * bl;
   return {
-    def: paperPatternMarkup(pat, `ppat${uid}`, patCol),
+    def: renderPaperPatternMarkup(pat, `ppat${uid}`, patCol),
     overlay: `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="url(#ppat${uid})" opacity="${(patOp / 100 * 0.42).toFixed(2)}" pointer-events="none"/>`
   };
 }

@@ -8683,6 +8683,7 @@ details.sec > summary {
 
   #box-editor.pv-modal .pv-preview-meta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
@@ -8690,6 +8691,7 @@ details.sec > summary {
 
   #box-editor.pv-modal .pv-preview-hint {
     margin: 0;
+    flex: 1 1 100%;
   }
 
   #box-editor.pv-modal #box-editor-controls.pv-editor {
@@ -8843,6 +8845,24 @@ details.sec > summary {
     cursor: crosshair;
     pointer-events: all;
     vector-effect: non-scaling-stroke;
+    touch-action: none;
+  }
+
+  #box-editor .box-uploaded-image-frame {
+    fill: transparent;
+    stroke: transparent;
+    pointer-events: none;
+  }
+
+  #box-editor.is-moving-image .box-uploaded-image-target {
+    cursor: move;
+  }
+
+  #box-editor.is-moving-image .box-uploaded-image-frame {
+    stroke: var(--accent);
+    stroke-width: 1.2;
+    stroke-dasharray: 3 2;
+    pointer-events: all;
     touch-action: none;
   }
 

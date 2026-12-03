@@ -2,8 +2,8 @@
 
 ## Resume status
 - Current branch: `feature/box-template`
-- Current phase: **Phase 12B Complete** (optional panel colours/gradients/borders and mirrored editable stamps, capped at 12; `?v=phase12b-fix1`).
-- Next step: owner review before beginning another phase.
+- Current phase: **Phase 12C Implemented** (linked/separate panel colours, paper patterns, and session-only draggable image preview; `?v=phase12c`).
+- Next step: owner manual testing. Automated test cases were not run as requested.
 
 ## Task conventions
 - Status values: `todo`, `in_progress`, `done`, `blocked`, `not an issue`.
@@ -81,6 +81,7 @@
 | P11-02 | Embedding CORS-blocked images in JSON exports | L | high | done | f2bdfc9 | The local server fetches approved HTTPS AudioDB/iTunes image hosts with redirect, MIME/signature, timeout, 8 MiB per-image, 32 MiB raw aggregate, and 300 URL limits. JSON export embeds fetched images, retains source URLs, reports external fallbacks, and enforces a 45 MiB final JSON cap. `?v=phase11b`. |
 | P12-01 | Generating A4 box dieline and GSM capacity estimate | M | medium | done | - | Single in-sheet toggle beside Cut template; target-count sizing; one A4 page when it fits, otherwise two joinable portrait sections; 100–700 gsm estimate; SVG/PNG/PDF/print; `?v=phase12a-fix3`. |
 | P12-02 | Customizing box panels and stamps | M | medium | done | - | Optional front/back solid or gradient fills, shared border colour/width, validated hex companions, and a shared editable stamp set mirrored on both panels (12 maximum). Backward-compatible optional settings; `?v=phase12b-fix1`. |
+| P12-03 | Linking box colours and adding patterns/image preview | M | medium | in_progress | - | Same/separate front/back solid and gradient-stop colours (stop positions stay independent); shared paper-pattern picker on printable faces; removed box-border controls but retained legacy rendering; uploaded image is mirrored and independently draggable in the modal preview only, excluded from saved data and exports. Shared gradient slider reused from Theme Studio; cache token `?v=phase12c`. Owner manual verification is pending; automated tests were intentionally not run. |
 
 ## Known issue disposition
 - Phase 3 verified and addressed B4, B5, B14, and U1-U8 at desktop and 390px. U6's Surprise me/search controls are intentionally disabled placeholders for Phases 8-9.

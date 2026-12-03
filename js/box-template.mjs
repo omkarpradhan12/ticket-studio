@@ -1,11 +1,13 @@
-import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12b-fix1";
-import { normalizeExtraStamp, renderStampMarkup } from "./stamps.mjs?v=phase12b-fix1";
-import { renderBoxPanelGradient } from "./gradient-renderer.mjs?v=phase12b-fix1";
+import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c";
+import { normalizeExtraStamp, renderStampMarkup } from "./stamps.mjs?v=phase12c";
+import { renderBoxPanelGradient } from "./gradient-renderer.mjs?v=phase12c";
+import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c";
 
 export const BOX_TEMPLATE_STAMP_MAX = 12;
 
 const BOX_TEMPLATE_APPEARANCE_DEFAULTS = Object.freeze({
   useGradient: false,
+  samePanelColors: false,
   frontColor: "#ffffff",
   frontGradientColor: "#f5a623",
   frontGradientStops: Object.freeze(["#ffffff", "#f5a623"]),
@@ -17,6 +19,8 @@ const BOX_TEMPLATE_APPEARANCE_DEFAULTS = Object.freeze({
   gradientMode: "linear",
   gradientAngle: 0,
   gradientSpread: 100,
+  paperPattern: "none",
+  paperPatternOpacity: 24,
   borderColor: "#adb5bd",
   borderWidth: 0.2,
   stampColor: "#d9322f",
@@ -37,6 +41,7 @@ const BOX_JOIN_TAB_MM = 12;
 const BOX_PAGE_HEADER_MM = 10;
 const BOX_PAGE_FOOTER_MM = 14;
 const MAX_BOX_TARGET_CARDS = 500;
+const VALID_BOX_PATTERNS = new Set(PAPER_PATTERNS.map(pattern => pattern.id));
 const BOX_PAGE_LANDSCAPE = Object.freeze({ widthMm: 297, heightMm: 210, orientation: "landscape" });
 const BOX_PAGE_PORTRAIT = Object.freeze({ widthMm: 210, heightMm: 297, orientation: "portrait" });
 const BOX_STAMP_POSITIONS = [
@@ -74,6 +79,33 @@ function boxGradientOffsets(raw, count) {
   });
 }
 
+function boxColorLuminance(hex) {
+  const channels = [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255);
+  const linear = channels.map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+}
+
+function renderBoxPatternLayer({ appearance, path, pageKey, viewBoxX, sectionWidthMm, flatHeightMm, bodyTop, bodyBottom, frontEnd, isBackSection }) {
+  const pattern = appearance.paperPattern;
+  const opacity = Math.max(0, Math.min(100, Number(appearance.paperPatternOpacity) || 0));
+  if (!VALID_BOX_PATTERNS.has(pattern) || pattern === "none" || opacity <= 0) return { definitions: "", overlay: "" };
+
+  const frontBase = appearance.useGradient ? appearance.frontGradientStops[0] : appearance.frontColor;
+  const backBase = appearance.useGradient ? appearance.backGradientStops[0] : appearance.backColor;
+  const patternColor = (boxColorLuminance(frontBase) + boxColorLuminance(backBase)) / 2 < 0.45
+    ? "#ffffff"
+    : "#261b12";
+  const patternId = `box-${pageKey}-paper-pattern`;
+  const clipId = `box-${pageKey}-printable-faces`;
+  const glueTabHole = `M 0 ${bodyTop} L ${BOX_GLUE_TAB_MM} ${bodyTop} L ${BOX_GLUE_TAB_MM} ${bodyBottom} L 0 ${bodyBottom} Z`;
+  const joinTabHole = isBackSection
+    ? `M ${frontEnd} ${bodyTop} L ${frontEnd - BOX_JOIN_TAB_MM} ${bodyTop + 4} L ${frontEnd - BOX_JOIN_TAB_MM} ${bodyBottom - 4} L ${frontEnd} ${bodyBottom} Z`
+    : "";
+  const definitions = `${renderPaperPatternMarkup(pattern, patternId, patternColor)}<clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><path d="${path} ${glueTabHole} ${joinTabHole}" clip-rule="evenodd" fill-rule="evenodd"/></clipPath>`;
+  const overlay = `<rect x="${viewBoxX}" y="0" width="${sectionWidthMm}" height="${flatHeightMm}" fill="url(#${patternId})" opacity="${(opacity / 100 * 0.42).toFixed(2)}" clip-path="url(#${clipId})" pointer-events="none"/>`;
+  return { definitions, overlay };
+}
+
 export function sanitizeBoxTemplateStamps(rawList) {
   if (!Array.isArray(rawList)) return [];
   const stamps = [];
@@ -103,20 +135,30 @@ function normalizeBoxAppearance(raw) {
   const backColor = boxHex(source.backColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.backColor);
   const backGradientColor = boxHex(source.backGradientColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.backGradientColor);
   const frontGradientStops = boxGradientStops(source.frontGradientStops, [frontColor, frontGradientColor]);
-  const backGradientStops = boxGradientStops(source.backGradientStops, [backColor, backGradientColor]);
+  const samePanelColors = source.samePanelColors === true;
+  let backGradientStops = boxGradientStops(source.backGradientStops, [backColor, backGradientColor]);
+  if (samePanelColors) backGradientStops = frontGradientStops.slice();
+  const normalizedBackColor = samePanelColors ? frontColor : backColor;
+  const normalizedBackGradientColor = samePanelColors ? frontGradientStops[frontGradientStops.length - 1] : backGradientColor;
+  const patternOpacity = Number(source.paperPatternOpacity);
   return {
     useGradient: source.useGradient === true,
+    samePanelColors,
     frontColor,
     frontGradientColor,
     frontGradientStops,
     frontGradientStopOffsets: boxGradientOffsets(source.frontGradientStopOffsets, frontGradientStops.length),
-    backColor,
-    backGradientColor,
+    backColor: normalizedBackColor,
+    backGradientColor: normalizedBackGradientColor,
     backGradientStops,
     backGradientStopOffsets: boxGradientOffsets(source.backGradientStopOffsets, backGradientStops.length),
     gradientMode: gradientModes.includes(source.gradientMode) ? source.gradientMode : BOX_TEMPLATE_APPEARANCE_DEFAULTS.gradientMode,
     gradientAngle: Number.isFinite(angle) ? Math.round(Math.max(0, Math.min(360, angle))) : BOX_TEMPLATE_APPEARANCE_DEFAULTS.gradientAngle,
     gradientSpread: Number.isFinite(spread) ? Math.round(Math.max(10, Math.min(100, spread))) : BOX_TEMPLATE_APPEARANCE_DEFAULTS.gradientSpread,
+    paperPattern: VALID_BOX_PATTERNS.has(source.paperPattern) ? source.paperPattern : BOX_TEMPLATE_APPEARANCE_DEFAULTS.paperPattern,
+    paperPatternOpacity: Number.isFinite(patternOpacity)
+      ? Math.round(Math.max(0, Math.min(100, patternOpacity)))
+      : BOX_TEMPLATE_APPEARANCE_DEFAULTS.paperPatternOpacity,
     borderColor: boxHex(source.borderColor, BOX_TEMPLATE_APPEARANCE_DEFAULTS.borderColor),
     borderWidth: Number.isFinite(width)
       ? Math.round(Math.max(0, Math.min(3, width)) * 10) / 10
@@ -356,7 +398,7 @@ function renderBoxPanelStamps({ stamps, panel, pageKey, panelX, bodyTop, faceWid
   }).join("");
 }
 
-function renderBoxNet(dimensions, part = {}, { interactive = false } = {}) {
+function renderBoxNet(dimensions, part = {}, { interactive = false, hidePanelLabels = false } = {}) {
   const {
     depthMm,
     faceWidthMm,
@@ -395,9 +437,11 @@ function renderBoxNet(dimensions, part = {}, { interactive = false } = {}) {
   const notchRadiusX = (faceWidthMm * .14).toFixed(2);
   const notchEndX = (backStart + faceWidthMm * .64).toFixed(2);
   const pageKey = part.section || "single";
-  const appearanceCustomized = appearance.useGradient
+  const appearanceCustomized = hidePanelLabels
+    || appearance.useGradient
     || appearance.frontColor !== BOX_TEMPLATE_APPEARANCE_DEFAULTS.frontColor
     || appearance.backColor !== BOX_TEMPLATE_APPEARANCE_DEFAULTS.backColor
+    || (appearance.paperPattern !== "none" && appearance.paperPatternOpacity > 0)
     || appearance.borderColor !== BOX_TEMPLATE_APPEARANCE_DEFAULTS.borderColor
     || appearance.borderWidth !== BOX_TEMPLATE_APPEARANCE_DEFAULTS.borderWidth
     || appearance.stamps.length > 0;
@@ -466,12 +510,23 @@ function renderBoxNet(dimensions, part = {}, { interactive = false } = {}) {
   const backWaveClipId = `box-${pageKey}-back-wave-clip`;
   const frontSideWaveClipId = `box-${pageKey}-front-side-wave-clip`;
   const backSideWaveClipId = `box-${pageKey}-back-side-wave-clip`;
-  const gradientDefs = appearance.useGradient
-    ? `<defs>${frontGradient.definition}${backGradient.definition}${frontSideGradient.definition}${backSideGradient.definition}${wave
+  const paperPattern = renderBoxPatternLayer({
+    appearance,
+    path,
+    pageKey,
+    viewBoxX,
+    sectionWidthMm,
+    flatHeightMm,
+    bodyTop,
+    bodyBottom,
+    frontEnd,
+    isBackSection
+  });
+  const defsMarkup = appearance.useGradient || paperPattern.definitions
+    ? `<defs>${frontGradient?.definition || ""}${backGradient?.definition || ""}${frontSideGradient?.definition || ""}${backSideGradient?.definition || ""}${wave
       ? `<clipPath id="${frontWaveClipId}"><rect width="${faceWidthMm}" height="${faceHeightMm}"/></clipPath><clipPath id="${backWaveClipId}"><rect width="${faceWidthMm}" height="${faceHeightMm}"/></clipPath><clipPath id="${frontSideWaveClipId}"><rect width="${depthMm}" height="${faceHeightMm}"/></clipPath><clipPath id="${backSideWaveClipId}"><rect width="${depthMm}" height="${faceHeightMm}"/></clipPath>`
-      : ""}</defs>`
+      : ""}${paperPattern.definitions}</defs>\n  `
     : "";
-  const defsMarkup = gradientDefs ? `${gradientDefs}\n  ` : "";
   const panels = [
     renderBoxPanelRect(frontStart, bodyTop, faceWidthMm, faceHeightMm, appearance, "front", frontGradientId),
     renderBoxPanelRect(backStart, bodyTop, faceWidthMm, faceHeightMm, appearance, "back", backGradientId),
@@ -503,7 +558,7 @@ function renderBoxNet(dimensions, part = {}, { interactive = false } = {}) {
   <svg x="${offsetX.toFixed(2)}" y="${offsetY.toFixed(2)}" width="${sectionWidthMm}" height="${flatHeightMm}" viewBox="${viewBoxX} 0 ${sectionWidthMm} ${flatHeightMm}" overflow="hidden">
   ${defsMarkup}<g>
     <path class="guide" d="${path}"/>
-    ${panels}${waveOverlays}${stamps}
+    ${panels}${waveOverlays}${paperPattern.overlay}${stamps}
     ${line(BOX_GLUE_TAB_MM, bodyTop, backEnd, bodyTop)}
     ${line(BOX_GLUE_TAB_MM, bodyBottom, backEnd, bodyBottom)}
     ${line(frontStart, BOX_TUCK_MM, frontEnd, BOX_TUCK_MM)}

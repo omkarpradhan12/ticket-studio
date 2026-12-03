@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Concert-Ticket NFC Card Studio</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12b-fix1">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12c">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="css/tokens.css?v=phase12b-fix1">
-<link rel="stylesheet" href="css/app.css?v=phase12b-fix1">
+<link rel="stylesheet" href="css/tokens.css?v=phase12c">
+<link rel="stylesheet" href="css/app.css?v=phase12c">
 </head>
 <body class="editor-body">
 <header class="topbar">
@@ -2169,8 +2169,9 @@
       <div class="pv-preview-col">
         <div id="box-editor-preview"></div>
         <div class="pv-preview-meta">
-          <p class="hint pv-preview-hint">Changes preview on the dieline and carry through to export. The stamp layout is shared between both panels.</p>
+          <p class="hint pv-preview-hint">Panel colours and patterns export with the dieline. The uploaded image is a session-only preview and is not saved or exported.</p>
           <button class="g sm" id="box-move-stamps" type="button" aria-pressed="false" disabled><span data-icon="move"></span> Move stamps</button>
+          <button class="g sm" id="box-move-image" type="button" aria-pressed="false" disabled><span data-icon="move"></span> Move image</button>
         </div>
       </div>
 
@@ -2178,7 +2179,8 @@
         <div class="pv-editor-top">
           <div class="pv-tabs" id="box-editor-tabs" role="tablist" aria-label="Box editor sections">
             <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-bg" data-box-tab="bg" aria-selected="true" aria-controls="box-editor-panel-bg">Panels</button>
-            <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-border" data-box-tab="border" aria-selected="false" aria-controls="box-editor-panel-border">Border</button>
+            <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-pattern" data-box-tab="pattern" aria-selected="false" aria-controls="box-editor-panel-pattern">Pattern</button>
+            <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-image" data-box-tab="image" aria-selected="false" aria-controls="box-editor-panel-image">Image</button>
             <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-stamp" data-box-tab="stamp" aria-selected="false" aria-controls="box-editor-panel-stamp">Stamps</button>
           </div>
         </div>
@@ -2192,6 +2194,11 @@
                 <input type="checkbox" role="switch" class="switch-input" id="box-use-gradient" data-live>
                 <span class="switch-track" aria-hidden="true"></span>
                 <span class="switch-text">Use gradients on front and back</span>
+              </label>
+              <label class="switch-row">
+                <input type="checkbox" role="switch" class="switch-input" id="box-same-colors" data-live>
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="switch-text">Use the same colours on front and back</span>
               </label>
               <div class="pv-ed-grid">
                 <label><span>Front panel colour</span><input type="color" id="box-front-color" value="#ffffff" data-live></label>
@@ -2256,16 +2263,33 @@
             </section>
           </div>
 
-          <div class="pv-tab-panel" id="box-editor-panel-border" role="tabpanel" aria-labelledby="box-editor-tab-btn-border" data-box-panel="border" hidden>
+          <div class="pv-tab-panel" id="box-editor-panel-pattern" role="tabpanel" aria-labelledby="box-editor-tab-btn-pattern" data-box-panel="pattern" hidden>
             <section class="pv-section">
-              <div class="pv-section-head"><h3>Panel border</h3></div>
+              <div class="pv-section-head"><h3>Paper surface pattern</h3></div>
+              <p class="hint">The selected pattern covers all printable faces, including the panels, sides, lids, and flaps. Glue tabs and assembly guides stay clear.</p>
               <div class="pv-ed-grid">
-                <label><span>Border colour</span><input type="color" id="box-border-color" value="#adb5bd" data-live></label>
-                <label>
-                  <span class="lbl-row"><span>Border width</span><output id="box-border-width-value">0.2 mm</output></span>
-                  <input type="range" id="box-border-width" min="0" max="3" step="0.1" value="0.2" data-live>
+                <div class="fld w full visual-fld" data-keywords="box paper pattern wave halftone hatching crosshatch linen stripes grid chevron">
+                  <span>Pattern</span>
+                  <select id="box-paper-pattern" class="sr-only" tabindex="-1" aria-hidden="true" aria-label="Box paper pattern"></select>
+                </div>
+                <label class="full">
+                  <span class="lbl-row"><span>Pattern strength</span><output id="box-paper-pattern-opacity-value">24%</output></span>
+                  <input type="range" id="box-paper-pattern-opacity" min="0" max="100" step="2" value="24" data-live>
                 </label>
               </div>
+            </section>
+          </div>
+
+          <div class="pv-tab-panel" id="box-editor-panel-image" role="tabpanel" aria-labelledby="box-editor-tab-btn-image" data-box-panel="image" hidden>
+            <section class="pv-section">
+              <div class="pv-section-head"><h3>Uploaded image preview</h3></div>
+              <p class="hint">Upload one image to preview on both panels, then use Move image to position each copy. This image exists only in this browser session; it is not saved or included in exports.</p>
+              <input id="box-image-file" type="file" accept="image/*" hidden>
+              <div class="pv-ed-row">
+                <button class="g sm" id="box-image-upload" type="button">Upload image…</button>
+                <button class="g sm" id="box-image-clear" type="button" disabled>Remove image</button>
+              </div>
+              <p class="hint" id="box-image-status" aria-live="polite">No image uploaded.</p>
             </section>
           </div>
 
@@ -2518,6 +2542,6 @@
   </div>
 </div>
 
-<script type="module" src="js/app.js?v=phase12b-fix1"></script>
+<script type="module" src="js/app.js?v=phase12c"></script>
 </body>
 </html>
