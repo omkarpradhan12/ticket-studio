@@ -1,13 +1,13 @@
-import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase12c-fix1";
-import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12c-fix1";
-import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c-fix1";
-import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix1";
-import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c-fix1";
-import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c-fix1";
-import { FONTCSS, injectFonts } from "./fonts.js?v=phase12c-fix1";
-import { History } from "./history.mjs?v=phase12c-fix1";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12c-fix1";
-import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12c-fix1";
+import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase12c-fix2";
+import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12c-fix2";
+import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c-fix2";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix2";
+import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c-fix2";
+import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c-fix2";
+import { FONTCSS, injectFonts } from "./fonts.js?v=phase12c-fix2";
+import { History } from "./history.mjs?v=phase12c-fix2";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12c-fix2";
+import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12c-fix2";
 import {
   BORDER_STYLES,
   compactBorderOverrides,
@@ -20,7 +20,7 @@ import {
   sanitizeBorderPatch,
   saveBorderPresetsList,
   uniquePresetName
-} from "./borders.mjs?v=phase12c-fix1";
+} from "./borders.mjs?v=phase12c-fix2";
 import {
   EXTRA_STAMP_MAX,
   SKINDS,
@@ -42,7 +42,7 @@ import {
   saveStampPresetsList,
   snapStampNorm,
   uniqueStampPresetName
-} from "./stamps.mjs?v=phase12c-fix1";
+} from "./stamps.mjs?v=phase12c-fix2";
 import {
   MAX_CARDS_LIMIT,
   blendHex,
@@ -51,26 +51,26 @@ import {
   hslObjectToHex,
   normalizeHex,
   sanitizeCardStyleOverrides
-} from "./card-styles.mjs?v=phase12c-fix1";
+} from "./card-styles.mjs?v=phase12c-fix2";
 import {
   generateSeed,
   getSurprisePrefs,
   saveSurprisePrefs,
   surpriseCardsBatch
-} from "./randomiser.mjs?v=phase12c-fix1";
+} from "./randomiser.mjs?v=phase12c-fix2";
 import {
   cardSearchHaystack,
   debounce,
   filterCardIndices,
   formatSearchCount
-} from "./search.mjs?v=phase12c-fix1";
-import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12c-fix1";
+} from "./search.mjs?v=phase12c-fix2";
+import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12c-fix2";
 import {
   BOX_TEMPLATE_STAMP_MAX,
   createBoxTemplatePages,
   normalizeBoxTemplateSettings,
   sanitizeBoxTemplateStamps
-} from "./box-template.mjs?v=phase12c-fix1";
+} from "./box-template.mjs?v=phase12c-fix2";
 
 const MOUNT_NAMES = {
   "0": "Tape",
@@ -4666,7 +4666,6 @@ function refreshBoxCustomizerPreview() {
   const modal = $("box-editor");
   if (!modal || modal.hidden) return;
   modal.classList.toggle("is-moving-stamps", boxMoveStampsMode);
-  modal.classList.toggle("is-moving-image", boxMoveImageMode);
   const generated = createBoxTemplatePages(
     studioState.settings.cardSize,
     studioState.settings.cardOrientation,

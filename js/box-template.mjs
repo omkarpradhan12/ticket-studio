@@ -1,7 +1,7 @@
-import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c-fix1";
-import { normalizeExtraStamp, renderStampMarkup } from "./stamps.mjs?v=phase12c-fix1";
-import { renderBoxPanelGradient } from "./gradient-renderer.mjs?v=phase12c-fix1";
-import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c-fix1";
+import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c-fix2";
+import { normalizeExtraStamp, renderStampMarkup } from "./stamps.mjs?v=phase12c-fix2";
+import { renderBoxPanelGradient } from "./gradient-renderer.mjs?v=phase12c-fix2";
+import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c-fix2";
 
 export const BOX_TEMPLATE_STAMP_MAX = 12;
 

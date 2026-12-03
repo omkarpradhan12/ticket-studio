@@ -183,6 +183,7 @@ Optional/runtime fields: `iw`, `ih`, `zm`, `px`, `py`, plus optional styling fie
 - Adjustable box-border controls are no longer exposed. Existing optional border values remain accepted and rendered for backward compatibility.
 - Adding visual customization hides panel/side labels in the generated custom dieline.
 - The optional uploaded-image preview was removed at the owner's request; box artwork remains limited to the supported panel colours/gradients, paper patterns, and stamps.
+- The live customized dieline preview remains in the modal and is refreshed from `createBoxTemplatePages()`; only the image overlay/upload workflow was removed.
 - Manual owner testing remains pending. Automated test cases were intentionally not run for Phase 12C.
 
 ## 15. Other bugs and risks
