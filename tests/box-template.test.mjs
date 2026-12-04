@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import {
   BOX_TEMPLATE_STAMP_MAX,
+  BOX_TEMPLATE_STAMP_SCALE_MAX,
+  BOX_TEMPLATE_STAMP_SCALE_MIN,
   BOX_TEMPLATE_DEFAULTS,
+  clampBoxStampPosition,
   createBoxTemplatePages,
   estimateCardCaliperMm,
   estimateCardsInBox,
@@ -55,8 +58,15 @@ const sanitizedBoxStamps = sanitizeBoxTemplateStamps(Array.from({ length: 15 }, 
 assert.equal(sanitizedBoxStamps.length, BOX_TEMPLATE_STAMP_MAX);
 assert.equal(sanitizedBoxStamps[0].shape, "rect");
 assert.equal(sanitizedBoxStamps[0].fillMode, "outline");
-assert.equal(sanitizedBoxStamps[0].scale, 100);
+assert.equal(sanitizedBoxStamps[0].scale, 180);
 assert.deepEqual([sanitizedBoxStamps[0].x, sanitizedBoxStamps[0].y], [0.9, 0.1]);
+
+assert.deepEqual([BOX_TEMPLATE_STAMP_SCALE_MIN, BOX_TEMPLATE_STAMP_SCALE_MAX], [30, 300]);
+assert.deepEqual(
+  sanitizeBoxTemplateStamps([{ scale: 29 }, { scale: 300 }, { scale: 301 }]).map(stamp => stamp.scale),
+  [30, 300, 300]
+);
+assert.deepEqual(clampBoxStampPosition(0.25, 0.75, 300, 66, 92.3), { x: 0.5, y: 0.5 });
 
 assert.equal(estimateCardCaliperMm(100), 0.12);
 assert.equal(estimateCardCaliperMm(700), 0.87);

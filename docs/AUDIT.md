@@ -184,7 +184,9 @@ Optional/runtime fields: `iw`, `ih`, `zm`, `px`, `py`, plus optional styling fie
 - Adding visual customization hides panel/side labels in the generated custom dieline.
 - The optional uploaded-image preview was removed at the owner's request; box artwork remains limited to the supported panel colours/gradients, paper patterns, and stamps.
 - The live customized dieline preview remains in the modal and is refreshed from `createBoxTemplatePages()`; only the image overlay/upload workflow was removed.
-- Manual owner testing remains pending. Automated test cases were intentionally not run for Phase 12C.
+- Box stamp sizing now ranges from 30% to 300%, with new stamps starting at 100%; existing saved scales remain unchanged. Oversized stamps are centered consistently in preview and generated dielines.
+- Live browser testing confirmed box-stamp pointer dragging and rotation controls are operational when Move stamps is enabled; the reported disabled-drag issue was not reproduced.
+- Owner manual testing of the full Phase 12C customization workflow remains pending. The original Phase 12C automated tests were not run as requested; targeted box-template tests for the sizing follow-up passed.
 
 ## 15. Other bugs and risks
 - B1: title fitting will shrink long titles, but verify visual “touch/overflow” at all card sizes and real fonts.

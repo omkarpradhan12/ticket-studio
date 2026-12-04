@@ -1,13 +1,13 @@
-import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase12c-fix2";
-import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12c-fix2";
-import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c-fix2";
-import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix2";
-import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c-fix2";
-import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c-fix2";
-import { FONTCSS, injectFonts } from "./fonts.js?v=phase12c-fix2";
-import { History } from "./history.mjs?v=phase12c-fix2";
-import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12c-fix2";
-import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12c-fix2";
+import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase12c-fix3";
+import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12c-fix3";
+import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c-fix3";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix3";
+import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c-fix3";
+import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c-fix3";
+import { FONTCSS, injectFonts } from "./fonts.js?v=phase12c-fix3";
+import { History } from "./history.mjs?v=phase12c-fix3";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12c-fix3";
+import { attachColorHexFields, syncColorHexFields } from "./color-controls.mjs?v=phase12c-fix3";
 import {
   BORDER_STYLES,
   compactBorderOverrides,
@@ -20,7 +20,7 @@ import {
   sanitizeBorderPatch,
   saveBorderPresetsList,
   uniquePresetName
-} from "./borders.mjs?v=phase12c-fix2";
+} from "./borders.mjs?v=phase12c-fix3";
 import {
   EXTRA_STAMP_MAX,
   SKINDS,
@@ -42,7 +42,7 @@ import {
   saveStampPresetsList,
   snapStampNorm,
   uniqueStampPresetName
-} from "./stamps.mjs?v=phase12c-fix2";
+} from "./stamps.mjs?v=phase12c-fix3";
 import {
   MAX_CARDS_LIMIT,
   blendHex,
@@ -51,26 +51,30 @@ import {
   hslObjectToHex,
   normalizeHex,
   sanitizeCardStyleOverrides
-} from "./card-styles.mjs?v=phase12c-fix2";
+} from "./card-styles.mjs?v=phase12c-fix3";
 import {
   generateSeed,
   getSurprisePrefs,
   saveSurprisePrefs,
   surpriseCardsBatch
-} from "./randomiser.mjs?v=phase12c-fix2";
+} from "./randomiser.mjs?v=phase12c-fix3";
 import {
   cardSearchHaystack,
   debounce,
   filterCardIndices,
   formatSearchCount
-} from "./search.mjs?v=phase12c-fix2";
-import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12c-fix2";
+} from "./search.mjs?v=phase12c-fix3";
+import { bindGradientSliderBar, renderGradientSliderBar } from "./gradient-slider.mjs?v=phase12c-fix3";
 import {
+  BOX_TEMPLATE_STAMP_DEFAULT_SCALE,
   BOX_TEMPLATE_STAMP_MAX,
+  BOX_TEMPLATE_STAMP_SCALE_MAX,
+  BOX_TEMPLATE_STAMP_SCALE_MIN,
+  clampBoxStampPosition,
   createBoxTemplatePages,
   normalizeBoxTemplateSettings,
   sanitizeBoxTemplateStamps
-} from "./box-template.mjs?v=phase12c-fix2";
+} from "./box-template.mjs?v=phase12c-fix3";
 
 const MOUNT_NAMES = {
   "0": "Tape",
@@ -1217,6 +1221,7 @@ function renderExtraStampsEditor({
   labelPrefix = "Extra stamp",
   autoColorLabel = "Use card accent colour",
   includePosition = false,
+  minScale = 40,
   maxScale = 200,
   fillModeOptions = [
     { value: "inherit", label: "Inherit main" },
@@ -1240,8 +1245,20 @@ function renderExtraStampsEditor({
   const fillModeOptsHtml = fillModeOptions
     .map(option => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`)
     .join("");
+  const normalizeItem = (rawItem, index) => {
+    const item = normalizeExtraStamp(rawItem, index);
+    if (!item) return item;
+    const rawScale = rawItem?.scale;
+    const parsedScale = Number(rawScale);
+    return {
+      ...item,
+      scale: rawScale != null && Number.isFinite(parsedScale)
+        ? Math.round(Math.max(minScale, Math.min(maxScale, parsedScale)))
+        : Math.max(minScale, Math.min(maxScale, item.scale))
+    };
+  };
   list.forEach((rawItem, idx) => {
-    const item = normalizeExtraStamp(rawItem, idx);
+    const item = normalizeItem(rawItem, idx);
     const cardEl = document.createElement("div");
     cardEl.className = "extra-stamp-card";
     cardEl.innerHTML = `
@@ -1253,7 +1270,7 @@ function renderExtraStampsEditor({
         <label class="fld"><span>Shape</span><select data-xs-field="shape">${shapeOptsHtml}</select></label>
         <label class="fld"><span>Ink style</span><select data-xs-field="fillMode">${fillModeOptsHtml}</select></label>
         <label class="fld"><span>Year (opt)</span><input type="text" data-xs-field="year" placeholder="Blank" value="${escapeHtml(item.year || "")}"></label>
-        <label class="fld"><span class="lbl-row"><span>Size</span><output data-xs-out="scale">${item.scale}%</output></span><input type="range" data-xs-field="scale" min="40" max="${maxScale}" step="5" value="${Math.min(maxScale, item.scale)}"></label>
+        <label class="fld"><span class="lbl-row"><span>Size</span><output data-xs-out="scale">${item.scale}%</output></span><input type="range" data-xs-field="scale" min="${minScale}" max="${maxScale}" step="5" value="${item.scale}"></label>
         <label class="fld"><span class="lbl-row"><span>Angle</span><output data-xs-out="r">${Math.round(item.r || 0)}°</output></span><input type="range" data-xs-field="r" min="-180" max="180" step="5" value="${Math.round(item.r || 0)}"></label>
         ${includePosition ? `<label class="fld"><span class="lbl-row"><span>X position</span><output data-xs-out="x">${Math.round(item.x * 100)}%</output></span><input type="range" data-xs-field="x" min="10" max="90" step="1" value="${Math.round(item.x * 100)}"></label>
         <label class="fld"><span class="lbl-row"><span>Y position</span><output data-xs-out="y">${Math.round(item.y * 100)}%</output></span><input type="range" data-xs-field="y" min="10" max="90" step="1" value="${Math.round(item.y * 100)}"></label>` : ""}
@@ -1277,7 +1294,7 @@ function renderExtraStampsEditor({
       const field = ctrl.dataset.xsField;
       const updateItem = (commit = false) => {
         const curList = getList().slice();
-        const cur = normalizeExtraStamp(curList[idx] || {}, idx);
+        const cur = normalizeItem(curList[idx] || {}, idx);
         const val = ctrl.type === "checkbox"
           ? ctrl.checked
           : (field === "scale" || field === "r" ? Number(ctrl.value)
@@ -1285,7 +1302,7 @@ function renderExtraStampsEditor({
               : ctrl.value);
         cur[field] = val;
         if (field === "color") cur.autoColor = false;
-        curList[idx] = normalizeExtraStamp(cur, idx);
+        curList[idx] = normalizeItem(cur, idx);
         if (field === "scale") cardEl.querySelector("[data-xs-out='scale']").textContent = `${curList[idx].scale}%`;
         if (field === "r") cardEl.querySelector("[data-xs-out='r']").textContent = `${Math.round(curList[idx].r)}°`;
         if (field === "x" || field === "y") cardEl.querySelector(`[data-xs-out='${field}']`).textContent = `${Math.round(curList[idx][field] * 100)}%`;
@@ -1344,7 +1361,8 @@ function renderBoxStampsEditor() {
     labelPrefix: "Box stamp",
     autoColorLabel: "Use shared box stamp ink",
     includePosition: true,
-    maxScale: 100,
+    minScale: BOX_TEMPLATE_STAMP_SCALE_MIN,
+    maxScale: BOX_TEMPLATE_STAMP_SCALE_MAX,
     fillModeOptions: [
       { value: "outline", label: "Outline" },
       { value: "tinted", label: "Tinted wash" },
@@ -1367,19 +1385,6 @@ function updateBoxStampData(index, patch) {
   });
 }
 
-function clampBoxStampPosition(x, y, stamp, panelWidth, panelHeight) {
-  const scale = Math.min(panelWidth, panelHeight) * 0.5 * (stamp.scale / 100) / 40;
-  const halfStamp = scale * 20 + 0.5;
-  const minX = Math.max(0.1, halfStamp / panelWidth);
-  const maxX = Math.min(0.9, 1 - halfStamp / panelWidth);
-  const minY = Math.max(0.1, halfStamp / panelHeight);
-  const maxY = Math.min(0.9, 1 - halfStamp / panelHeight);
-  return {
-    x: Number(Math.max(minX, Math.min(maxX, x)).toFixed(4)),
-    y: Number(Math.max(minY, Math.min(maxY, y)).toFixed(4))
-  };
-}
-
 function patchBoxStampPreview(index) {
   const stamp = normalizeBoxTemplateSettings(studioState.settings.boxTemplate).appearance.stamps[index];
   if (!stamp) return;
@@ -1387,7 +1392,7 @@ function patchBoxStampPreview(index) {
     const panelWidth = Number(target.dataset.panelWidth);
     const panelHeight = Number(target.dataset.panelHeight);
     const scale = Math.min(panelWidth, panelHeight) * 0.5 * (stamp.scale / 100) / 40;
-    const { x, y } = clampBoxStampPosition(stamp.x, stamp.y, stamp, panelWidth, panelHeight);
+    const { x, y } = clampBoxStampPosition(stamp.x, stamp.y, stamp.scale, panelWidth, panelHeight);
     const px = Number(target.dataset.panelX) + x * panelWidth;
     const py = Number(target.dataset.panelY) + y * panelHeight;
     const transform = `translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${stamp.r.toFixed(1)}) scale(${scale})`;
@@ -5403,7 +5408,7 @@ function bindEvents() {
             shape: "rect",
             fillMode: "outline",
             autoColor: true,
-            scale: 65,
+            scale: BOX_TEMPLATE_STAMP_DEFAULT_SCALE,
             r: 0
           }
         ])
@@ -7369,7 +7374,7 @@ function bindEvents() {
         const position = clampBoxStampPosition(
           (point.x + state.offsetX - state.panelX) / state.panelWidth,
           (point.y + state.offsetY - state.panelY) / state.panelHeight,
-          stamp,
+          stamp.scale,
           state.panelWidth,
           state.panelHeight
         );

@@ -1,9 +1,12 @@
-import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c-fix2";
-import { normalizeExtraStamp, renderStampMarkup } from "./stamps.mjs?v=phase12c-fix2";
-import { renderBoxPanelGradient } from "./gradient-renderer.mjs?v=phase12c-fix2";
-import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c-fix2";
+import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c-fix3";
+import { normalizeExtraStamp, renderStampMarkup } from "./stamps.mjs?v=phase12c-fix3";
+import { renderBoxPanelGradient } from "./gradient-renderer.mjs?v=phase12c-fix3";
+import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c-fix3";
 
 export const BOX_TEMPLATE_STAMP_MAX = 12;
+export const BOX_TEMPLATE_STAMP_SCALE_MIN = 30;
+export const BOX_TEMPLATE_STAMP_SCALE_MAX = 300;
+export const BOX_TEMPLATE_STAMP_DEFAULT_SCALE = 100;
 
 const BOX_TEMPLATE_APPEARANCE_DEFAULTS = Object.freeze({
   useGradient: false,
@@ -113,15 +116,32 @@ export function sanitizeBoxTemplateStamps(rawList) {
     const stamp = normalizeExtraStamp(rawList[index], index);
     if (!stamp) continue;
     const [defaultX, defaultY] = BOX_STAMP_POSITIONS[stamps.length];
+    const rawScale = rawList[index]?.scale;
+    const parsedScale = Number(rawScale);
     stamps.push({
       ...stamp,
       fillMode: ["outline", "tinted", "solid"].includes(stamp.fillMode) ? stamp.fillMode : "outline",
-      scale: Math.min(100, stamp.scale),
+      scale: rawScale != null && Number.isFinite(parsedScale)
+        ? Math.round(Math.max(BOX_TEMPLATE_STAMP_SCALE_MIN, Math.min(BOX_TEMPLATE_STAMP_SCALE_MAX, parsedScale)))
+        : stamp.scale,
       x: Math.max(0.1, Math.min(0.9, stamp.x ?? defaultX)),
       y: Math.max(0.1, Math.min(0.9, stamp.y ?? defaultY))
     });
   }
   return stamps;
+}
+
+export function clampBoxStampPosition(x, y, scale, panelWidth, panelHeight) {
+  const halfStamp = Math.min(panelWidth, panelHeight) * 0.25 * (scale / 100) + 0.5;
+  const clampAxis = (position, panelSize) => {
+    const edge = Math.max(0.1, halfStamp / panelSize);
+    if (edge >= 0.5) return 0.5;
+    return Math.max(edge, Math.min(1 - edge, position));
+  };
+  return {
+    x: Number(clampAxis(x, panelWidth).toFixed(4)),
+    y: Number(clampAxis(y, panelHeight).toFixed(4))
+  };
 }
 
 function normalizeBoxAppearance(raw) {
@@ -358,11 +378,7 @@ function renderBoxSideRect(x, y, depthMm, faceHeightMm, appearance, panel, gradi
 function renderBoxPanelStamps({ stamps, panel, pageKey, panelX, bodyTop, faceWidthMm, faceHeightMm, appearance, interactive }) {
   return stamps.map((stamp, index) => {
     const scale = Math.min(faceWidthMm, faceHeightMm) * 0.5 * (stamp.scale / 100) / 40;
-    const halfStamp = scale * 20 + 0.5;
-    const minX = halfStamp / faceWidthMm;
-    const minY = halfStamp / faceHeightMm;
-    const x = Math.max(minX, Math.min(1 - minX, stamp.x));
-    const y = Math.max(minY, Math.min(1 - minY, stamp.y));
+    const { x, y } = clampBoxStampPosition(stamp.x, stamp.y, stamp.scale, faceWidthMm, faceHeightMm);
     const color = stamp.autoColor ? appearance.stampColor : stamp.color;
     const panelColor = appearance[`${panel}Color`];
     const px = panelX + x * faceWidthMm;
