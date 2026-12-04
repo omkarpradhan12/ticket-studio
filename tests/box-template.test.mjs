@@ -1,19 +1,27 @@
 import assert from "node:assert/strict";
 import {
   BOX_TEMPLATE_STAMP_MAX,
+  BOX_TEMPLATE_STAMP_SCALE_MAX,
+  BOX_TEMPLATE_STAMP_SCALE_MIN,
   BOX_TEMPLATE_DEFAULTS,
+  clampBoxStampPosition,
   createBoxTemplatePages,
   estimateCardCaliperMm,
   estimateCardsInBox,
   getBoxTemplateDimensions,
   normalizeBoxTemplateSettings,
+  renderBox3dFaces,
   sanitizeBoxTemplateStamps
 } from "../js/box-template.mjs";
 import { SIZES } from "../js/card-sizes.mjs";
 
 assert.deepEqual(normalizeBoxTemplateSettings(), BOX_TEMPLATE_DEFAULTS);
-assert.deepEqual(normalizeBoxTemplateSettings({ paperGsm: 125 }), { ...BOX_TEMPLATE_DEFAULTS, paperGsm: 150 });
-assert.deepEqual(normalizeBoxTemplateSettings({ paperGsm: 900 }), { ...BOX_TEMPLATE_DEFAULTS, paperGsm: 700 });
+assert.deepEqual(normalizeBoxTemplateSettings({ paperGsm: 125 }), { ...BOX_TEMPLATE_DEFAULTS, paperGsm: 150, thicknessPreset: "light" });
+assert.deepEqual(normalizeBoxTemplateSettings({ paperGsm: 900 }), { ...BOX_TEMPLATE_DEFAULTS, paperGsm: 700, thicknessPreset: "sleeved" });
+assert.equal(normalizeBoxTemplateSettings({ thicknessPreset: "sleeved" }).thicknessPreset, "sleeved");
+assert.equal(normalizeBoxTemplateSettings({ thicknessPreset: "custom", customDepthMm: 22.4 }).customDepthMm, 22.5);
+assert.equal(normalizeBoxTemplateSettings({ boxStyle: "slipcase" }).boxStyle, "slipcase");
+assert.equal(normalizeBoxTemplateSettings({ boxStyle: "unknown" }).boxStyle, "tuck");
 assert.deepEqual(normalizeBoxTemplateSettings({ targetCards: 52.3 }), { ...BOX_TEMPLATE_DEFAULTS, targetCards: 52 });
 assert.deepEqual(normalizeBoxTemplateSettings({ targetCards: 900 }), { ...BOX_TEMPLATE_DEFAULTS, targetCards: 500 });
 assert.deepEqual(normalizeBoxTemplateSettings({ paperGsm: "invalid" }), BOX_TEMPLATE_DEFAULTS);
@@ -55,8 +63,15 @@ const sanitizedBoxStamps = sanitizeBoxTemplateStamps(Array.from({ length: 15 }, 
 assert.equal(sanitizedBoxStamps.length, BOX_TEMPLATE_STAMP_MAX);
 assert.equal(sanitizedBoxStamps[0].shape, "rect");
 assert.equal(sanitizedBoxStamps[0].fillMode, "outline");
-assert.equal(sanitizedBoxStamps[0].scale, 100);
+assert.equal(sanitizedBoxStamps[0].scale, 180);
 assert.deepEqual([sanitizedBoxStamps[0].x, sanitizedBoxStamps[0].y], [0.9, 0.1]);
+
+assert.deepEqual([BOX_TEMPLATE_STAMP_SCALE_MIN, BOX_TEMPLATE_STAMP_SCALE_MAX], [30, 300]);
+assert.deepEqual(
+  sanitizeBoxTemplateStamps([{ scale: 29 }, { scale: 300 }, { scale: 301 }]).map(stamp => stamp.scale),
+  [30, 300, 300]
+);
+assert.deepEqual(clampBoxStampPosition(0.25, 0.75, 300, 66, 92.3), { x: 0.5, y: 0.5 });
 
 assert.equal(estimateCardCaliperMm(100), 0.12);
 assert.equal(estimateCardCaliperMm(700), 0.87);
@@ -206,19 +221,67 @@ for (const page of generated.pages) {
 }
 
 const splitDecorated = createBoxTemplatePages("tarot", "landscape", {
-  paperGsm: 300,
+  thicknessPreset: "standard",
   targetCards: 78,
-  appearance: { stamps: [{ id: "shared", text: "VIP", shape: "seal" }] }
+  appearance: {
+    frontTitle: "Split Front",
+    stamps: [{ id: "shared", text: "VIP", shape: "seal", panel: "both" }]
+  }
 });
 assert.doesNotMatch(splitDecorated.pages[0], /box-stamp-hit/);
 assert.match(splitDecorated.pages[0], /id="box-stamp-front-front-0"/);
-assert.match(splitDecorated.pages[0], /id="box-stamp-front-back-0"/);
-assert.match(splitDecorated.pages[1], /id="box-stamp-back-front-0"/);
+assert.doesNotMatch(splitDecorated.pages[0], /id="box-stamp-front-back-0"/);
+assert.doesNotMatch(splitDecorated.pages[1], /id="box-stamp-back-front-0"/);
 assert.match(splitDecorated.pages[1], /id="box-stamp-back-back-0"/);
+assert.doesNotMatch(splitDecorated.pages[1], /Top tuck flap|Bottom tuck flap|Split Front/);
 
-const tooLarge = createBoxTemplatePages("tarot", "landscape", { paperGsm: 700, targetCards: 100 });
+const tooLarge = createBoxTemplatePages("tarot", "landscape", { thicknessPreset: "sleeved", targetCards: 100 });
 assert.equal(tooLarge.pages.length, 0);
 assert.ok(tooLarge.dimensions.maxCards < 100);
+
+// Card thickness presets & custom depth in mm
+const sleevedTicket = getBoxTemplateDimensions("ticket", "landscape", { thicknessPreset: "sleeved", targetCards: 40 });
+assert.ok(Math.abs(sleevedTicket.depthMm - 25) < 0.001);
+const customMeasured = getBoxTemplateDimensions("ticket", "landscape", { thicknessPreset: "custom", customDepthMm: 22 });
+assert.equal(customMeasured.depthMm, 23);
+
+// Alternate box template styles: Slipcase + Drawer, Two-Piece Lid & Base, Desktop Display Caddy
+for (const style of ["slipcase", "telescope", "caddy"]) {
+  const rendered = createBoxTemplatePages("ticket", "landscape", {
+    boxStyle: style,
+    thicknessPreset: "standard",
+    targetCards: 48,
+    appearance: {
+      frontColor: "#20242c",
+      frontTitle: `${style.toUpperCase()} DECK`,
+      spineText: "SIDE LABEL",
+      stamps: [{ id: "s1", text: "VIP", shape: "seal", panel: "both" }]
+    }
+  });
+  assert.ok(rendered.pages.length >= 1 && rendered.pages.length <= 2, `${style} renders 1-2 pages`);
+  assert.match(rendered.pages[0], new RegExp(`data-box-style="${style}"`));
+  assert.match(rendered.pages.join("\n"), /class="cut"/);
+  assert.match(rendered.pages.join("\n"), /class="fold"/);
+  const faces3d = renderBox3dFaces("ticket", "landscape", { boxStyle: style, targetCards: 48, appearance: { frontTitle: "Deck" } });
+  assert.equal(Object.keys(faces3d.faces).length, 6);
+  assert.equal(faces3d.model.style, style);
+  assert.ok(faces3d.model.parts.length >= 2, `${style} builds multi-part 3D geometry`);
+}
+const slip3d = renderBox3dFaces("ticket", "landscape", { boxStyle: "slipcase", targetCards: 48, appearance: { frontTitle: "Slip" } });
+assert.deepEqual(slip3d.model.parts.map(p => p.id), ["deck", "drawer", "sleeve"]);
+assert.equal(slip3d.model.parts[2].faces.top, undefined);
+assert.equal(slip3d.model.parts[2].faces.bottom, undefined);
+
+const tele3d = renderBox3dFaces("ticket", "landscape", { boxStyle: "telescope", targetCards: 48, appearance: { frontTitle: "Tele" } });
+assert.deepEqual(tele3d.model.parts.map(p => p.id), ["base", "deck", "lid"]);
+assert.ok(tele3d.model.parts[2].tzMm > tele3d.model.parts[0].tzMm);
+
+const caddy3d = renderBox3dFaces("ticket", "landscape", { boxStyle: "caddy", targetCards: 48, appearance: { frontTitle: "Caddy" } });
+assert.deepEqual(caddy3d.model.parts.map(p => p.id), ["deck", "caddy"]);
+assert.equal(caddy3d.model.parts[1].faces.top, undefined);
+assert.equal(caddy3d.model.parts[1].shapedFaces.front, true);
+assert.equal(caddy3d.model.parts[1].shapedFaces.left, true);
+assert.equal(caddy3d.model.parts[1].shapedFaces.right, true);
 
 const plain = createBoxTemplatePages("ticket", "landscape");
 assert.doesNotMatch(plain.pages[0], /<linearGradient/);
@@ -229,5 +292,71 @@ assert.ok(plain.pages[0].includes(
   '    <rect class="panel" x="113.57" y="32.8" width="65.97" height="92.31"/>\n' +
   '    <line class="fold"'
 ));
+
+// Letter paper support
+const letterBox = createBoxTemplatePages("ticket", "landscape", {
+  paperSize: "letter",
+  paperGsm: 300,
+  targetCards: 48
+});
+assert.equal(letterBox.pages.length, 1);
+assert.match(letterBox.pages[0], /width="215\.9mm" height="279\.4mm"/);
+assert.match(letterBox.pages[0], /\(US Letter\)/);
+
+// Painted lids, bleed, glue-tab mask, typography & per-panel stamps
+const brandedBox = createBoxTemplatePages("ticket", "landscape", {
+  paperGsm: 300,
+  targetCards: 48,
+  appearance: {
+    colorLids: true,
+    bleedEnabled: true,
+    frontColor: "#1f2430",
+    backColor: "#2a1b2d",
+    frontTitle: "Indie & <Alt>",
+    frontSubtitle: "Collector Set",
+    spineText: "VOL 1",
+    lidText: "TOP DECK",
+    textFont: "mont",
+    textColor: "#f8f9fa",
+    textScale: 110,
+    stamps: [
+      { id: "f1", text: "FRONT", shape: "seal", panel: "front", scale: 80 },
+      { id: "b1", text: "BACK", shape: "rect", panel: "back", scale: 80 },
+      { id: "a1", text: "BOTH", shape: "stamp", panel: "both", scale: 80 }
+    ]
+  }
+});
+assert.match(brandedBox.pages[0], /class="panel lid-panel"/);
+assert.match(brandedBox.pages[0], /class="guide glue-tab-mask"/);
+assert.match(brandedBox.pages[0], /class="box-bleed-edge"/);
+assert.match(brandedBox.pages[0], /Indie &amp;/);
+assert.match(brandedBox.pages[0], /&lt;Alt&gt;/);
+assert.match(brandedBox.pages[0], /Collector Set/);
+assert.match(brandedBox.pages[0], /VOL 1/);
+assert.match(brandedBox.pages[0], /TOP DECK/);
+assert.match(brandedBox.pages[0], /id="box-stamp-single-front-0"/);
+assert.doesNotMatch(brandedBox.pages[0], /id="box-stamp-single-back-0"/);
+assert.doesNotMatch(brandedBox.pages[0], /id="box-stamp-single-front-1"/);
+assert.match(brandedBox.pages[0], /id="box-stamp-single-back-1"/);
+assert.match(brandedBox.pages[0], /id="box-stamp-single-front-2"/);
+assert.match(brandedBox.pages[0], /id="box-stamp-single-back-2"/);
+
+// 3D face SVG output
+const box3d = renderBox3dFaces("ticket", "landscape", {
+  paperGsm: 300,
+  targetCards: 48,
+  appearance: {
+    frontColor: "#1f2430",
+    frontTitle: "Live Tour",
+    spineText: "SPINE 48",
+    lidText: "LID"
+  }
+});
+for (const key of ["front", "back", "left", "right", "top", "bottom"]) {
+  assert.match(box3d.faces[key], /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/, `3D face ${key} is SVG`);
+}
+assert.match(box3d.faces.front, /Live Tour/);
+assert.match(box3d.faces.left, /SPINE 48/);
+assert.match(box3d.faces.top, /LID/);
 
 console.log("box-template tests passed");
