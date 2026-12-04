@@ -306,7 +306,7 @@
       </details>
 
       <details class="panel-sec" id="settings-sec-print" open>
-        <summary><span>Print Guides &amp; Backs</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
+        <summary><span>Print Guides</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
         <div class="panel-sec-body">
           <div class="ctrl-grid">
             <div class="page-options full">
@@ -334,40 +334,15 @@
                 <span class="switch-track" aria-hidden="true"></span>
                 <span class="switch-text">Cut template page</span>
               </label>
-              <label class="switch-row" data-keywords="box template carton deck cards packaging">
-                <input type="checkbox" role="switch" class="switch-input" id="box-template">
-                <span class="switch-track" aria-hidden="true"></span>
-                <span class="switch-text">Box template page</span>
-              </label>
             </div>
-            <div class="full box-template-options" id="box-template-options" hidden>
-                <div class="ctrl-grid">
-                  <label class="fld">
-                    <span>Cards in deck</span>
-                    <input id="box-target-cards" type="number" min="1" max="500" step="1" value="48" data-live>
-                  </label>
-                  <label class="fld">
-                    <span class="lbl-row"><span>Paper weight</span><output id="box-gsm-value">300 gsm</output></span>
-                    <input id="box-paper-gsm" type="range" min="100" max="700" step="50" value="300" data-live>
-                  </label>
-                  <div class="fld full">
-                    <span>Generated dimensions</span>
-                    <output id="box-dimensions" class="box-summary">Loading dimensions…</output>
-                  </div>
-                  <div class="fld full" aria-live="polite">
-                    <span>Estimated capacity</span>
-                    <output id="box-capacity" class="box-summary">—</output>
-                  </div>
-                </div>
-                <p class="hint">GSM is weight, not thickness. This estimate uses typical uncoated stock caliper and leaves 1 mm clearance. If the dieline will not fit one A4 sheet, it splits into two joinable A4 sections.</p>
-                <div class="ctrl-grid full">
-                  <button class="g sm full" type="button" id="box-customize-btn"><span data-icon="palette"></span> Customize box…</button>
-                  <p class="hint full">Choose panel colours, gradients, borders, and stamps in the live box editor.</p>
-                </div>
-              </div>
+          </div>
+        </div>
+      </details>
 
-            <div class="insp-sub-divider full"></div>
-
+      <details class="panel-sec" id="settings-sec-card-back" open>
+        <summary><span>Card Backs</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
+        <div class="panel-sec-body">
+          <div class="ctrl-grid">
             <div class="full">
               <label class="switch-row" data-keywords="card back duplex mirrored reverse enable">
                 <input type="checkbox" role="switch" class="switch-input" id="card-back">
@@ -377,7 +352,69 @@
             </div>
             <div class="ctrl-grid full card-back-opts" id="card-back-logo-wrap">
               <button class="g sm full" type="button" id="card-back-edit-btn"><span data-icon="palette"></span> Customize card back…</button>
-              <p class="hint full" id="card-back-edit-hint">Backs match each card's theme and border. Use the back editor to switch to solid base colours or adjust stamp ink.</p>
+              <p class="hint full" id="card-back-edit-hint">Backs match each card's theme and border. Tap this drawer to jump to the first card back page.</p>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="panel-sec" id="settings-sec-box" open>
+        <summary><span>Deck Box &amp; Packaging</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
+        <div class="panel-sec-body">
+          <div class="ctrl-grid">
+            <div class="page-options full">
+              <label class="switch-row" data-keywords="box template carton deck cards packaging">
+                <input type="checkbox" role="switch" class="switch-input" id="box-template">
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="switch-text">Generate box template page</span>
+              </label>
+            </div>
+            <div class="full box-template-options" id="box-template-options" hidden>
+              <div class="ctrl-grid">
+                <label class="fld full" data-keywords="box style template tuck slipcase drawer telescope lid caddy">
+                  <span>Box template style</span>
+                  <select id="box-style" data-live>
+                    <option value="tuck">Classic Tuck Box</option>
+                    <option value="slipcase">Slipcase + Pull Drawer</option>
+                    <option value="telescope">Two-Piece Lid &amp; Base</option>
+                    <option value="caddy">Desktop Display Caddy</option>
+                  </select>
+                </label>
+                <label class="fld full" data-keywords="card thickness stock sleeved caliper depth">
+                  <span>Card thickness</span>
+                  <select id="box-thickness-preset" data-live>
+                    <option value="light">Light paper (~0.25 mm)</option>
+                    <option value="standard" selected>Standard card stock (~0.35 mm)</option>
+                    <option value="heavy">Heavy matte stock (~0.45 mm)</option>
+                    <option value="sleeved">Sleeved cards (~0.60 mm)</option>
+                    <option value="custom">Measure stack in mm (custom)</option>
+                  </select>
+                </label>
+                <div class="fld full" id="box-cards-field" data-keywords="box target cards count match deck">
+                  <span class="lbl-row">
+                    <span>Cards in deck</span>
+                    <button class="g xs" type="button" id="box-match-deck-btn" title="Set box card count to current sheet count">Match deck</button>
+                  </span>
+                  <input id="box-target-cards" type="number" min="1" max="500" step="1" value="48" data-live aria-label="Cards in deck">
+                </div>
+                <label class="fld full" id="box-custom-depth-field" hidden data-keywords="box stack height thickness mm ruler">
+                  <span class="lbl-row"><span>Measured deck height</span><output id="box-custom-depth-value">18.0 mm</output></span>
+                  <input id="box-custom-depth" type="number" min="3" max="65" step="0.5" value="18" data-live aria-label="Measured deck height in mm">
+                </label>
+                <div class="fld full">
+                  <span>Generated dimensions</span>
+                  <output id="box-dimensions" class="box-summary">Loading dimensions…</output>
+                </div>
+                <div class="fld full" aria-live="polite">
+                  <span>Box fit &amp; depth</span>
+                  <output id="box-capacity" class="box-summary">—</output>
+                </div>
+              </div>
+              <p class="hint">Adds 1 mm internal ease to fit cards smoothly on A4 or US Letter sheets. Large boxes split cleanly across 2 sheets.</p>
+              <div class="box-side-actions">
+                <button class="accent sm" type="button" id="box-customize-btn"><span data-icon="palette"></span> Customize box…</button>
+                <button class="g sm" type="button" id="box-jump-btn"><span data-icon="view"></span> Jump to box</button>
+              </div>
             </div>
           </div>
         </div>
@@ -418,6 +455,15 @@
         <button class="g tool-row-btn" type="button" id="export-svg-code-btn"><span data-icon="duplicate"></span> Copy SVG code (pages)</button>
         <button class="g tool-row-btn" type="button" id="export-png-btn"><span data-icon="download"></span> PNG (300 dpi)</button>
         <button class="g tool-row-btn" type="button" id="export-cut-btn"><span data-icon="download"></span> Cutter template SVG</button>
+      </div>
+
+      <div class="section-divider"></div>
+
+      <div class="tool-group">
+        <div class="rail-subhead">Deck box template</div>
+        <button class="g tool-row-btn" type="button" id="export-box-pdf-btn"><span data-icon="download"></span> Export Box PDF (300 dpi)</button>
+        <button class="g tool-row-btn" type="button" id="export-box-svg-btn"><span data-icon="download"></span> Export Box SVG</button>
+        <button class="g tool-row-btn" type="button" id="export-box-edit-btn"><span data-icon="palette"></span> Customize box…</button>
       </div>
 
       <div class="section-divider"></div>
@@ -1643,7 +1689,22 @@
 
     <div class="pv-body">
       <div class="pv-preview-col">
+        <div class="box-preview-toolbar pv-preview-toolbar">
+          <div class="box-view-toggle" role="group" aria-label="Card preview mode">
+            <button class="g xs is-active" id="pv-view-2d" type="button" aria-pressed="true">2D Flat</button>
+            <button class="g xs" id="pv-view-3d" type="button" aria-pressed="false">3D Front &amp; Back</button>
+          </div>
+        </div>
         <div id="pvi" aria-label="Card preview"></div>
+        <div id="pv-3d" class="box-3d-wrap pv-3d-wrap" hidden>
+          <div class="box-3d-stage" id="pv-3d-stage" aria-label="Interactive 3D card front and back preview"></div>
+          <div class="box-3d-angles" role="group" aria-label="Card 3D view presets">
+            <button class="g xs" type="button" data-pv-angle="iso">3/4 View</button>
+            <button class="g xs" type="button" data-pv-angle="front">Front</button>
+            <button class="g xs" type="button" data-pv-angle="back">Back</button>
+            <button class="g xs" type="button" id="pv-3d-flip-btn">Flip 180°</button>
+          </div>
+        </div>
         <div class="pv-preview-meta">
           <span class="hint" id="pv-preview-hint">Live card render · Scroll or drag photo when Drag photo is active</span>
           <div class="pv-preview-exports">
@@ -2167,10 +2228,36 @@
 
     <div class="pv-body">
       <div class="pv-preview-col">
+        <div class="box-preview-toolbar">
+          <div class="box-view-toggle" role="group" aria-label="Box preview mode">
+            <button class="g xs is-active" id="box-view-dieline" type="button" aria-pressed="true">Dieline</button>
+            <button class="g xs" id="box-view-3d" type="button" aria-pressed="false">Folded 3D</button>
+          </div>
+          <div class="box-zoom-controls" id="box-zoom-controls" role="group" aria-label="Dieline zoom controls">
+            <button class="g icon-only xs" id="box-zoom-out" type="button" aria-label="Zoom out dieline" data-tooltip="Zoom out"><span data-icon="minus"></span></button>
+            <button class="g xs box-zoom-readout" id="box-zoom-reset" type="button" title="Reset dieline zoom to 100%">100%</button>
+            <button class="g icon-only xs" id="box-zoom-in" type="button" aria-label="Zoom in dieline" data-tooltip="Zoom in"><span data-icon="plus"></span></button>
+          </div>
+          <button class="g sm box-move-btn" id="box-move-stamps" type="button" aria-pressed="false" disabled><span data-icon="move"></span> Move stamps</button>
+        </div>
         <div id="box-editor-preview"></div>
+        <div id="box-editor-3d" class="box-3d-wrap" hidden>
+          <div class="box-3d-stage" id="box-3d-stage" aria-label="Interactive folded 3D deck box preview"></div>
+          <div class="box-3d-angles" role="group" aria-label="3D view angle presets">
+            <button class="g xs" type="button" data-box-angle="iso">3/4 View</button>
+            <button class="g xs" type="button" data-box-angle="front">Front</button>
+            <button class="g xs" type="button" data-box-angle="spine">Spine</button>
+            <button class="g xs" type="button" data-box-angle="back">Back</button>
+            <button class="g xs" type="button" data-box-angle="top">Top</button>
+          </div>
+        </div>
         <div class="pv-preview-meta">
-          <p class="hint pv-preview-hint">Panel colours, patterns, gradients, and stamps preview and export with the dieline.</p>
-          <button class="g sm" id="box-move-stamps" type="button" aria-pressed="false" disabled><span data-icon="move"></span> Move stamps</button>
+          <p class="hint pv-preview-hint" id="box-preview-hint">Panel colours, lids, typography, patterns, and stamps preview and export with the dieline.</p>
+          <div class="pv-preview-exports">
+            <button class="g sm" id="box-dl-pdf" type="button"><span data-icon="download"></span> PDF</button>
+            <button class="g sm" id="box-dl-svg" type="button"><span data-icon="download"></span> SVG</button>
+            <button class="g sm" id="box-dl-png" type="button"><span data-icon="download"></span> PNG</button>
+          </div>
         </div>
       </div>
 
@@ -2178,6 +2265,7 @@
         <div class="pv-editor-top">
           <div class="pv-tabs" id="box-editor-tabs" role="tablist" aria-label="Box editor sections">
             <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-bg" data-box-tab="bg" aria-selected="true" aria-controls="box-editor-panel-bg">Panels</button>
+            <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-text" data-box-tab="text" aria-selected="false" aria-controls="box-editor-panel-text">Text</button>
             <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-pattern" data-box-tab="pattern" aria-selected="false" aria-controls="box-editor-panel-pattern">Pattern</button>
             <button class="pv-tab" type="button" role="tab" id="box-editor-tab-btn-stamp" data-box-tab="stamp" aria-selected="false" aria-controls="box-editor-panel-stamp">Stamps</button>
           </div>
@@ -2186,8 +2274,11 @@
         <div class="pv-editor-scroll">
           <div class="pv-tab-panel" id="box-editor-panel-bg" role="tabpanel" aria-labelledby="box-editor-tab-btn-bg" data-box-panel="bg">
             <section class="pv-section">
-              <div class="pv-section-head"><h3>Panel colours &amp; gradients</h3></div>
-              <p class="hint">The left side matches the front panel; the right side matches the back. Gradient style, angle, and spread are shared, while each panel has its own stops.</p>
+              <div class="pv-section-head">
+                <h3>Panel colours &amp; gradients</h3>
+                <button class="g sm" type="button" id="box-match-sheet-theme" title="Match colours, gradient, pattern, and ink from active Sheet Editor theme"><span data-icon="palette"></span> Match sheet theme</button>
+              </div>
+              <p class="hint">Left side matches the front panel; right side matches the back. When customized, painted top/bottom lids and bleed keep fold edges crisp while leaving the glue tab bare.</p>
               <label class="switch-row">
                 <input type="checkbox" role="switch" class="switch-input" id="box-use-gradient" data-live>
                 <span class="switch-track" aria-hidden="true"></span>
@@ -2198,7 +2289,25 @@
                 <span class="switch-track" aria-hidden="true"></span>
                 <span class="switch-text">Use the same colours on front and back</span>
               </label>
+              <label class="switch-row">
+                <input type="checkbox" role="switch" class="switch-input" id="box-color-lids" checked data-live>
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="switch-text">Paint top/bottom lids &amp; flaps</span>
+              </label>
+              <label class="switch-row">
+                <input type="checkbox" role="switch" class="switch-input" id="box-bleed-enabled" checked data-live>
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="switch-text">Outer trim bleed (1.5 mm)</span>
+              </label>
               <div class="pv-ed-grid">
+                <label class="full"><span>Box style</span>
+                  <select id="box-modal-style" data-live>
+                    <option value="tuck">Classic Tuck Box</option>
+                    <option value="slipcase">Slipcase + Pull Drawer</option>
+                    <option value="telescope">Two-Piece Lid &amp; Base</option>
+                    <option value="caddy">Desktop Display Caddy</option>
+                  </select>
+                </label>
                 <label><span>Front panel colour</span><input type="color" id="box-front-color" value="#ffffff" data-live></label>
                 <label><span>Back panel colour</span><input type="color" id="box-back-color" value="#ffffff" data-live></label>
                 <div class="pv-ed-grid full" id="box-gradient-controls" hidden>
@@ -2261,6 +2370,46 @@
             </section>
           </div>
 
+          <div class="pv-tab-panel" id="box-editor-panel-text" role="tabpanel" aria-labelledby="box-editor-tab-btn-text" data-box-panel="text" hidden>
+            <section class="pv-section">
+              <div class="pv-section-head">
+                <h3>Box titles &amp; spine text</h3>
+                <button class="g sm" type="button" id="box-use-sheet-title">Use sheet title</button>
+              </div>
+              <p class="hint">Print a front cover title, subtitle, vertical spine label along both sides, or top lid label.</p>
+              <div class="pv-ed-grid">
+                <label class="full">
+                  <span>Front title</span>
+                  <input id="box-front-title" type="text" maxlength="64" placeholder="e.g. Indie Essentials Deck" data-live>
+                </label>
+                <label class="full">
+                  <span>Front subtitle</span>
+                  <input id="box-front-subtitle" type="text" maxlength="80" placeholder="e.g. 48 Collector Cards" data-live>
+                </label>
+                <label>
+                  <span>Side spine label</span>
+                  <input id="box-spine-text" type="text" maxlength="48" placeholder="e.g. VOL. 1 · 48 CARDS" data-live>
+                </label>
+                <label>
+                  <span>Top lid label</span>
+                  <input id="box-lid-text" type="text" maxlength="48" placeholder="e.g. INDIE DECK" data-live>
+                </label>
+                <label>
+                  <span>Font</span>
+                  <select id="box-text-font" data-live></select>
+                </label>
+                <label>
+                  <span>Text colour</span>
+                  <input id="box-text-color" type="color" value="#1c1917" data-live>
+                </label>
+                <label class="full">
+                  <span class="lbl-row"><span>Text size</span><output id="box-text-scale-value">100%</output></span>
+                  <input type="range" id="box-text-scale" min="70" max="130" step="5" value="100" data-live>
+                </label>
+              </div>
+            </section>
+          </div>
+
           <div class="pv-tab-panel" id="box-editor-panel-pattern" role="tabpanel" aria-labelledby="box-editor-tab-btn-pattern" data-box-panel="pattern" hidden>
             <section class="pv-section">
               <div class="pv-section-head"><h3>Paper surface pattern</h3></div>
@@ -2281,10 +2430,13 @@
           <div class="pv-tab-panel" id="box-editor-panel-stamp" role="tabpanel" aria-labelledby="box-editor-tab-btn-stamp" data-box-panel="stamp" hidden>
             <section class="pv-section">
               <div class="pv-section-head">
-                <h3>Shared stamps</h3>
-                <button class="g sm" type="button" id="box-stamp-add">+ Add stamp</button>
+                <h3>Box stamps</h3>
+                <div class="box-stamp-head-actions">
+                  <button class="g sm box-move-btn" type="button" id="box-stamps-move-btn" aria-pressed="false" disabled><span data-icon="move"></span> Drag on preview</button>
+                  <button class="g sm" type="button" id="box-stamp-add">+ Add stamp</button>
+                </div>
               </div>
-              <p class="hint">Add up to 12 stamps. They appear on both panels; use Move stamps on the preview to drag and rotate them.</p>
+              <p class="hint">Add up to 12 stamps. Choose Front, Back, or Both panels per stamp, then click Drag on preview (or Move stamps above) to reposition &amp; rotate.</p>
               <label><span>Shared stamp ink</span><input type="color" id="box-stamp-color" value="#d9322f" data-live></label>
               <p class="hint" id="box-stamps-count">0 / 12</p>
               <div class="extra-stamps-list" id="box-stamps-list"></div>
@@ -2295,7 +2447,9 @@
     </div>
 
     <footer class="pv-footer">
-      <div class="pv-footer-left"></div>
+      <div class="pv-footer-left">
+        <button class="g sm" id="box-editor-reset" type="button" data-tooltip="Reset box colours, text, patterns, and stamps"><span data-icon="reset"></span> Reset box</button>
+      </div>
       <div class="pv-footer-right">
         <button class="g" id="box-editor-cancel" type="button">Cancel</button>
         <button class="accent" id="box-editor-apply" type="button">Apply</button>
@@ -2320,9 +2474,24 @@
 
     <div class="pv-body">
       <div class="pv-preview-col">
+        <div class="box-preview-toolbar pv-preview-toolbar">
+          <div class="box-view-toggle" role="group" aria-label="Card back preview mode">
+            <button class="g xs is-active" id="pvb-view-2d" type="button" aria-pressed="true">2D Flat</button>
+            <button class="g xs" id="pvb-view-3d" type="button" aria-pressed="false">3D Front &amp; Back</button>
+          </div>
+        </div>
         <div id="pvbi"></div>
+        <div id="pvb-3d" class="box-3d-wrap pv-3d-wrap" hidden>
+          <div class="box-3d-stage" id="pvb-3d-stage" aria-label="Interactive 3D card front and back preview"></div>
+          <div class="box-3d-angles" role="group" aria-label="Card 3D view presets">
+            <button class="g xs" type="button" data-pvb-angle="iso">3/4 Back</button>
+            <button class="g xs" type="button" data-pvb-angle="back">Back</button>
+            <button class="g xs" type="button" data-pvb-angle="front">Front</button>
+            <button class="g xs" type="button" id="pvb-3d-flip-btn">Flip 180°</button>
+          </div>
+        </div>
         <div class="pv-preview-meta">
-          <p class="hint pv-preview-hint">Applies cleanly across all mirrored card backs on print &amp; PDF exports.</p>
+          <p class="hint pv-preview-hint" id="pvb-preview-hint">Applies cleanly across all mirrored card backs on print &amp; PDF exports.</p>
           <div class="pv-preview-exports">
             <button class="g sm" id="pvbpng" type="button"><span data-icon="download"></span> PNG</button>
             <button class="g sm" id="pvbsvg" type="button"><span data-icon="download"></span> SVG</button>

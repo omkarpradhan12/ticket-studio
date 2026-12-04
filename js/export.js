@@ -34,7 +34,7 @@ function getSheetDimensions(el, fallbackW, fallbackH) {
 
 export function serializeSheetSvg(el, W, H, { embedFonts = true } = {}) {
   const t = el.cloneNode(true);
-  t.querySelectorAll(".pp, .st-ui, .st-snap-guide").forEach(n => n.remove());
+  t.querySelectorAll(".pp, .st-ui, .st-snap-guide, .box-stamp-handles").forEach(n => n.remove());
   if (Number.isFinite(W)) t.setAttribute("width", (W / 2.83465).toFixed(2) + "mm");
   if (Number.isFinite(H)) t.setAttribute("height", (H / 2.83465).toFixed(2) + "mm");
   if (embedFonts) {
