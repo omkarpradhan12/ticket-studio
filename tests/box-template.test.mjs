@@ -283,6 +283,16 @@ assert.equal(caddy3d.model.parts[1].shapedFaces.front, true);
 assert.equal(caddy3d.model.parts[1].shapedFaces.left, true);
 assert.equal(caddy3d.model.parts[1].shapedFaces.right, true);
 
+// Interactive playMode 3D box poses for PinBoard
+for (const style of ["tuck", "slipcase", "telescope", "caddy"]) {
+  const play3d = renderBox3dFaces("ticket", "landscape", { boxStyle: style, targetCards: 48 }, { playMode: true });
+  assert.ok(play3d.model.parts.every(p => p.closedPose && p.openPose), `${style} exposes closedPose & openPose in playMode`);
+}
+const tuckPlay = renderBox3dFaces("ticket", "landscape", { boxStyle: "tuck", targetCards: 48 }, { playMode: true });
+assert.deepEqual(tuckPlay.model.parts.map(p => p.id), ["deck", "tuck", "tuck-lid"]);
+assert.equal(tuckPlay.model.parts[2].isTopLidFlap, true);
+assert.ok(tuckPlay.model.parts[2].openPose.rxDeg > 90);
+
 const plain = createBoxTemplatePages("ticket", "landscape");
 assert.doesNotMatch(plain.pages[0], /<linearGradient/);
 assert.doesNotMatch(plain.pages[0], /box-stamp-/);
