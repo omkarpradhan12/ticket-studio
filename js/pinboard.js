@@ -171,13 +171,18 @@ function arrangeItems(kind = "gallery") {
     const cy = Math.round(BOARD_H * 0.5 - cardH / 2);
     boardState.items.forEach((item, idx) => {
       item.stackId = sid;
+      item.stackType = "stack";
       item.stackPos = idx;
       item.x = cx + idx * 1.4;
       item.y = cy - idx * 1.3;
+      item.rx = 0;
+      item.ry = 0;
       item.rz = ((idx % 5) - 2) * 1.1;
       item.z = ++zCounter;
     });
   } else if (kind === "fan") {
+    stackCounter++;
+    const sid = `st_${stackCounter}`;
     const cx = BOARD_W * 0.45 - cardW / 2;
     const cy = BOARD_H * 0.55 - cardH / 2;
     const maxSpan = Math.min(68, Math.max(24, 520 / Math.max(1, count - 1)));
@@ -185,10 +190,13 @@ function arrangeItems(kind = "gallery") {
     boardState.items.forEach((item, idx) => {
       const off = idx - mid;
       const rad = off * 6.2;
-      item.stackId = null;
-      item.stackPos = 0;
+      item.stackId = count > 1 ? sid : null;
+      item.stackType = count > 1 ? "fan" : "";
+      item.stackPos = idx;
       item.x = cx + off * maxSpan;
       item.y = cy + Math.abs(off) * Math.abs(off) * 3.4 - 40;
+      item.rx = 0;
+      item.ry = 0;
       item.rz = clamp(rad, -38, 38);
       item.z = ++zCounter;
     });
@@ -199,9 +207,12 @@ function arrangeItems(kind = "gallery") {
       const ry = ((Math.cos(seed * 0.29) + 1) * 0.5);
       const rr = (Math.sin(seed * 0.71) * 26);
       item.stackId = null;
+      item.stackType = "";
       item.stackPos = 0;
       item.x = padX + rx * Math.max(180, usableW - cardW);
       item.y = padY + ry * Math.max(180, BOARD_H - padY * 2 - cardH);
+      item.rx = 0;
+      item.ry = 0;
       item.rz = Math.round(rr * 10) / 10;
       item.z = ++zCounter;
     });
@@ -227,9 +238,12 @@ function arrangeItems(kind = "gallery") {
       const by = 140 + row * gapY;
       list.forEach((item, pos) => {
         item.stackId = list.length > 1 ? sid : null;
+        item.stackType = list.length > 1 ? "stack" : "";
         item.stackPos = list.length > 1 ? pos : 0;
         item.x = bx + pos * 2.2;
         item.y = by - pos * 2.0;
+        item.rx = 0;
+        item.ry = 0;
         item.rz = ((pos % 3) - 1) * 1.6;
         item.z = ++zCounter;
       });
@@ -249,9 +263,12 @@ function arrangeItems(kind = "gallery") {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
       item.stackId = null;
+      item.stackType = "";
       item.stackPos = 0;
       item.x = startX + col * stepX;
       item.y = startY + row * stepY;
+      item.rx = 0;
+      item.ry = 0;
       item.rz = ((idx % 3) - 1) * (kind === "gallery" ? 1.8 : 0);
       item.z = ++zCounter;
     });
@@ -299,9 +316,12 @@ function saveBoardState() {
         index: it.index,
         x: Math.round(it.x),
         y: Math.round(it.y),
+        rx: Math.round((it.rx || 0) * 10) / 10,
+        ry: Math.round((it.ry || 0) * 10) / 10,
         rz: Math.round(it.rz * 10) / 10,
         flipped: Boolean(it.flipped),
         stackId: it.stackId || null,
+        stackType: it.stackType || "",
         stackPos: it.stackPos || 0,
         z: it.z
       })),
@@ -347,7 +367,10 @@ function computeStackInfo() {
 function getCardZHeight(item, isDragging = false) {
   const stackGap = boardState.mode === "desk" ? 3.5 : 2.6;
   const base = (item.stackId ? item.stackPos * stackGap : 0) + (boardState.mode === "wall" ? 4 : 2);
-  return base + (isDragging ? 42 : 0);
+  const radX = (Math.abs(item.rx || 0) * Math.PI) / 180;
+  const radY = (Math.abs(item.ry || 0) * Math.PI) / 180;
+  const tiltClearance = Math.round((cardH * 0.52) * Math.sin(radX) + (cardW * 0.52) * Math.sin(radY));
+  return base + tiltClearance + (isDragging ? 42 : 0);
 }
 
 function applySingleCardTransform(item, el, { dragTiltX = 0, dragTiltY = 0, isDragging = false } = {}) {
@@ -359,7 +382,9 @@ function applySingleCardTransform(item, el, { dragTiltX = 0, dragTiltY = 0, isDr
   const flipper = el.querySelector(".pb-card-flipper");
   if (flipper) {
     const flipY = item.flipped ? 180 : 0;
-    flipper.style.transform = `rotateY(${(flipY + dragTiltY).toFixed(1)}deg) rotateX(${dragTiltX.toFixed(1)}deg)`;
+    const totalX = (item.rx || 0) + dragTiltX;
+    const totalY = flipY + (item.ry || 0) + dragTiltY;
+    flipper.style.transform = `rotateX(${totalX.toFixed(1)}deg) rotateY(${totalY.toFixed(1)}deg)`;
   }
 }
 
@@ -485,8 +510,10 @@ function syncCorkStrings() {
   boardState.items.forEach(item => {
     const ev = boardState.evidenceById[item.id];
     if (!ev || (!ev.photoPinned && !ev.notePinned)) return;
-    const cx = item.x + cardW / 2;
-    const cy = item.y + 10;
+    const rad = ((item.rz || 0) * Math.PI) / 180;
+    const pinR = cardH / 2 - 10;
+    const cx = item.x + cardW / 2 + Math.sin(rad) * pinR;
+    const cy = item.y + cardH / 2 - Math.cos(rad) * pinR;
 
     const addString = (x1, y1, x2, y2) => {
       const mx = (x1 + x2) / 2;
@@ -613,19 +640,40 @@ function syncBoardItemTransforms() {
     if (!el) return;
     el.classList.toggle("is-selected", !boardState.selectedIsBox && boardState.selectedCardId === item.id);
     applySingleCardTransform(item, el);
-    const badge = el.querySelector(".pb-stack-badge");
+
+    const badge = el.querySelector(".pb-group-grip");
     const stackList = item.stackId ? stacks.get(item.stackId) : null;
-    const isTopOfMultiStack = Boolean(stackList && stackList.length > 1 && stackList[stackList.length - 1] === item);
+    const isFan = item.stackType === "fan";
+    const gripHost = stackList && stackList.length > 1
+      ? (isFan ? stackList[Math.floor(stackList.length / 2)] : stackList[stackList.length - 1])
+      : null;
+    const showGrip = Boolean(gripHost === item);
     if (badge) {
-      badge.hidden = !isTopOfMultiStack;
-      if (isTopOfMultiStack) badge.textContent = `${stackList.length} cards`;
+      badge.hidden = !showGrip;
+      if (showGrip) {
+        badge.dataset.groupId = item.stackId;
+        badge.textContent = `⋮⋮ ${isFan ? "Fan" : "Stack"} (${stackList.length})`;
+      }
     }
-    const showMount = boardState.mountStyle !== "clean" && (!stackList || stackList.length === 1 || isTopOfMultiStack);
+    const isTopOfStack = !stackList || stackList.length === 1 || isFan || stackList[stackList.length - 1] === item;
+    const showMount = boardState.mountStyle !== "clean" && isTopOfStack;
     const mountEl = el.querySelector(".pb-mount");
     if (mountEl) mountEl.hidden = !showMount;
 
     const ev = boardState.evidenceById[item.id];
-    const hasStrings = isCork && Boolean(ev && (ev.photoPinned || ev.notePinned));
+    const hasPhoto = Boolean(ev?.photoPinned);
+    const hasNote = Boolean(ev?.notePinned);
+    const isLocked = isCork && !(hasPhoto && hasNote);
+    const wasLocked = el.classList.contains("is-cork-locked");
+    el.classList.toggle("is-cork-locked", isLocked);
+    if (wasLocked && !isLocked && isCork) {
+      el.classList.add("is-cork-unlocked");
+      setTimeout(() => el.classList.remove("is-cork-unlocked"), 420);
+    }
+    el.querySelector(".pb-cork-check-photo")?.classList.toggle("is-ready", hasPhoto);
+    el.querySelector(".pb-cork-check-note")?.classList.toggle("is-ready", hasNote);
+
+    const hasStrings = isCork && (hasPhoto || hasNote);
     const anchorEl = el.querySelector(".pb-card-string-anchor");
     if (anchorEl) anchorEl.hidden = !hasStrings;
   });
@@ -891,7 +939,15 @@ function renderBoardCards() {
     el.innerHTML = `
       <div class="${mountCls}"${boardState.mountStyle === "clean" ? " hidden" : ""}></div>
       <div class="pb-card-string-anchor" hidden></div>
-      <span class="pb-stack-badge" hidden></span>
+      <button class="pb-stack-badge pb-group-grip" type="button" hidden title="Drag to move entire stack or fan"></button>
+      <div class="pb-cork-slot" aria-hidden="true">
+        <span class="pb-cork-slot-case">Case #${i + 1}</span>
+        <div class="pb-cork-slot-frame"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h4l2-2h4l2 2h4v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg></div>
+        <div class="pb-cork-slot-checks">
+          <span class="pb-cork-check pb-cork-check-photo">Photo</span>
+          <span class="pb-cork-check pb-cork-check-note">Post-it</span>
+        </div>
+      </div>
       <div class="pb-card-flipper">
         <div class="pb-card-face pb-card-face-front" style="border-radius:${cornerRadiusPx}px">${frontSvg}</div>
         <div class="pb-card-face pb-card-face-back" style="border-radius:${cornerRadiusPx}px">${backSvg}</div>
@@ -935,6 +991,8 @@ function syncToolbarState() {
 function syncSelectionHud() {
   const labelEl = $("pb-sel-label");
   const flipBtn = $("pb-sel-flip");
+  const rotBtn = $("pb-sel-rotate");
+  const flatBtn = $("pb-sel-flat");
   const inspBtn = $("pb-sel-inspect");
   const unstackBtn = $("pb-sel-unstack");
   const frontBtn = $("pb-sel-front");
@@ -945,6 +1003,8 @@ function syncSelectionHud() {
       flipBtn.disabled = false;
       flipBtn.textContent = boardState.boxOpen >= 0.5 ? "Close Box" : "Open Box";
     }
+    if (rotBtn) rotBtn.disabled = true;
+    if (flatBtn) flatBtn.hidden = true;
     if (inspBtn) inspBtn.disabled = true;
     if (unstackBtn) unstackBtn.hidden = true;
     if (frontBtn) frontBtn.disabled = false;
@@ -958,6 +1018,8 @@ function syncSelectionHud() {
       flipBtn.disabled = true;
       flipBtn.textContent = "Flip (F)";
     }
+    if (rotBtn) rotBtn.disabled = true;
+    if (flatBtn) flatBtn.hidden = true;
     if (inspBtn) inspBtn.disabled = true;
     if (unstackBtn) unstackBtn.hidden = true;
     if (frontBtn) frontBtn.disabled = true;
@@ -967,14 +1029,23 @@ function syncSelectionHud() {
   const card = activeCards[item.index];
   const stacks = computeStackInfo();
   const stackLen = item.stackId ? (stacks.get(item.stackId)?.length || 1) : 1;
+  const ev = boardState.evidenceById[item.id];
+  const isCorkLocked = boardState.surface === "cork" && !(ev?.photoPinned && ev?.notePinned);
   if (labelEl) {
-    labelEl.textContent = `#${item.index + 1} · ${card?.title || "Untitled"}${stackLen > 1 ? ` (Stack of ${stackLen})` : ""}`;
+    if (isCorkLocked) {
+      const parts = [ev?.photoPinned ? "Photo ✓" : "Need Photo", ev?.notePinned ? "Post-it ✓" : "Need Post-it"].join(" · ");
+      labelEl.textContent = `Case #${item.index + 1} · ${parts}`;
+    } else {
+      labelEl.textContent = `#${item.index + 1} · ${card?.title || "Untitled"}${stackLen > 1 ? ` (${item.stackType === "fan" ? "Fan" : "Stack"} of ${stackLen})` : ""}`;
+    }
   }
   if (flipBtn) {
-    flipBtn.disabled = false;
+    flipBtn.disabled = isCorkLocked;
     flipBtn.textContent = "Flip (F)";
   }
-  if (inspBtn) inspBtn.disabled = false;
+  if (rotBtn) rotBtn.disabled = false;
+  if (flatBtn) flatBtn.hidden = Math.abs((item.rz || 0) % 360) < 0.5 && Math.abs(item.rx || 0) < 0.5 && Math.abs(item.ry || 0) < 0.5;
+  if (inspBtn) inspBtn.disabled = isCorkLocked;
   if (unstackBtn) unstackBtn.hidden = stackLen <= 1;
   if (frontBtn) frontBtn.disabled = false;
 }
@@ -1191,18 +1262,84 @@ function handleBoardPointerDown(event) {
     return;
   }
 
+  // Group Grip Badge interaction: moves an entire Stack or Fan together
+  const gripTarget = event.target.closest(".pb-group-grip");
+  if (gripTarget) {
+    event.preventDefault();
+    event.stopPropagation();
+    const groupId = gripTarget.dataset.groupId;
+    const movingItems = boardState.items
+      .filter(it => it.stackId === groupId)
+      .sort((a, b) => a.stackPos - b.stackPos);
+    if (!movingItems.length) return;
+    const lead = movingItems[movingItems.length - 1];
+    boardState.selectedIsBox = false;
+    boardState.selectedCardId = lead.id;
+    movingItems.forEach(it => { it.z = ++zCounter; });
+    syncBoardItemTransforms();
+    safeSetPointerCapture(gripTarget, event.pointerId);
+    movingItems.forEach(it => getCardEl(it.id)?.classList.add("is-dragging"));
+    dragAction = {
+      type: "moveCards",
+      pointerId: event.pointerId,
+      moveWholeStack: true,
+      movingIds: new Set(movingItems.map(it => it.id)),
+      movingItems: movingItems.map(it => ({ item: it, startX: it.x, startY: it.y })),
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      prevClientX: event.clientX,
+      prevClientY: event.clientY,
+      snapTarget: null,
+      moved: false
+    };
+    return;
+  }
+
   // Card interaction
   const cardTarget = event.target.closest(".pb-card");
   if (cardTarget) {
     event.preventDefault();
     const rawItem = boardState.items.find(it => it.id === cardTarget.dataset.itemId);
     if (!rawItem) return;
+
+    // Right-drag on any card rotates THAT card clockwise / counter-clockwise in-plane (without flipping)
+    if (event.button === 2) {
+      const targetItem = rawItem.stackType === "stack" ? findTopCardInStack(rawItem) : rawItem;
+      boardState.selectedIsBox = false;
+      boardState.selectedCardId = targetItem.id;
+      targetItem.z = ++zCounter;
+      syncBoardItemTransforms();
+      const targetEl = getCardEl(targetItem.id) || cardTarget;
+      const rect = targetEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      safeSetPointerCapture(targetEl, event.pointerId);
+      targetEl.classList.add("is-spinning");
+      dragAction = {
+        type: "rotateCard",
+        pointerId: event.pointerId,
+        item: targetItem,
+        el: targetEl,
+        cx,
+        cy,
+        startAngle: Math.atan2(event.clientY - cy, event.clientX - cx) * (180 / Math.PI),
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startRz: targetItem.rz || 0,
+        moved: false
+      };
+      return;
+    }
+
     const moveWholeStack = Boolean(event.altKey || event.shiftKey) && Boolean(rawItem.stackId);
     let movingItems = [];
     if (moveWholeStack) {
       movingItems = boardState.items
         .filter(it => it.stackId === rawItem.stackId)
         .sort((a, b) => a.stackPos - b.stackPos);
+    } else if (rawItem.stackType === "fan") {
+      // Fan cards can be pulled out directly from any position (top or middle)
+      movingItems = [rawItem];
     } else {
       const topItem = findTopCardInStack(rawItem);
       movingItems = [topItem];
@@ -1327,6 +1464,21 @@ function handleBoardPointerMove(event) {
     syncBoardItemTransforms();
     return;
   }
+  if (dragAction.type === "rotateCard") {
+    const item = dragAction.item;
+    const dx = event.clientX - dragAction.cx;
+    const dy = event.clientY - dragAction.cy;
+    if (Math.hypot(dx, dy) >= 8) {
+      const curAngle = Math.atan2(dy, dx) * (180 / Math.PI);
+      const delta = ((curAngle - dragAction.startAngle + 540) % 360) - 180;
+      item.rz = Math.round((dragAction.startRz + delta) * 10) / 10;
+    } else {
+      item.rz = Math.round((dragAction.startRz + dxScreen * 0.75) * 10) / 10;
+    }
+    applySingleCardTransform(item, dragAction.el);
+    if (boardState.surface === "cork") syncCorkStrings();
+    return;
+  }
   if (dragAction.type === "moveCards") {
     const { dx, dy } = screenDeltaToBoard(dxScreen, dyScreen);
     const vx = event.clientX - dragAction.prevClientX;
@@ -1338,6 +1490,7 @@ function handleBoardPointerMove(event) {
 
     if (!dragAction.moveWholeStack && dragAction.moved && dragAction.movingItems[0].item.stackId) {
       dragAction.movingItems[0].item.stackId = null;
+      dragAction.movingItems[0].item.stackType = "";
       dragAction.movingItems[0].item.stackPos = 0;
     }
 
@@ -1385,6 +1538,10 @@ function handleBoardPointerUp(event) {
     dragAction.el?.classList.remove("is-dragging");
     syncBoardItemTransforms();
     if (dragAction.moved) saveBoardState();
+  } else if (dragAction.type === "rotateCard") {
+    dragAction.el?.classList.remove("is-spinning");
+    syncBoardItemTransforms();
+    if (dragAction.moved) saveBoardState();
   } else if (dragAction.type === "spinBox" || dragAction.type === "moveBox") {
     getBoxEl()?.classList.remove("is-dragging", "is-spinning");
     if (dragAction.moved) saveBoardState();
@@ -1392,17 +1549,20 @@ function handleBoardPointerUp(event) {
     dragAction.movingItems.forEach(({ item }) => {
       getCardEl(item.id)?.classList.remove("is-dragging");
     });
-    if (dragAction.moved && dragAction.snapTarget) {
+    if (!dragAction.moveWholeStack && dragAction.moved && dragAction.snapTarget) {
       const target = dragAction.snapTarget;
       if (!target.stackId) {
         stackCounter++;
         target.stackId = `st_${stackCounter}`;
+        target.stackType = "stack";
         target.stackPos = 0;
       }
+      const groupType = target.stackType || "stack";
       const existingLen = boardState.items.filter(it => it.stackId === target.stackId).length;
       dragAction.movingItems.forEach(({ item }, offsetIdx) => {
         const nextPos = existingLen + offsetIdx;
         item.stackId = target.stackId;
+        item.stackType = groupType;
         item.stackPos = nextPos;
         item.x = target.x + nextPos * 1.4;
         item.y = target.y - nextPos * 1.3;
@@ -1456,9 +1616,12 @@ async function syncDeckFromStorage({ preservePositions = true } = {}) {
         index: i,
         x: prev.x,
         y: prev.y,
+        rx: Number(prev.rx) || 0,
+        ry: Number(prev.ry) || 0,
         rz: Number(prev.rz) || 0,
         flipped: Boolean(prev.flipped),
         stackId: prev.stackId || null,
+        stackType: prev.stackType || (prev.stackId ? "stack" : ""),
         stackPos: Number(prev.stackPos) || 0,
         z: prev.z || ++zCounter
       };
@@ -1469,9 +1632,12 @@ async function syncDeckFromStorage({ preservePositions = true } = {}) {
       index: i,
       x: 160 + (i % 5) * (cardW + 24),
       y: 120 + Math.floor(i / 5) * (cardH + 24),
+      rx: 0,
+      ry: 0,
       rz: ((i % 3) - 1) * 1.5,
       flipped: false,
       stackId: null,
+      stackType: "",
       stackPos: 0,
       z: ++zCounter
     };
@@ -1613,18 +1779,39 @@ function bindEvents() {
     }
     const item = boardState.items.find(it => it.id === boardState.selectedCardId);
     if (!item) return;
+    const ev = boardState.evidenceById[item.id];
+    if (boardState.surface === "cork" && !(ev?.photoPinned && ev?.notePinned)) return;
     item.flipped = !item.flipped;
+    syncBoardItemTransforms();
+    saveBoardState();
+  });
+  $("pb-sel-rotate")?.addEventListener("click", () => {
+    const item = boardState.items.find(it => it.id === boardState.selectedCardId);
+    if (!item) return;
+    item.rz = Math.round(((item.rz || 0) + 45) * 10) / 10;
+    syncBoardItemTransforms();
+    saveBoardState();
+  });
+  $("pb-sel-flat")?.addEventListener("click", () => {
+    const item = boardState.items.find(it => it.id === boardState.selectedCardId);
+    if (!item) return;
+    item.rx = 0;
+    item.ry = 0;
+    item.rz = 0;
     syncBoardItemTransforms();
     saveBoardState();
   });
   $("pb-sel-inspect")?.addEventListener("click", () => {
     const item = boardState.items.find(it => it.id === boardState.selectedCardId);
+    const ev = item ? boardState.evidenceById[item.id] : null;
+    if (boardState.surface === "cork" && !(ev?.photoPinned && ev?.notePinned)) return;
     if (item) openCardInspect(item);
   });
   $("pb-sel-unstack")?.addEventListener("click", () => {
     const item = boardState.items.find(it => it.id === boardState.selectedCardId);
     if (!item) return;
     item.stackId = null;
+    item.stackType = "";
     item.stackPos = 0;
     item.x = clamp(item.x + cardW * 0.72, 18, BOARD_W - cardW - 18);
     item.y = clamp(item.y + 18, 18, BOARD_H - cardH - 18);
@@ -1655,11 +1842,12 @@ function bindEvents() {
     const cardTarget = event.target.closest(".pb-card");
     if (cardTarget) {
       const item = boardState.items.find(it => it.id === cardTarget.dataset.itemId);
-      if (item) {
-        item.flipped = !item.flipped;
-        syncBoardItemTransforms();
-        saveBoardState();
-      }
+      if (!item) return;
+      const ev = boardState.evidenceById[item.id];
+      if (boardState.surface === "cork" && !(ev?.photoPinned && ev?.notePinned)) return;
+      item.flipped = !item.flipped;
+      syncBoardItemTransforms();
+      saveBoardState();
     }
   });
   vp?.addEventListener("wheel", event => {
@@ -1711,6 +1899,8 @@ function bindEvents() {
     }
     if ((event.key === "f" || event.key === "F") && document.activeElement === document.body) {
       $("pb-sel-flip")?.click();
+    } else if ((event.key === "r" || event.key === "R") && document.activeElement === document.body) {
+      $("pb-sel-rotate")?.click();
     }
   });
 }
