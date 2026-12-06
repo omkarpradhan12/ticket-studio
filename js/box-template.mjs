@@ -1753,7 +1753,7 @@ function buildDeckStack3dPart({ width, height, depth, txMm = 0, tyMm = 0, tzMm =
   };
 }
 
-export function renderBox3dFaces(cardSize, orientation, rawSettings) {
+export function renderBox3dFaces(cardSize, orientation, rawSettings, { playMode = false } = {}) {
   const settings = normalizeBoxTemplateSettings(rawSettings);
   const dims = getBoxTemplateDimensions(cardSize, orientation, settings);
   const { boxStyle, faceWidthMm, faceHeightMm, depthMm, appearance } = dims;
@@ -1883,26 +1883,67 @@ export function renderBox3dFaces(cardSize, orientation, rawSettings) {
   let model = {
     style: "tuck",
     boundsMm: { w: faceWidthMm, h: faceHeightMm, d: depthMm },
-    parts: [
-      {
-        id: "tuck",
-        wMm: faceWidthMm,
-        hMm: faceHeightMm,
-        dMm: depthMm,
-        txMm: 0,
-        tyMm: 0,
-        tzMm: 0,
-        shapedFaces: { back: true },
-        faces: {
-          front: defaultFrontFace,
-          back: defaultBackFace,
-          left: defaultLeftFace,
-          right: defaultRightFace,
-          top: defaultTopFace,
-          bottom: defaultBottomFace
-        }
-      }
-    ]
+    parts: playMode
+      ? [
+          {
+            ...baseDeckPart,
+            tyMm: 1,
+            tzMm: 0,
+            closedPose: { txMm: 0, tyMm: 1, tzMm: 0, rxDeg: 0 },
+            openPose: { txMm: 0, tyMm: -faceHeightMm * 0.34, tzMm: 0.6, rxDeg: 0 }
+          },
+          {
+            id: "tuck",
+            wMm: faceWidthMm,
+            hMm: faceHeightMm,
+            dMm: depthMm,
+            txMm: 0,
+            tyMm: 0,
+            tzMm: 0,
+            closedPose: { txMm: 0, tyMm: 0, tzMm: 0, rxDeg: 0 },
+            openPose: { txMm: 0, tyMm: 0, tzMm: 0, rxDeg: 0 },
+            shapedFaces: { back: true },
+            faces: {
+              front: defaultFrontFace,
+              back: defaultBackFace,
+              left: defaultLeftFace,
+              right: defaultRightFace,
+              bottom: defaultBottomFace
+            }
+          },
+          {
+            id: "tuck-lid",
+            wMm: faceWidthMm,
+            hMm: depthMm,
+            dMm: 0.4,
+            isTopLidFlap: true,
+            hingeMm: { y: -faceHeightMm / 2, z: -depthMm / 2 },
+            closedPose: { txMm: 0, tyMm: 0, tzMm: 0, rxDeg: 0 },
+            openPose: { txMm: 0, tyMm: 0, tzMm: 0, rxDeg: 112 },
+            shapedFaces: {},
+            faces: { top: defaultTopFace }
+          }
+        ]
+      : [
+          {
+            id: "tuck",
+            wMm: faceWidthMm,
+            hMm: faceHeightMm,
+            dMm: depthMm,
+            txMm: 0,
+            tyMm: 0,
+            tzMm: 0,
+            shapedFaces: { back: true },
+            faces: {
+              front: defaultFrontFace,
+              back: defaultBackFace,
+              left: defaultLeftFace,
+              right: defaultRightFace,
+              top: defaultTopFace,
+              bottom: defaultBottomFace
+            }
+          }
+        ]
   };
 
   if (boxStyle === "caddy") {
@@ -1957,7 +1998,13 @@ export function renderBox3dFaces(cardSize, orientation, rawSettings) {
       style: "caddy",
       boundsMm: { w: faceWidthMm, h: faceHeightMm, d: depthMm },
       parts: [
-        { ...baseDeckPart, tyMm: 1.5, tzMm: 0 },
+        {
+          ...baseDeckPart,
+          tyMm: 1.5,
+          tzMm: 0,
+          closedPose: { txMm: 0, tyMm: 1.5, tzMm: 0, rxDeg: 0 },
+          openPose: { txMm: 0, tyMm: -faceHeightMm * 0.28, tzMm: 1.8, rxDeg: -6 }
+        },
         {
           id: "caddy",
           wMm: faceWidthMm,
@@ -1966,6 +2013,8 @@ export function renderBox3dFaces(cardSize, orientation, rawSettings) {
           txMm: 0,
           tyMm: 0,
           tzMm: 0,
+          closedPose: { txMm: 0, tyMm: 0, tzMm: 0, rxDeg: 0 },
+          openPose: { txMm: 0, tyMm: 0, tzMm: 0, rxDeg: 0 },
           shapedFaces: { front: true, left: true, right: true },
           faces: {
             front: caddyFrontFace,
@@ -2038,7 +2087,13 @@ export function renderBox3dFaces(cardSize, orientation, rawSettings) {
       style: "slipcase",
       boundsMm: { w: sleeveW, h: sleeveH + pullMm * 0.9, d: sleeveD },
       parts: [
-        { ...baseDeckPart, tyMm: drawerShiftY + 1, tzMm: 0.4 },
+        {
+          ...baseDeckPart,
+          tyMm: drawerShiftY + 1,
+          tzMm: 0.4,
+          closedPose: { txMm: 0, tyMm: 0, tzMm: 0.4, rxDeg: 0 },
+          openPose: { txMm: 0, tyMm: -faceHeightMm * 0.56, tzMm: 0.4, rxDeg: 0 }
+        },
         {
           id: "drawer",
           wMm: faceWidthMm,
@@ -2047,6 +2102,8 @@ export function renderBox3dFaces(cardSize, orientation, rawSettings) {
           txMm: 0,
           tyMm: drawerShiftY,
           tzMm: 0,
+          closedPose: { txMm: 0, tyMm: 0, tzMm: 0, rxDeg: 0 },
+          openPose: { txMm: 0, tyMm: -faceHeightMm * 0.56, tzMm: 0, rxDeg: 0 },
           shapedFaces: { back: true },
           faces: {
             back: drawerFloorFace,
@@ -2064,6 +2121,8 @@ export function renderBox3dFaces(cardSize, orientation, rawSettings) {
           txMm: 0,
           tyMm: sleeveShiftY,
           tzMm: 0,
+          closedPose: { txMm: 0, tyMm: 0, tzMm: 0, rxDeg: 0 },
+          openPose: { txMm: 0, tyMm: sleeveShiftY * 1.1, tzMm: 0, rxDeg: 0 },
           shapedFaces: { front: true, back: true },
           faces: {
             front: sleeveFrontFace,
@@ -2121,6 +2180,8 @@ export function renderBox3dFaces(cardSize, orientation, rawSettings) {
           txMm: 0,
           tyMm: 0,
           tzMm: baseShiftZ,
+          closedPose: { txMm: 0, tyMm: 0, tzMm: 0, rxDeg: 0 },
+          openPose: { txMm: 0, tyMm: 0, tzMm: -(depthMm * 0.45 + 2), rxDeg: 0 },
           shapedFaces: {},
           faces: {
             back: renderSingle3dFaceSvg({
@@ -2137,7 +2198,13 @@ export function renderBox3dFaces(cardSize, orientation, rawSettings) {
             bottom: baseWallTB
           }
         },
-        { ...baseDeckPart, tyMm: 0, tzMm: baseShiftZ + 2 },
+        {
+          ...baseDeckPart,
+          tyMm: 0,
+          tzMm: baseShiftZ + 2,
+          closedPose: { txMm: 0, tyMm: 0, tzMm: 0, rxDeg: 0 },
+          openPose: { txMm: 0, tyMm: 0, tzMm: -(depthMm * 0.45) + 2, rxDeg: 0 }
+        },
         {
           id: "lid",
           wMm: lidW,
@@ -2146,6 +2213,8 @@ export function renderBox3dFaces(cardSize, orientation, rawSettings) {
           txMm: 0,
           tyMm: 0,
           tzMm: lidShiftZ,
+          closedPose: { txMm: 0, tyMm: 0, tzMm: depthMm * 0.14, rxDeg: 0 },
+          openPose: { txMm: 0, tyMm: 0, tzMm: depthMm * 0.72 + 5, rxDeg: 0 },
           shapedFaces: {},
           faces: {
             front: defaultFrontFace,

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PinBoard — Ticket Card Studio</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12c-fix3">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
+<link rel="stylesheet" href="css/tokens.css?v=phase12c-fix3">
+<link rel="stylesheet" href="css/app.css?v=phase12c-fix3">
+<link rel="stylesheet" href="css/pinboard.css?v=phase12c-fix3">
+</head>
+<body class="pb-page">
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="index.html">
+      <span class="brand-badge"><span data-icon="logo"></span></span>
+      <span class="brand-title">Ticket Card Studio</span>
+    </a>
+    <nav class="nav-tabs" aria-label="Workspace pages">
+      <a class="nav-tab" href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
+      <a class="nav-tab" href="theme-studio.html"><span data-icon="palette"></span> Theme Studio</a>
+      <a class="nav-tab" href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
+      <a class="nav-tab" href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
+      <a class="nav-tab" href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
+      <a class="nav-tab active" href="pinboard.html" aria-current="page"><span data-icon="pin"></span> PinBoard</a>
+    </nav>
+    <div class="topbar-actions">
+      <span class="pb-topbar-meta" id="pb-deck-count">Loading sheet…</span>
+      <a class="btn accent" href="index.html"><span data-icon="sheet"></span> Open Sheet Editor</a>
+    </div>
+    <details class="mobile-nav">
+      <summary aria-label="Open workspace menu" data-tooltip="Open workspace menu"><span data-icon="menu"></span></summary>
+      <div class="menu-panel">
+        <a href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
+        <a href="theme-studio.html"><span data-icon="palette"></span> Theme Studio</a>
+        <a href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
+        <a href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
+        <a href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
+        <a href="pinboard.html" aria-current="page"><span data-icon="pin"></span> PinBoard</a>
+      </div>
+    </details>
+  </div>
+</header>
+
+<main class="pb-studio">
+  <div class="pb-toolbar" role="toolbar" aria-label="PinBoard workspace controls">
+    <div class="pb-toolbar-group">
+      <div class="pb-seg" role="group" aria-label="Board view perspective">
+        <button type="button" id="pb-mode-wall" data-pb-mode="wall" class="is-active" aria-pressed="true"><span data-icon="pin"></span> Wall</button>
+        <button type="button" id="pb-mode-desk" data-pb-mode="desk" aria-pressed="false"><span data-icon="cards"></span> 3D Desk</button>
+      </div>
+      <div class="pb-toolbar-divider" aria-hidden="true"></div>
+      <div class="pb-surface-pills" role="group" aria-label="Background surface">
+        <button type="button" class="pb-surface-btn is-active" data-pb-surface="whiteboard" aria-pressed="true"><span class="pb-surface-dot is-whiteboard"></span> Glossy Whiteboard</button>
+        <button type="button" class="pb-surface-btn" data-pb-surface="cork" aria-pressed="false"><span class="pb-surface-dot is-cork"></span> Cork</button>
+        <button type="button" class="pb-surface-btn" data-pb-surface="slate" aria-pressed="false"><span class="pb-surface-dot is-slate"></span> Slate</button>
+        <button type="button" class="pb-surface-btn" data-pb-surface="oak" aria-pressed="false"><span class="pb-surface-dot is-oak"></span> Warm Oak</button>
+      </div>
+      <div class="pb-toolbar-divider" aria-hidden="true"></div>
+      <label class="pb-inline-fld">
+        <span>Mounts</span>
+        <select id="pb-mount-style" aria-label="Wall card mount style">
+          <option value="clean">Magnets / Clean</option>
+          <option value="pin">Push pins</option>
+          <option value="tape">Washi tape</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="pb-toolbar-group">
+      <button class="g xs" type="button" data-pb-arrange="gallery">Wall Grid</button>
+      <button class="g xs" type="button" data-pb-arrange="fan">Fan Hand</button>
+      <button class="g xs" type="button" data-pb-arrange="scatter">Scatter</button>
+      <button class="g xs" type="button" data-pb-arrange="stack">Stack Deck</button>
+      <button class="g xs" type="button" data-pb-arrange="themes">Theme Piles</button>
+      <button class="g xs" type="button" id="pb-shuffle-btn"><span data-icon="randomise"></span> Shuffle</button>
+      <button class="g xs" type="button" id="pb-flip-all-btn">Flip All</button>
+      <label class="switch-row" title="Drop a card onto another card to stack them together">
+        <input type="checkbox" role="switch" class="switch-input" id="pb-snap-stacks" checked>
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="switch-text">Snap stacks</span>
+      </label>
+    </div>
+
+    <div class="pb-toolbar-group">
+      <button class="g xs" type="button" id="pb-box-toggle" aria-pressed="true">3D Box</button>
+      <div class="pb-box-bar" id="pb-box-bar">
+        <label class="pb-inline-fld">
+          <select id="pb-box-style" aria-label="3D box style">
+            <option value="tuck">Tuck Box</option>
+            <option value="slipcase">Slipcase + Drawer</option>
+            <option value="telescope">Lid &amp; Base</option>
+            <option value="caddy">Display Caddy</option>
+          </select>
+        </label>
+        <button class="g xs" type="button" id="pb-box-pop">Open box</button>
+        <label class="pb-inline-slider" title="Play / scrub box open amount">
+          <span>Play</span>
+          <input type="range" id="pb-box-open" min="0" max="100" step="1" value="0" aria-label="Box open play amount">
+        </label>
+      </div>
+      <div class="pb-toolbar-divider" aria-hidden="true"></div>
+      <div class="zoom-stepper" role="group" aria-label="PinBoard zoom controls">
+        <button class="g icon-only xs" id="pb-zoom-out" type="button" aria-label="Zoom out board"><span data-icon="minus"></span></button>
+        <button class="g xs" id="pb-zoom-reset" type="button" title="Reset camera & zoom">100%</button>
+        <button class="g icon-only xs" id="pb-zoom-in" type="button" aria-label="Zoom in board"><span data-icon="plus"></span></button>
+      </div>
+      <button class="g xs" type="button" id="pb-reload-btn" title="Reload cards & styling from Sheet Editor"><span data-icon="reset"></span> Sync sheet</button>
+    </div>
+  </div>
+
+  <div class="pb-viewport" id="pb-viewport" data-mode="wall" data-surface="whiteboard">
+    <aside class="pb-cork-tray pb-cork-tray-left" id="pb-cork-photos-tray" hidden aria-label="Evidence Photos">
+      <div class="pb-cork-tray-head">
+        <div>
+          <span class="pb-cork-tray-title">Photos</span>
+          <span class="pb-cork-tray-sub">Drag to cork</span>
+        </div>
+        <button class="g xs" type="button" id="pb-cork-pin-photos">Pin all</button>
+      </div>
+      <div class="pb-cork-tray-list" id="pb-cork-photos-list"></div>
+    </aside>
+
+    <div class="pb-camera" id="pb-camera">
+      <div class="pb-board" id="pb-board" data-surface="whiteboard"></div>
+    </div>
+
+    <aside class="pb-cork-tray pb-cork-tray-right" id="pb-cork-notes-tray" hidden aria-label="Case Post-it Notes">
+      <div class="pb-cork-tray-head">
+        <div>
+          <span class="pb-cork-tray-title">Post-its</span>
+          <span class="pb-cork-tray-sub">Drag to connect</span>
+        </div>
+        <div class="pb-cork-tray-actions">
+          <button class="g xs" type="button" id="pb-cork-pin-notes">Pin all</button>
+          <button class="g xs" type="button" id="pb-cork-clear" title="Unpin all photos, notes, and red strings">Clear</button>
+        </div>
+      </div>
+      <div class="pb-cork-tray-list" id="pb-cork-notes-list"></div>
+    </aside>
+
+    <div class="pb-hud-bottom" id="pb-hud">
+      <span class="pb-hud-card-label" id="pb-sel-label">Click any card or box</span>
+      <button class="g xs" type="button" id="pb-sel-flip" disabled>Flip (F)</button>
+      <button class="g xs" type="button" id="pb-sel-inspect" disabled>360° Inspect</button>
+      <button class="g xs" type="button" id="pb-sel-unstack" hidden>Pop off stack</button>
+      <button class="g xs" type="button" id="pb-sel-front" disabled>To front</button>
+      <span class="pb-hud-hint" id="pb-hint">Drag cards · Double-click to flip or open box · Right-drag or Shift-drag box to orbit 3D · Scroll to zoom</span>
+    </div>
+  </div>
+</main>
+
+<!-- 360° SINGLE CARD INSPECT MODAL -->
+<div class="pb-inspect-modal" id="pb-inspect-modal" hidden role="dialog" aria-modal="true" aria-labelledby="pb-inspect-title">
+  <div class="pb-inspect-card">
+    <div class="pb-inspect-head">
+      <h2 id="pb-inspect-title">Inspect Card 3D</h2>
+      <button class="g icon-only sm" id="pb-inspect-close" type="button" aria-label="Close 3D inspect"><span data-icon="close"></span></button>
+    </div>
+    <div class="pb-inspect-stage" id="pb-inspect-stage" aria-label="Drag to orbit card 360 degrees"></div>
+    <div class="box-3d-angles" role="group" aria-label="Inspect angle presets">
+      <button class="g xs" type="button" data-pb-insp-angle="iso">3/4 View</button>
+      <button class="g xs" type="button" data-pb-insp-angle="front">Front</button>
+      <button class="g xs" type="button" data-pb-insp-angle="back">Back</button>
+      <button class="g xs" type="button" id="pb-inspect-flip">Flip 180°</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="js/pinboard.js?v=phase12c-fix3"></script>
+</body>
+</html>
