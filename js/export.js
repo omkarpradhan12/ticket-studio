@@ -209,9 +209,9 @@ export function buildProjectPayload(settings, cards, count, meta = {}) {
       if (c.website) r.website = c.website;
       if (c.address) r.address = c.address;
       if (c.qrText) r.qrText = c.qrText;
-      if (c.img) {
-        r.photo = c.img;
-        if (c.imgUrl && !c.img.startsWith("http")) r.photoUrl = c.imgUrl;
+      if (c.img || c.imgUrl) {
+        r.photo = c.img || c.imgUrl;
+        if (c.imgUrl && r.photo !== c.imgUrl) r.photoUrl = c.imgUrl;
         if (c.zm && c.zm !== 1) r.photoZoom = +c.zm.toFixed(2);
         if (c.px) r.photoX = Math.round(c.px);
         if (c.py) r.photoY = Math.round(c.py);

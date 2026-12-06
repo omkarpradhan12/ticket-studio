@@ -60,6 +60,80 @@ export function sampleImageColor(img) {
   };
 }
 
+export function compressImageToCardData(im, imgUrl = "", corsLimited = false) {
+  const m = Math.min(1, 900 / Math.max(im.width || 1, im.height || 1));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round((im.width || 1) * m));
+  c.height = Math.max(1, Math.round((im.height || 1) * m));
+  c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+  const color = sampleImageColor(im);
+  return {
+    img: c.toDataURL("image/jpeg", 0.9),
+    imgUrl,
+    iw: c.width,
+    ih: c.height,
+    zm: 1,
+    px: 0,
+    py: 0,
+    corsLimited,
+    ...color
+  };
+}
+
+function decodeImageUrl(src) {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onerror = () => reject(new Error("Image could not be decoded."));
+    im.onload = () => resolve(im);
+    im.src = src;
+  });
+}
+
+/**
+ * Fetches approved remote image URLs through the local /api/image-cache endpoint
+ * to bypass missing CORS headers (e.g. r2.theaudiodb.com) and embed data URLs cleanly.
+ */
+export async function fetchServerCachedImageMap(urls = [], fetchImpl = (...args) => fetch(...args)) {
+  const cleanUrls = [...new Set(
+    (Array.isArray(urls) ? urls : [])
+      .map(u => String(u || "").trim())
+      .filter(u => /^https?:\/\//i.test(u))
+  )];
+  const cached = new Map();
+  const errors = new Map();
+  if (!cleanUrls.length || typeof window === "undefined" || !/^https?:$/i.test(window.location?.protocol || "")) {
+    return { cached, errors, available: false };
+  }
+  try {
+    const resp = await fetchImpl("./api/image-cache", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls: cleanUrls })
+    });
+    if (!resp.ok) return { cached, errors, available: false };
+    const payload = await resp.json();
+    if (!Array.isArray(payload?.items)) return { cached, errors, available: false };
+    await Promise.all(payload.items.map(async item => {
+      const url = typeof item?.url === "string" ? item.url : "";
+      if (!url) return;
+      if (typeof item.dataUrl === "string" && /^data:image\//i.test(item.dataUrl)) {
+        try {
+          const im = await decodeImageUrl(item.dataUrl);
+          cached.set(url, compressImageToCardData(im, url, false));
+          return;
+        } catch {
+          errors.set(url, "Cached image could not be decoded.");
+          return;
+        }
+      }
+      if (item.error) errors.set(url, String(item.error));
+    }));
+    return { cached, errors, available: true };
+  } catch {
+    return { cached, errors, available: false };
+  }
+}
+
 /**
  * Loads a local File object into compressed JPEG dataURL + dimensions + sampled accent
  */
@@ -73,29 +147,13 @@ export function processImageFile(file) {
     }
     const fr = new FileReader();
     fr.onerror = () => reject(new Error("Could not read image file."));
-    fr.onload = () => {
-      const im = new Image();
-      im.onerror = () => reject(new Error("Image could not be decoded."));
-      im.onload = () => {
-        const m = Math.min(1, 900 / Math.max(im.width, im.height));
-        const c = document.createElement("canvas");
-        c.width = Math.max(1, Math.round(im.width * m));
-        c.height = Math.max(1, Math.round(im.height * m));
-        c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
-        const color = sampleImageColor(im);
-        resolve({
-          img: c.toDataURL("image/jpeg", 0.9),
-          imgUrl: "",
-          iw: c.width,
-          ih: c.height,
-          zm: 1,
-          px: 0,
-          py: 0,
-          corsLimited: false,
-          ...color
-        });
-      };
-      im.src = fr.result;
+    fr.onload = async () => {
+      try {
+        const im = await decodeImageUrl(fr.result);
+        resolve(compressImageToCardData(im, "", false));
+      } catch (err) {
+        reject(err);
+      }
     };
     fr.readAsDataURL(file);
   });
@@ -104,7 +162,7 @@ export function processImageFile(file) {
 /**
  * Loads an external http(s) Image URL.
  * First attempts CORS-enabled load so we can compress & sample accent color.
- * If host blocks CORS, falls back cleanly to raw URL for SVG preview/export.
+ * If host blocks CORS (such as r2.theaudiodb.com), checks local /api/image-cache before falling back to raw URL.
  */
 export function processImageUrl(rawUrl) {
   return new Promise((resolve, reject) => {
@@ -118,34 +176,27 @@ export function processImageUrl(rawUrl) {
     corsImg.crossOrigin = "anonymous";
     corsImg.onload = () => {
       try {
-        const m = Math.min(1, 900 / Math.max(corsImg.width, corsImg.height));
-        const c = document.createElement("canvas");
-        c.width = Math.max(1, Math.round(corsImg.width * m));
-        c.height = Math.max(1, Math.round(corsImg.height * m));
-        c.getContext("2d").drawImage(corsImg, 0, 0, c.width, c.height);
-        const dataUrl = c.toDataURL("image/jpeg", 0.9);
-        const color = sampleImageColor(corsImg);
-        resolve({
-          img: dataUrl,
-          imgUrl: url,
-          iw: c.width,
-          ih: c.height,
-          zm: 1,
-          px: 0,
-          py: 0,
-          corsLimited: false,
-          ...color
-        });
+        resolve(compressImageToCardData(corsImg, url, false));
       } catch {
-        fallbackDirectLoad();
+        tryServerCacheThenDirect();
       }
     };
-    corsImg.onerror = () => fallbackDirectLoad();
+    corsImg.onerror = () => tryServerCacheThenDirect();
     corsImg.src = url;
 
-    // Attempt 2: Direct load without CORS (works for live SVG & vector SVG download)
+    async function tryServerCacheThenDirect() {
+      const { cached } = await fetchServerCachedImageMap([url]);
+      if (cached.has(url)) {
+        resolve(cached.get(url));
+        return;
+      }
+      fallbackDirectLoad();
+    }
+
+    // Attempt 3: Direct load without CORS (works for live SVG & vector SVG download when no proxy is running)
     function fallbackDirectLoad() {
       const plainImg = new Image();
+      plainImg.referrerPolicy = "no-referrer";
       plainImg.onload = () => {
         resolve({
           img: url,

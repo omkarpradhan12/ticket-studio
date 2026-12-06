@@ -1,6 +1,8 @@
 import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, persistSession, clearSession } from "./storage.js?v=phase12c-fix3";
 import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12c-fix3";
-import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c-fix3";
+import { processImageFile, processImageUrl, fetchServerCachedImageMap, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c-fix3";
+import { searchOnlineBands } from "./band-lookup-providers.mjs?v=phase12c-fix3";
+import { searchOnlineAlbums } from "./album-lookup-providers.mjs?v=phase12c-fix3";
 import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix3";
 import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportCardPrinterZip, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c-fix3";
 import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c-fix3";
@@ -3851,14 +3853,33 @@ async function importJson(text, { cardsOnly = false } = {}) {
   render();
   batchImportInProgress = true;
   try {
+    const httpEntries = [];
+    for (let i = 0; i < imported.length; i++) {
+      const photo = photoForJson(entries[i]);
+      if (photo.startsWith("http")) httpEntries.push({ index: i, photo });
+    }
+    const { cached: serverCached } = httpEntries.length
+      ? await fetchServerCachedImageMap(httpEntries.map(item => item.photo))
+      : { cached: new Map() };
+
     for (let i = 0; i < imported.length; i++) {
       const entry = entries[i];
       const photo = photoForJson(entry);
       if (photo.startsWith("http")) {
-        await setImage(i, () => processImageUrl(photo));
+        if (serverCached.has(photo)) {
+          const cachedData = serverCached.get(photo);
+          const keepImportedAccent = studioState.cards[i]?.autoAccent === false;
+          updateCard(i, keepImportedAccent ? cachedData : { accent: undefined, autoAccent: true, ...cachedData });
+        } else {
+          await setImage(i, () => processImageUrl(photo));
+        }
       } else if (photo.startsWith("data:")) {
         await hydrateDataImage(imported[i]);
       }
+    }
+    if (httpEntries.length) {
+      buildRows();
+      render();
     }
   } finally {
     batchImportInProgress = false;
@@ -5335,7 +5356,118 @@ function syncZipExportSummary() {
   el.textContent = `${spec.pxW} × ${spec.pxH} px @ 300 dpi (${bleedTxt}) · Theme & Customs folders`;
 }
 
+function cardNeedsPhotoRefresh(card, force = false) {
+  if (!card) return false;
+  const img = String(card.img || "").trim();
+  const imgUrl = String(card.imgUrl || "").trim();
+  if (img.startsWith("http://") || img.startsWith("https://")) return true;
+  if (!img && (imgUrl.startsWith("http://") || imgUrl.startsWith("https://"))) return true;
+  if (card.corsLimited && imgUrl.startsWith("http")) return true;
+  if (force && (imgUrl.startsWith("http") || String(card.title || "").trim())) return true;
+  return false;
+}
+
+async function refreshCardPhotos({ indices = null, quietIfNone = false, repairBroken = true, forceRequeryIfDead = false } = {}) {
+  const targetIndices = Array.isArray(indices)
+    ? indices.filter(i => i >= 0 && i < studioState.count)
+    : Array.from({ length: studioState.count }, (_, i) => i);
+
+  const candidates = targetIndices
+    .map(idx => {
+      const c = studioState.cards[idx];
+      const rawUrl = String((String(c?.img || "").startsWith("http") ? c.img : c?.imgUrl) || "").trim();
+      return { idx, card: c, rawUrl };
+    })
+    .filter(item => cardNeedsPhotoRefresh(item.card, Boolean(indices && repairBroken)));
+
+  if (!candidates.length) {
+    if (!quietIfNone) message("All card photos are already cached locally.");
+    return { fixedCount: 0, repairedCount: 0, unresolvedCount: 0 };
+  }
+
+  if (!quietIfNone) message(`Refreshing & caching ${candidates.length} remote card photo${candidates.length === 1 ? "" : "s"}…`);
+
+  const urls = [...new Set(candidates.map(item => item.rawUrl).filter(u => /^https?:\/\//i.test(u)))];
+  const { cached } = await fetchServerCachedImageMap(urls);
+
+  let fixedCount = 0;
+  let repairedCount = 0;
+  let unresolvedCount = 0;
+
+  for (const { idx, card, rawUrl } of candidates) {
+    let nextData = rawUrl && cached.has(rawUrl) ? cached.get(rawUrl) : null;
+
+    if (!nextData && rawUrl && /^https?:\/\//i.test(rawUrl)) {
+      try {
+        const direct = await processImageUrl(rawUrl);
+        if (direct && String(direct.img || "").startsWith("data:") && !direct.corsLimited) {
+          nextData = direct;
+        }
+      } catch {
+        // Fallback to provider re-query below if repairBroken is enabled
+      }
+    }
+
+    if (!nextData && (repairBroken || forceRequeryIfDead) && String(card.title || "").trim()) {
+      try {
+        const q = String(card.title).trim();
+        const searchRes = card.kind === "album"
+          ? await searchOnlineAlbums(q, { provider: "itunes" })
+          : await searchOnlineBands(q, { provider: "theaudiodb" });
+        const freshUrl = String(searchRes?.results?.find(r => r?.photoUrl)?.photoUrl || "").trim();
+        if (freshUrl && (freshUrl !== rawUrl || forceRequeryIfDead)) {
+          const freshMap = await fetchServerCachedImageMap([freshUrl]);
+          nextData = freshMap.cached.get(freshUrl) || null;
+          if (!nextData) {
+            try {
+              const loaded = await processImageUrl(freshUrl);
+              if (loaded?.img) nextData = loaded;
+            } catch {
+              // ignore
+            }
+          }
+          if (nextData) repairedCount++;
+        }
+      } catch {
+        // ignore provider errors during photo repair
+      }
+    }
+
+    if (nextData) {
+      const cur = studioState.cards[idx];
+      if (!cur) continue;
+      const keepAccent = cur.autoAccent === false && !Number.isFinite(nextData.h);
+      const patch = {
+        img: nextData.img,
+        imgUrl: nextData.imgUrl || rawUrl,
+        iw: nextData.iw,
+        ih: nextData.ih,
+        corsLimited: Boolean(nextData.corsLimited),
+        ...(!keepAccent && Number.isFinite(nextData.h) ? { h: nextData.h, s: nextData.s } : {})
+      };
+      updateCard(idx, patch);
+      fixedCount++;
+    } else if (rawUrl && /^https?:\/\//i.test(rawUrl)) {
+      unresolvedCount++;
+    }
+  }
+
+  if (fixedCount > 0) {
+    if (!quietIfNone && !batchImportInProgress) recordDiscrete("refresh card images");
+    buildRows();
+    render();
+  }
+
+  if (!quietIfNone) {
+    const repairNote = repairedCount > 0 ? ` (${repairedCount} repaired from fresh AudioDB links)` : "";
+    const warnNote = unresolvedCount > 0 ? ` ${unresolvedCount} could not be loaded.` : "";
+    message(`Refreshed ${fixedCount} card image${fixedCount === 1 ? "" : "s"}${repairNote}.${warnNote}`);
+  }
+  return { fixedCount, repairedCount, unresolvedCount };
+}
+
 async function runCardPrinterZipExport() {
+  await refreshCardPhotos({ quietIfNone: true, repairBroken: true });
   const spec = getZipExportSpec();
   const zipLayout = computeLayout($("paper")?.value || "a4", spec.targetSize, spec.orientation);
   const cfg = renderConfig(true, false);
@@ -6567,11 +6699,13 @@ function bindEvents() {
     const target = getActiveExportTarget();
     exportAllSvgs(target.sheets, target.W, target.H, message);
   });
-  $("png").addEventListener("click", () => {
+  $("png").addEventListener("click", async () => {
+    await refreshCardPhotos({ quietIfNone: true, repairBroken: true });
     const target = getActiveExportTarget();
     exportAllPngs(target.sheets, target.W, target.H, message);
   });
-  $("pdf").addEventListener("click", () => {
+  $("pdf").addEventListener("click", async () => {
+    await refreshCardPhotos({ quietIfNone: true, repairBroken: true });
     const target = getActiveExportTarget();
     exportPdf(target.sheets, target.W, target.H, message, target.filename);
   });
@@ -6756,6 +6890,7 @@ function bindEvents() {
   $("tools-surprise-opts")?.addEventListener("click", () => $("surprise-tune")?.click());
   $("tools-randomise")?.addEventListener("click", () => $("rnd")?.click());
   $("tools-reset-cards")?.addEventListener("click", () => $("reset-all-cards")?.click());
+  $("tools-refresh-photos")?.addEventListener("click", () => refreshCardPhotos({ quietIfNone: false, repairBroken: true }));
   $("tools-samples")?.addEventListener("click", () => $("smp")?.click());
   $("tools-visiting-samples")?.addEventListener("click", () => $("smp-visiting")?.click());
   $("settings-data-open")?.addEventListener("click", () => $("data-open")?.click());
@@ -7661,6 +7796,7 @@ function bindEvents() {
   $("pvsvg").addEventListener("click", downloadCardSvg);
   $("pvpng").addEventListener("click", async () => {
     try {
+      await refreshCardPhotos({ indices: [previewIndex], quietIfNone: true, repairBroken: true });
       const canvas = await rasterizeSvg(sheetCardPreviewSvg(previewIndex), (CW + 16) * 12, 3400);
       await new Promise((resolve, reject) => canvas.toBlob(blob => {
         if (!blob) {
@@ -8390,6 +8526,7 @@ function syncRightInspector() {
   const imgUrl = card.imgUrl || (String(card.img || "").startsWith("http") ? card.img : "");
   setVal("insp-url-in", imgUrl);
   if ($("insp-photo-remove")) $("insp-photo-remove").disabled = !(card.img || card.imgUrl);
+  if ($("insp-refresh-photo")) $("insp-refresh-photo").disabled = !(imgUrl || String(card.title || "").trim());
 
   const zmVal = Math.round((card.zm || 1) * 100);
   const pxVal = card.px || 0;
@@ -8608,6 +8745,11 @@ function bindRightInspectorEvents() {
     const url = $("insp-url-in")?.value?.trim();
     if (idx < 0 || !url) return;
     await setImage(idx, () => processImageUrl(url));
+  });
+  $("insp-refresh-photo")?.addEventListener("click", async () => {
+    const idx = studioState.selectedCard;
+    if (idx < 0) return;
+    await refreshCardPhotos({ indices: [idx], quietIfNone: false, repairBroken: true, forceRequeryIfDead: true });
   });
 
   [
@@ -9168,6 +9310,9 @@ async function init() {
   render();
   historyReady = true;
   history.initialize(captureSnapshot());
+  if (studioState.cards.slice(0, studioState.count).some(card => cardNeedsPhotoRefresh(card, false))) {
+    refreshCardPhotos({ quietIfNone: true, repairBroken: false }).catch(() => {});
+  }
 }
 
 init().catch(error => {

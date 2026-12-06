@@ -537,11 +537,12 @@ export function renderCard(c0, i, cfg) {
   const { PX, PY, PS, PH } = getCardPhotoRect({ isPolaroid, isVisiting, orientation, CH });
   const PB = PY + PH, PM = PX + PS / 2, PMY = PY + PH / 2;
 
-  const b = c.img && fitBox(c, CH, PS, PH);
+  const photoSrc = c.img || c.imgUrl || "";
+  const b = photoSrc && fitBox(c, CH, PS, PH);
   const emptyPhotoSize = isVisiting && orientation === "landscape" ? 5.5 : 9;
   const emptyPhotoLabel = isVisiting ? "Logo / photo" : "Add photo";
-  const ph = c.img
-    ? `<g clip-path="url(#cc${i})"><image id="photo${i}" href="${esc(c.img)}" ${b ? `x="${(PX + PS / 2 - b.w / 2 + (c.px || 0) / 100 * b.mx).toFixed(2)}" y="${(PMY - b.h / 2 + (c.py || 0) / 100 * b.my).toFixed(2)}" width="${b.w.toFixed(2)}" height="${b.h.toFixed(2)}" preserveAspectRatio="xMidYMid slice"` : `x="${PX}" y="${PY}" width="${PS}" height="${PH}" preserveAspectRatio="xMidYMid slice"`}${design.photoFilter ? ` filter="url(#np${i})"` : ""}/></g>`
+  const ph = photoSrc
+    ? `<g clip-path="url(#cc${i})"><image id="photo${i}" href="${esc(photoSrc)}" referrerpolicy="no-referrer" ${b ? `x="${(PX + PS / 2 - b.w / 2 + (c.px || 0) / 100 * b.mx).toFixed(2)}" y="${(PMY - b.h / 2 + (c.py || 0) / 100 * b.my).toFixed(2)}" width="${b.w.toFixed(2)}" height="${b.h.toFixed(2)}" preserveAspectRatio="xMidYMid slice"` : `x="${PX}" y="${PY}" width="${PS}" height="${PH}" preserveAspectRatio="xMidYMid slice"`}${design.photoFilter ? ` filter="url(#np${i})"` : ""}/></g>`
     : `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="${T.ph}"/><text x="${PM}" y="${PMY}" text-anchor="middle" fill="${isPolaroid ? (T.hi || "#ffffff") : A}"${isPolaroid ? ' opacity=".65"' : ""} font-size="${emptyPhotoSize}" ${FT}>${emptyPhotoLabel}</text>`;
 
   const tp = isVisiting
