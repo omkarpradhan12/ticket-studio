@@ -164,10 +164,13 @@ export const STAMP_STYLE_DEFAULTS = Object.freeze({
   pattern: "solid",
   opacity: 95,
   innerRing: true,
-  showYear: true
+  showYear: true,
+  washLevel: 14,
+  washColorMode: "same",
+  washColor: "#d9322f"
 });
 
-const STAMP_STYLE_KEYS = ["fillMode", "weight", "pattern", "opacity", "innerRing", "showYear"];
+const STAMP_STYLE_KEYS = ["fillMode", "weight", "pattern", "opacity", "innerRing", "showYear", "washLevel", "washColorMode", "washColor"];
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const U = t => esc(String(t).toUpperCase());
 const fit = (t, max, w, k = 0.64) => Math.max(3.4, Math.min(max, w / (Math.max(t.length, 1) * k))).toFixed(1);
@@ -227,6 +230,16 @@ export function sanitizeStampStyle(raw) {
   }
   if (raw.innerRing !== undefined) out.innerRing = Boolean(raw.innerRing);
   if (raw.showYear !== undefined) out.showYear = Boolean(raw.showYear);
+  if (raw.washLevel !== undefined && Number.isFinite(Number(raw.washLevel))) {
+    out.washLevel = Math.round(clamp(Number(raw.washLevel), 5, 100));
+  }
+  if (raw.washColorMode !== undefined && ["same", "custom"].includes(raw.washColorMode)) {
+    out.washColorMode = raw.washColorMode;
+  }
+  if (raw.washColor !== undefined) {
+    const washHex = String(raw.washColor || "").trim().toLowerCase();
+    if (/^#[\da-f]{6}$/i.test(washHex)) out.washColor = washHex;
+  }
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -317,7 +330,11 @@ export function renderStampMarkup({
 
   let frame = "";
   if (isTinted) {
-    frame += `<g fill="${color}" fill-opacity=".14" stroke="none">${d.outer}</g>`;
+    const washColorHex = resolved.washColorMode === "custom" && /^#[\da-f]{6}$/i.test(resolved.washColor || "")
+      ? resolved.washColor
+      : color;
+    const washOpacity = (clamp(Number(resolved.washLevel ?? 14), 5, 100) / 100).toFixed(2).replace(/^0/, "");
+    frame += `<g fill="${washColorHex}" fill-opacity="${washOpacity}" stroke="none">${d.outer}</g>`;
   } else if (isSolid) {
     frame += `<g fill="${color}" stroke="${color}"${dashAttr}>${outerShape}</g>`;
   }
