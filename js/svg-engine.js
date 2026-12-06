@@ -514,7 +514,9 @@ export function renderCard(c0, i, cfg) {
   const x = cfg.one ? 0 : MX + col * (CWp + GX);
   const y = cfg.one ? 0 : MY + row * (CHp + GY);
   const bleedMm = Number.isFinite(Number(cfg.bleedMm)) ? Math.max(0, Math.min(6, Number(cfg.bleedMm))) : 3;
-  const bl = cfg.one ? 0 : (cfg.bleed ? bleedMm / K : 0);
+  const bl = cfg.allowSingleBleed
+    ? (cfg.bleed ? (bleedMm * 2.83465 / K) : 0)
+    : (cfg.one ? 0 : (cfg.bleed ? bleedMm / K : 0));
   const D = CH - 239;
 
   const resolved = resolveCardRenderOptions(c0, cfg);
@@ -951,7 +953,9 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   const x = cfg.one ? 0 : MX + mirroredCol * (CWp + GX);
   const y = cfg.one ? 0 : MY + row * (CHp + GY);
   const bleedMm = Number.isFinite(Number(cfg.bleedMm)) ? Math.max(0, Math.min(6, Number(cfg.bleedMm))) : 3;
-  const bl = cfg.one ? 0 : (cfg.bleed ? bleedMm / K : 0);
+  const bl = cfg.allowSingleBleed
+    ? (cfg.bleed ? (bleedMm * 2.83465 / K) : 0)
+    : (cfg.one ? 0 : (cfg.bleed ? bleedMm / K : 0));
 
   const styleCard = card
     ? {
@@ -1095,9 +1099,17 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   const stampWear = Math.max(0, Math.min(100, Number(cfg.cardBackStampWear ?? 0) || 0));
   const stampOpacity = Math.max(20, Math.min(100, Number(cfg.cardBackStampOpacity ?? 100) || 100));
   const resolvedStyle = resolveStampStyle(cfg, null);
+  const effBackFill = cfg.cardBackStampFill || resolvedStyle.fillMode;
   const cleanStyle = {
     ...resolvedStyle,
     ...(cfg.cardBackStampFill ? { fillMode: cfg.cardBackStampFill } : {}),
+    ...(effBackFill === "tinted"
+      ? {
+          ...(cfg.cardBackStampWashLevel !== undefined ? { washLevel: Number(cfg.cardBackStampWashLevel) } : {}),
+          ...(cfg.cardBackStampWashMode ? { washColorMode: cfg.cardBackStampWashMode } : {}),
+          ...(cfg.cardBackStampWashColor ? { washColor: cfg.cardBackStampWashColor } : {})
+        }
+      : {}),
     wear: stampWear,
     opacity: stampOpacity
   };

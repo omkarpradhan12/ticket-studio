@@ -2,7 +2,7 @@ import { DEFAULT_CARDS, SET0, VISITING_SAMPLE_CARDS, blankCard, loadSession, per
 import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGroupedThemes, populateThemeSelect, renderThemeThumbSvg } from "./themes.js?v=phase12c-fix3";
 import { processImageFile, processImageUrl, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c-fix3";
 import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix3";
-import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c-fix3";
+import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportCardPrinterZip, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c-fix3";
 import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c-fix3";
 import { FONTCSS, injectFonts } from "./fonts.js?v=phase12c-fix3";
 import { History } from "./history.mjs?v=phase12c-fix3";
@@ -118,6 +118,9 @@ const SETTINGS_FIELDS = {
   cardBackStampShape: "card-back-stamp-shape",
   cardBackStampText: "card-back-stamp-text", cardBackStampYear: "card-back-stamp-year",
   cardBackStampFill: "card-back-stamp-fill",
+  cardBackStampWashLevel: "card-back-stamp-wash-level",
+  cardBackStampWashMode: "card-back-stamp-wash-mode",
+  cardBackStampWashColor: "card-back-stamp-wash-color",
   cardBackStampWear: "card-back-stamp-wear", cardBackStampOpacity: "card-back-stamp-opacity",
   cardBackStampScale: "card-back-stamp-scale", cardBackStampRotation: "card-back-stamp-rotation"
 };
@@ -619,6 +622,14 @@ function syncCardBackControls() {
   const bRot = Number($("card-back-stamp-rotation")?.value ?? -14);
   const bWear = Number($("card-back-stamp-wear")?.value ?? 0);
   const bOp = Number($("card-back-stamp-opacity")?.value ?? 100);
+  const bFill = $("card-back-stamp-fill")?.value || "";
+  const sheetStampStyle = resolveStampStyle({ stampShape: studioState.stampShape, stampStyle: studioState.stampStyle }, null);
+  const effBackFill = bFill || sheetStampStyle.fillMode;
+  const bWashLevel = Number($("card-back-stamp-wash-level")?.value ?? 14);
+  const bWashMode = $("card-back-stamp-wash-mode")?.value || "same";
+  if ($("card-back-stamp-wash-wrap")) $("card-back-stamp-wash-wrap").hidden = effBackFill !== "tinted";
+  if ($("card-back-stamp-wash-color-wrap")) $("card-back-stamp-wash-color-wrap").hidden = effBackFill !== "tinted" || bWashMode !== "custom";
+  if ($("card-back-stamp-wash-level-val")) $("card-back-stamp-wash-level-val").textContent = `${Math.round(bWashLevel)}%`;
   if ($("card-back-grad-angle-val")) $("card-back-grad-angle-val").textContent = `${Math.round(bAngle)}°`;
   if ($("card-back-grad-spread-val")) $("card-back-grad-spread-val").textContent = `${Math.round(bSpread)}%`;
   if ($("card-back-paper-opacity-val")) $("card-back-paper-opacity-val").textContent = `${Math.round(bPatOp)}%`;
@@ -818,6 +829,9 @@ function renderConfig(one = false, interactive = false) {
     cardBackStampText: settings.cardBackStampText ?? "",
     cardBackStampYear: settings.cardBackStampYear ?? "",
     cardBackStampFill: settings.cardBackStampFill || "",
+    cardBackStampWashLevel: settings.cardBackStampWashLevel ?? 14,
+    cardBackStampWashMode: settings.cardBackStampWashMode || "same",
+    cardBackStampWashColor: settings.cardBackStampWashColor || "#d9322f",
     cardBackStampWear: settings.cardBackStampWear ?? 0,
     cardBackStampOpacity: settings.cardBackStampOpacity ?? 100,
     cardBackStampScale: settings.cardBackStampScale ?? 100,
@@ -1055,7 +1069,8 @@ const BORDER_CONTROL_IDS = [
   "bd-inner-color-mode", "bd-inner-color"
 ];
 const STAMP_CONTROL_IDS = [
-  "st-fill-mode", "st-pattern", "st-weight", "st-opacity",
+  "st-fill-mode", "st-pattern", "st-wash-level", "st-wash-color-mode", "st-wash-color",
+  "st-weight", "st-opacity",
   "st-wear", "st-inner-ring", "st-show-year"
 ];
 
@@ -1631,6 +1646,9 @@ function bindHistoryControlEvents() {
     cardBackStampText: "change card back stamp text",
     cardBackStampYear: "change card back stamp year",
     cardBackStampFill: "change card back stamp fill",
+    cardBackStampWashLevel: "change card back wash level",
+    cardBackStampWashMode: "change card back wash colour mode",
+    cardBackStampWashColor: "change card back wash colour",
     cardBackStampWear: "change card back stamp wash",
     cardBackStampOpacity: "change card back stamp opacity",
     cardBackStampScale: "change card back stamp size",
@@ -1970,6 +1988,12 @@ function syncStampControls() {
 
   if ($("st-fill-mode")) $("st-fill-mode").value = resolved.fillMode;
   if ($("st-pattern")) $("st-pattern").value = resolved.pattern;
+  if ($("st-wash-level")) $("st-wash-level").value = String(resolved.washLevel ?? 14);
+  if ($("st-wash-level-val")) $("st-wash-level-val").textContent = `${Math.round(resolved.washLevel ?? 14)}%`;
+  if ($("st-wash-color-mode")) $("st-wash-color-mode").value = resolved.washColorMode || "same";
+  if ($("st-wash-color")) $("st-wash-color").value = normalizeHex(resolved.washColor, "#d9322f");
+  if ($("st-wash-controls")) $("st-wash-controls").hidden = resolved.fillMode !== "tinted";
+  if ($("st-wash-color-wrap")) $("st-wash-color-wrap").hidden = resolved.fillMode !== "tinted" || (resolved.washColorMode || "same") !== "custom";
   if ($("st-weight")) $("st-weight").value = String(resolved.weight);
   if ($("st-opacity")) $("st-opacity").value = String(resolved.opacity);
   if ($("st-wear")) $("st-wear").value = String(wearVal);
@@ -1987,6 +2011,8 @@ function syncStampControls() {
     } else if (hasStampStyleOverrides(resolved)) {
       const tags = [];
       if (resolved.fillMode !== "outline") tags.push(resolved.fillMode);
+      if (resolved.fillMode === "tinted" && resolved.washLevel !== 14) tags.push(`wash ${resolved.washLevel}%`);
+      if (resolved.fillMode === "tinted" && resolved.washColorMode === "custom") tags.push("2-tone wash");
       if (resolved.weight !== 1) tags.push(`${Number(resolved.weight).toFixed(1)}×`);
       if (resolved.pattern !== "solid") tags.push(resolved.pattern);
       if (resolved.opacity !== 95) tags.push(`${resolved.opacity}%`);
@@ -2006,6 +2032,9 @@ function readStampControlsIntoState(syncWear = true) {
   const raw = {
     fillMode: $("st-fill-mode").value,
     pattern: $("st-pattern").value,
+    washLevel: Number($("st-wash-level")?.value ?? 14),
+    washColorMode: $("st-wash-color-mode")?.value || "same",
+    washColor: $("st-wash-color")?.value || "#d9322f",
     weight: Number($("st-weight").value),
     opacity: Number($("st-opacity").value),
     innerRing: $("st-inner-ring").checked,
@@ -4456,6 +4485,17 @@ function syncPreviewControls() {
   setVal("pv-stamp-color", normalizeHex(card.stampColor || cfg.stampColor, "#d9322f"));
   setVal("pv-stamp-fill", card.stampStyle?.fillMode || "");
   setVal("pv-stamp-pattern", card.stampStyle?.pattern || "");
+  const pvResolvedStamp = resolveStampStyle(cfg, card);
+  const pvEffFill = card.stampStyle?.fillMode || pvResolvedStamp.fillMode;
+  const pvEffWashLevel = card.stampStyle?.washLevel ?? pvResolvedStamp.washLevel ?? 14;
+  const pvEffWashMode = card.stampStyle?.washColorMode || "";
+  const pvEffWashColor = normalizeHex(card.stampStyle?.washColor || pvResolvedStamp.washColor, "#d9322f");
+  setVal("pv-stamp-wash-level", pvEffWashLevel);
+  if ($("pv-stamp-wash-level-val")) $("pv-stamp-wash-level-val").textContent = `${Math.round(pvEffWashLevel)}%`;
+  setVal("pv-stamp-wash-mode", pvEffWashMode);
+  setVal("pv-stamp-wash-color", pvEffWashColor);
+  if ($("pv-stamp-wash-controls")) $("pv-stamp-wash-controls").hidden = pvEffFill !== "tinted";
+  if ($("pv-stamp-wash-color-wrap")) $("pv-stamp-wash-color-wrap").hidden = pvEffFill !== "tinted" || (pvEffWashMode || pvResolvedStamp.washColorMode) !== "custom";
   setVal("pv-stamp-inner-ring", triState(card.stampStyle?.innerRing));
   setVal("pv-stamp-show-year", triState(card.stampStyle?.showYear));
   const effStampWear = card.stampWear ?? cfg.stampWear ?? 35;
@@ -4776,7 +4816,8 @@ const BACK_SETTING_KEYS = [
   "cardBackBorderStyle", "cardBackBorderColorMode", "cardBackBorderColor",
   "cardBackLogoColorMode", "cardBackLogoColor",
   "cardBackStampShape", "cardBackStampText", "cardBackStampYear",
-  "cardBackStampFill", "cardBackStampWear", "cardBackStampOpacity",
+  "cardBackStampFill", "cardBackStampWashLevel", "cardBackStampWashMode", "cardBackStampWashColor",
+  "cardBackStampWear", "cardBackStampOpacity",
   "cardBackStampScale", "cardBackStampRotation"
 ];
 
@@ -4823,6 +4864,9 @@ function captureBackSettingsSnapshot() {
     cardBackStampText: s.cardBackStampText,
     cardBackStampYear: s.cardBackStampYear,
     cardBackStampFill: s.cardBackStampFill,
+    cardBackStampWashLevel: s.cardBackStampWashLevel,
+    cardBackStampWashMode: s.cardBackStampWashMode,
+    cardBackStampWashColor: s.cardBackStampWashColor,
     cardBackStampWear: s.cardBackStampWear,
     cardBackStampOpacity: s.cardBackStampOpacity,
     cardBackStampScale: s.cardBackStampScale,
@@ -4902,6 +4946,9 @@ function resetBackSettings() {
     cardBackStampText: SET0.cardBackStampText,
     cardBackStampYear: SET0.cardBackStampYear,
     cardBackStampFill: SET0.cardBackStampFill,
+    cardBackStampWashLevel: SET0.cardBackStampWashLevel,
+    cardBackStampWashMode: SET0.cardBackStampWashMode,
+    cardBackStampWashColor: SET0.cardBackStampWashColor,
     cardBackStampWear: SET0.cardBackStampWear,
     cardBackStampOpacity: SET0.cardBackStampOpacity,
     cardBackStampScale: SET0.cardBackStampScale,
@@ -5264,19 +5311,48 @@ function getActiveExportTarget() {
   };
 }
 
-async function printSheet() {
-  if (document.fonts?.ready) await document.fonts.ready;
-  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  const images = [...document.querySelectorAll("#sheets image")];
-  await Promise.all(images.map(image => new Promise(resolve => {
-    if (typeof image.complete === "boolean" && image.complete) {
-      resolve();
-      return;
-    }
-    image.addEventListener("load", resolve, { once: true });
-    image.addEventListener("error", resolve, { once: true });
-  }))).catch(() => {});
-  window.print();
+function getZipExportSpec() {
+  const sheetSize = $("csize")?.value || "ticket";
+  const zipMode = $("export-zip-size")?.value || "current";
+  const targetSize = zipMode === "pvc_ntag213" ? "pvc_ntag213" : sheetSize;
+  const orientation = $("corient")?.value || "portrait";
+  const base = SIZES[targetSize] || SIZES.ticket;
+  const visiting = isVisitingSize(targetSize);
+  const physW = visiting ? (orientation === "portrait" ? Math.min(base[0], base[1]) : Math.max(base[0], base[1])) : base[0];
+  const physH = visiting ? (orientation === "portrait" ? Math.max(base[0], base[1]) : Math.min(base[0], base[1])) : base[1];
+  const bleedMm = Math.max(0, Math.min(6, Number($("export-zip-bleed")?.value ?? 1.5) || 0));
+  const includeBacks = $("export-zip-backs") ? Boolean($("export-zip-backs").checked) : true;
+  const pxW = Math.round((physW + 2 * bleedMm) / 25.4 * 300);
+  const pxH = Math.round((physH + 2 * bleedMm) / 25.4 * 300);
+  return { targetSize, orientation, physW, physH, bleedMm, includeBacks, pxW, pxH };
+}
+
+function syncZipExportSummary() {
+  const el = $("export-zip-summary");
+  if (!el) return;
+  const spec = getZipExportSpec();
+  const bleedTxt = spec.bleedMm > 0 ? `incl. +${spec.bleedMm} mm bleed` : "exact cut size";
+  el.textContent = `${spec.pxW} × ${spec.pxH} px @ 300 dpi (${bleedTxt}) · Theme & Customs folders`;
+}
+
+async function runCardPrinterZipExport() {
+  const spec = getZipExportSpec();
+  const zipLayout = computeLayout($("paper")?.value || "a4", spec.targetSize, spec.orientation);
+  const cfg = renderConfig(true, false);
+  await exportCardPrinterZip({
+    cards: studioState.cards,
+    count: studioState.count,
+    cfg,
+    layout: zipLayout,
+    cardSize: spec.targetSize,
+    orientation: spec.orientation,
+    pageThemes: studioState.pageThemes,
+    themes: THEMES,
+    bleedMm: spec.bleedMm,
+    includeBacks: spec.includeBacks,
+    filename: "Card_Print_Images.zip",
+    onStatus: message
+  });
 }
 
 function downloadCardSvg() {
@@ -5630,13 +5706,13 @@ function bindEvents() {
     syncCardBackControls();
     scheduleRender();
   }));
-  ["card-back-bg-mode", "card-back-grad-mode", "card-back-paper-pattern", "card-back-border-style", "card-back-border-mode", "card-back-logo-mode", "card-back-stamp-shape", "card-back-stamp-fill"].forEach(id => {
+  ["card-back-bg-mode", "card-back-grad-mode", "card-back-paper-pattern", "card-back-border-style", "card-back-border-mode", "card-back-logo-mode", "card-back-stamp-shape", "card-back-stamp-fill", "card-back-stamp-wash-mode"].forEach(id => {
     $(id)?.addEventListener("change", () => {
       syncCardBackControls();
       scheduleRender();
     });
   });
-  ["card-back-bg-color", "card-back-grad-angle", "card-back-grad-spread", "card-back-paper-opacity", "card-back-border-color", "card-back-logo-color", "card-back-stamp-text", "card-back-stamp-year", "card-back-stamp-scale", "card-back-stamp-rotation", "card-back-stamp-wear", "card-back-stamp-opacity"].forEach(id => {
+  ["card-back-bg-color", "card-back-grad-angle", "card-back-grad-spread", "card-back-paper-opacity", "card-back-border-color", "card-back-logo-color", "card-back-stamp-text", "card-back-stamp-year", "card-back-stamp-scale", "card-back-stamp-rotation", "card-back-stamp-wear", "card-back-stamp-opacity", "card-back-stamp-wash-level", "card-back-stamp-wash-color"].forEach(id => {
     $(id)?.addEventListener("input", () => {
       syncCardBackControls();
       scheduleRender();
@@ -6480,11 +6556,13 @@ function bindEvents() {
 
   $("prev-style").addEventListener("click", () => cycleTheme(-1));
   $("next-style").addEventListener("click", () => cycleTheme(1));
-  $("print").addEventListener("click", () => {
-    printSheet().catch(() => window.print());
+  $("mobile-export")?.addEventListener("click", () => $("pdf")?.click());
+  $("top-card-zip-btn")?.addEventListener("click", () => {
+    document.querySelector(".export-menu")?.removeAttribute("open");
+    runCardPrinterZipExport();
   });
-  $("mobile-print").addEventListener("click", () => $("print").click());
-  $("mobile-export").addEventListener("click", () => $("pdf").click());
+  $("export-card-zip-btn")?.addEventListener("click", runCardPrinterZipExport);
+  ["export-zip-size", "export-zip-bleed", "export-zip-backs"].forEach(id => $(id)?.addEventListener("change", syncZipExportSummary));
   $("svg").addEventListener("click", () => {
     const target = getActiveExportTarget();
     exportAllSvgs(target.sheets, target.W, target.H, message);
@@ -6683,7 +6761,6 @@ function bindEvents() {
   $("settings-data-open")?.addEventListener("click", () => $("data-open")?.click());
   $("settings-rst")?.addEventListener("click", () => $("rst")?.click());
   $("export-pdf-btn")?.addEventListener("click", () => $("pdf")?.click());
-  $("export-print-btn")?.addEventListener("click", () => $("print")?.click());
   $("export-svg-btn")?.addEventListener("click", () => $("svg")?.click());
   $("export-svg-code-btn")?.addEventListener("click", () => $("svg-code-open")?.click());
   $("export-png-btn")?.addEventListener("click", () => $("png")?.click());
@@ -7358,7 +7435,7 @@ function bindEvents() {
     scheduleRender();
   });
   if ($("pv-stamp-color")) bindContinuousHistory($("pv-stamp-color"), "change card stamp colour", "pv:stamp-color");
-  const applyPreviewStampStylePatch = (patch, label) => {
+  const applyPreviewStampStylePatch = (patch, label, continuousKey = "") => {
     if (previewIndex < 0) return;
     const cur = studioState.cards[previewIndex];
     if (!cur) return;
@@ -7366,16 +7443,30 @@ function bindEvents() {
     const merged = compactStampStyle({ ...base, ...patch });
     if (merged) {
       updateCard(previewIndex, { stampStyle: merged });
-      recordDiscrete(label);
-      buildRows();
-      render();
-    } else {
+      if (continuousKey) recordContinuous(label, continuousKey);
+      else recordDiscrete(label);
+      syncPreviewControls();
+      if (continuousKey) scheduleRender();
+      else {
+        buildRows();
+        render();
+      }
+    } else if (!continuousKey) {
       clearCardOverrideFields(["stampStyle"], label);
     }
   };
+  $("pv-stamp-wash-level")?.addEventListener("input", event => {
+    applyPreviewStampStylePatch({ washLevel: Number(event.target.value) }, "change card stamp wash level", "pv:stamp-wash-level");
+  });
+  if ($("pv-stamp-wash-level")) bindContinuousHistory($("pv-stamp-wash-level"), "change card stamp wash level", "pv:stamp-wash-level");
+  $("pv-stamp-wash-color")?.addEventListener("input", event => {
+    applyPreviewStampStylePatch({ washColor: event.target.value, washColorMode: "custom" }, "change card stamp wash colour", "pv:stamp-wash-color");
+  });
+  if ($("pv-stamp-wash-color")) bindContinuousHistory($("pv-stamp-wash-color"), "change card stamp wash colour", "pv:stamp-wash-color");
   [
     ["pv-stamp-fill", "fillMode", "change card stamp ink style", v => v],
     ["pv-stamp-pattern", "pattern", "change card stamp pattern", v => v],
+    ["pv-stamp-wash-mode", "washColorMode", "change card stamp wash colour mode", v => v],
     ["pv-stamp-inner-ring", "innerRing", "change card stamp inner frame", v => v === "1"],
     ["pv-stamp-show-year", "showYear", "change card stamp year toggle", v => v === "1"]
   ].forEach(([id, key, label, parseFn]) => {
@@ -8963,6 +9054,7 @@ function syncPageTools(pageCount) {
     const backNote = $("card-back")?.checked ? " · Mirrored backs on" : "";
     expSummary.textContent = `${pageCount} card page${pageCount === 1 ? "" : "s"} (${paperName})${backNote}. Ready at 300 dpi.`;
   }
+  syncZipExportSummary();
   markActiveSheetClass(studioState.activePage);
 }
 

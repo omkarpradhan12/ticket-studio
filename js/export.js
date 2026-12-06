@@ -1,8 +1,9 @@
-// Vector SVG, 300 DPI PNG, 300 DPI Raster PDF, Cutter SVG & JSON Export Helpers
+// Vector SVG, 300 DPI PNG, 300 DPI Raster PDF, Cutter SVG, ZIP & JSON Export Helpers
 import { FONTCSS } from "./fonts.js?v=phase12c-fix3";
 import { hslToHex } from "./image-utils.js?v=phase12c-fix3";
-import { abbr } from "./svg-engine.js?v=phase12c-fix3";
+import { CW, abbr, renderCard, renderCardBack } from "./svg-engine.js?v=phase12c-fix3";
 import { embedRemotePhotos, serializeJsonWithinLimit } from "./remote-images.mjs?v=phase12c-fix3";
+import { buildZipBlob, planCardZipEntries } from "./zip.mjs?v=phase12c-fix3";
 
 export function triggerDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -98,7 +99,7 @@ export async function exportAllPngs(sheets, W, H, onStatus) {
     }
     if (onStatus) onStatus("PNG export done (300 dpi)");
   } catch (e) {
-    if (onStatus) onStatus("PNG export failed: " + e.message + " — use Download SVG or Print / PDF.");
+    if (onStatus) onStatus("PNG export failed: " + e.message + " — try Vector SVG or Export PDF.");
   }
 }
 
@@ -106,7 +107,7 @@ export async function exportPdf(sheets, W, H, onStatus, filename = "ticket-cards
   try {
     const J = window.jspdf && window.jspdf.jsPDF;
     if (!J) {
-      if (onStatus) onStatus("PDF library offline. Use 'Print / save PDF' instead.");
+      if (onStatus) onStatus("PDF library offline. Use Vector SVG or Card Print ZIP.");
       return;
     }
     const firstSize = getSheetDimensions(sheets[0], W, H);
@@ -121,10 +122,68 @@ export async function exportPdf(sheets, W, H, onStatus, filename = "ticket-cards
       d.addImage(c.toDataURL("image/jpeg", 0.93), "JPEG", 0, 0, size.W, size.H);
     }
     d.save(filename);
-    if (onStatus) onStatus("PDF saved (300 dpi). For infinite vector sharpness, use Print / save PDF.");
+    if (onStatus) onStatus("PDF saved (300 dpi).");
   } catch (e) {
-    if (onStatus) onStatus("PDF export failed: " + e.message + " — use Print / save PDF.");
+    if (onStatus) onStatus("PDF export failed: " + e.message);
   }
+}
+
+export { planCardZipEntries };
+
+export async function exportCardPrinterZip({
+  cards = [],
+  count = cards.length,
+  cfg = {},
+  layout,
+  cardSize = "ticket",
+  orientation = "portrait",
+  pageThemes = [],
+  themes = {},
+  bleedMm = 0,
+  includeBacks = true,
+  filename = "Card_Print_Images.zip",
+  onStatus = null
+}) {
+  const plan = planCardZipEntries({
+    cards,
+    count,
+    cfg,
+    layout,
+    cardSize,
+    orientation,
+    pageThemes,
+    themes,
+    bleedMm,
+    includeBacks,
+    cardWidthUnits: CW,
+    fontCss: FONTCSS,
+    renderFront: renderCard,
+    renderBack: renderCardBack
+  });
+  if (!plan.items.length) {
+    if (onStatus) onStatus("No cards to export.");
+    return plan;
+  }
+  const zipEntries = [];
+  for (let i = 0; i < plan.items.length; i++) {
+    const item = plan.items[i];
+    if (onStatus) onStatus(`Rendering ${i + 1}/${plan.items.length}: ${item.path}…`);
+    const canvas = await rasterizeSvg(item.svg, plan.pxW, plan.pxH);
+    const pngBytes = await new Promise((res, rej) => {
+      canvas.toBlob(async blob => {
+        if (!blob) return rej(new Error("Canvas tainted by external image"));
+        res(new Uint8Array(await blob.arrayBuffer()));
+      }, "image/png");
+    });
+    zipEntries.push({ name: item.path, data: pngBytes });
+  }
+  const zipBlob = buildZipBlob(zipEntries);
+  triggerDownload(zipBlob, filename);
+  if (onStatus) {
+    const bleedNote = plan.bleedMm > 0 ? ` with +${plan.bleedMm} mm bleed` : "";
+    onStatus(`Downloaded ${filename} (${zipEntries.length} PNGs @ ${plan.pxW}×${plan.pxH} px${bleedNote}).`);
+  }
+  return plan;
 }
 
 export function buildProjectPayload(settings, cards, count, meta = {}) {

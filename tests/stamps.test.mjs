@@ -163,6 +163,25 @@ import {
   assert.ok(markup.includes('opacity=".80"'));
   assert.equal(markup.includes("2026"), false);
   assert.equal(uniqueStampPresetName("Badge", ["badge"]), "Badge (2)");
+
+  // Tinted wash level & alternate color
+  const defaultTinted = renderStampMarkup({
+    shapeKey: "round",
+    text: "LIVE",
+    year: "2026",
+    color: "#112233",
+    style: resolveStampStyle({ stampStyle: { fillMode: "tinted" } })
+  });
+  assert.ok(defaultTinted.includes('<g fill="#112233" fill-opacity=".14" stroke="none">'));
+  const altWash = renderStampMarkup({
+    shapeKey: "round",
+    text: "LIVE",
+    year: "2026",
+    color: "#112233",
+    style: resolveStampStyle({ stampStyle: { fillMode: "tinted", washLevel: 42, washColorMode: "custom", washColor: "#ff9900" } })
+  });
+  assert.ok(altWash.includes('<g fill="#ff9900" fill-opacity=".42" stroke="none">'));
+  assert.ok(altWash.includes('stroke="#112233"'));
 }
 
 console.log("Stamp module tests passed.");
