@@ -12,6 +12,8 @@ if str(SERVER_DIR) not in sys.path:
 
 from image_cache_routes import dispatch_image_cache_route  # noqa: E402
 from saves_routes import dispatch_saves_route, send_json  # noqa: E402
+from yt_audio_routes import dispatch_yt_audio_route  # noqa: E402
+from yt_search_routes import dispatch_yt_search_route  # noqa: E402
 
 mimetypes.add_type("text/javascript", ".js", strict=True)
 mimetypes.add_type("text/javascript", ".mjs", strict=True)
@@ -25,9 +27,19 @@ class TicketStudioHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:
         parsed_path = urlparse(self.path).path
+        if dispatch_yt_audio_route("GET", parsed_path, self):
+            return
+        if dispatch_yt_search_route("GET", parsed_path, self):
+            return
         if dispatch_saves_route("GET", parsed_path, self, SAVES_DIR):
             return
         super().do_GET()
+
+    def do_HEAD(self) -> None:
+        parsed_path = urlparse(self.path).path
+        if dispatch_yt_audio_route("HEAD", parsed_path, self):
+            return
+        super().do_HEAD()
 
     def do_POST(self) -> None:
         parsed_path = urlparse(self.path).path
