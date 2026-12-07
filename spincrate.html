@@ -114,34 +114,51 @@
     <section class="sc-turntable-pane" id="sc-turntable-zone" aria-label="Turntable Drop Zone and Player">
       <div class="sc-drop-banner" id="sc-drop-banner">DROP VINYL HERE TO UNSEAL &amp; SPIN</div>
 
-      <div class="sc-turntable-deck" id="sc-turntable-deck" data-playing="false" data-has-disc="false">
-        <div class="sc-plinth-badge">
-          <span class="sc-strobe-led" aria-hidden="true"></span>
-          <span>SPINCRATE DIRECT DRIVE</span>
+      <div class="sc-turntable-deck" id="sc-turntable-deck" data-playing="false" data-has-disc="false" data-deck-model="heritage">
+        <div class="sc-deck-hud">
+          <div class="sc-deck-tabs" role="group" aria-label="Turntable 3D model">
+            <button type="button" class="is-active" data-sc-deck="heritage" aria-pressed="true">Heritage</button>
+            <button type="button" data-sc-deck="silhouette" aria-pressed="false">Silhouette</button>
+            <button type="button" data-sc-deck="prism" aria-pressed="false">Prism</button>
+            <button type="button" data-sc-deck="monolith" aria-pressed="false">Monolith</button>
+            <button type="button" data-sc-deck="modular" aria-pressed="false">Modular</button>
+          </div>
+          <div class="sc-deck-hud-right">
+            <button class="g xs sc-lid-btn" type="button" id="sc-lid-toggle" hidden aria-pressed="false">Lid</button>
+            <button class="g xs sc-angle-btn" type="button" id="sc-angle-toggle" title="Cycle 3D turntable viewing angle">View: Elevated</button>
+            <button class="g xs sc-rpm-btn" type="button" id="sc-rpm-toggle" title="Toggle turntable speed">33 RPM</button>
+          </div>
         </div>
 
-        <button class="g xs sc-rpm-btn" type="button" id="sc-rpm-toggle" title="Toggle turntable speed">33 RPM</button>
+        <canvas id="sc-deck-canvas" class="sc-deck-canvas" aria-label="Interactive 3D Turntable"></canvas>
 
-        <div class="sc-platter-well">
-          <div class="sc-platter-ring"></div>
-          <div class="sc-slipmat"></div>
-          <div class="sc-disc" id="sc-disc" style="--vinyl-base:#151517;--vinyl-mid:#28282d;--vinyl-rim:#09090b;">
-            <div class="sc-disc-grooves"></div>
-            <div class="sc-disc-sheen"></div>
-            <div class="sc-disc-label">
-              <img id="sc-disc-art" alt="" hidden>
-              <span class="sc-disc-label-fallback" id="sc-disc-fallback">?</span>
+        <div class="sc-deck-fallback" id="sc-deck-fallback" hidden>
+          <div class="sc-platter-well">
+            <div class="sc-platter-ring"></div>
+            <div class="sc-slipmat"></div>
+            <div class="sc-disc" id="sc-disc" style="--vinyl-base:#151517;--vinyl-mid:#28282d;--vinyl-rim:#09090b;">
+              <div class="sc-disc-grooves"></div>
+              <div class="sc-disc-sheen"></div>
+              <div class="sc-disc-label">
+                <img id="sc-disc-art" alt="" hidden>
+                <span class="sc-disc-label-fallback" id="sc-disc-fallback">?</span>
+              </div>
+            </div>
+            <div class="sc-spindle" aria-hidden="true"></div>
+          </div>
+
+          <div class="sc-tonearm-pivot" aria-hidden="true">
+            <div class="sc-tonearm" id="sc-tonearm">
+              <div class="sc-counterweight"></div>
+              <div class="sc-arm-tube"></div>
+              <div class="sc-headshell"></div>
             </div>
           </div>
-          <div class="sc-spindle" aria-hidden="true"></div>
         </div>
 
-        <div class="sc-tonearm-pivot" aria-hidden="true">
-          <div class="sc-tonearm" id="sc-tonearm">
-            <div class="sc-counterweight"></div>
-            <div class="sc-arm-tube"></div>
-            <div class="sc-headshell"></div>
-          </div>
+        <div class="sc-plinth-badge">
+          <span class="sc-strobe-led" aria-hidden="true"></span>
+          <span id="sc-deck-subtitle">THE HERITAGE · WALNUT &amp; BRASS</span>
         </div>
       </div>
 
@@ -239,6 +256,14 @@
               <option value="gold">Amber Gold</option>
               <option value="pearl">Ivory Pearl</option>
               <option value="splatter">Acid Splatter</option>
+              <option value="violet">Ultraviolet Clear</option>
+              <option value="magenta">Neon Magenta</option>
+              <option value="emerald">Forest Emerald</option>
+              <option value="ice">Glacier Ice</option>
+              <option value="rose">Dusty Rose</option>
+              <option value="copper">Burnished Copper</option>
+              <option value="olive">Moss Olive</option>
+              <option value="smoke">Smoked Tortoise</option>
             </select>
           </label>
           <label class="sc-field">

@@ -35,27 +35,37 @@ def _pick_direct_audio_format(info: dict) -> dict:
     if not isinstance(info, dict):
         raise ValueError("Empty yt-dlp metadata response.")
 
-    formats = [f for f in (info.get("formats") or []) if isinstance(f, dict) and f.get("url")]
-    audio_only = [
-        f for f in formats
-        if f.get("vcodec") in (None, "none")
-        and f.get("acodec") not in (None, "none")
-        and "m3u8" not in str(f.get("protocol") or "").lower()
-    ]
-    av_progressive = [
-        f for f in formats
-        if f.get("acodec") not in (None, "none")
-        and "m3u8" not in str(f.get("protocol") or "").lower()
-    ]
+    # Trust yt-dlp's format selector first when it already resolves a direct non-HLS audio stream
+    direct_url = str(info.get("url") or "").strip()
+    if (
+        direct_url.startswith(("http://", "https://"))
+        and "m3u8" not in str(info.get("protocol") or "").lower()
+        and info.get("acodec") not in (None, "none")
+    ):
+        chosen = info
+    else:
+        formats = [f for f in (info.get("formats") or []) if isinstance(f, dict) and f.get("url")]
+        audio_only = [
+            f for f in formats
+            if f.get("vcodec") in (None, "none")
+            and f.get("acodec") not in (None, "none")
+            and "m3u8" not in str(f.get("protocol") or "").lower()
+        ]
+        av_progressive = [
+            f for f in formats
+            if f.get("acodec") not in (None, "none")
+            and "m3u8" not in str(f.get("protocol") or "").lower()
+        ]
 
-    def rank(fmt: dict) -> tuple:
-        ext = str(fmt.get("ext") or "").lower()
-        ext_score = 3 if ext == "m4a" else (2 if ext == "mp4" else (1 if ext == "webm" else 0))
-        abr = float(fmt.get("abr") or fmt.get("tbr") or 0)
-        return (ext_score, abr)
+        def rank(fmt: dict) -> tuple:
+            ext = str(fmt.get("ext") or "").lower()
+            ext_score = 3 if ext == "webm" else (2 if ext == "m4a" else (1 if ext == "mp4" else 0))
+            abr = float(fmt.get("abr") or fmt.get("tbr") or 0)
+            return (ext_score, abr)
 
-    pool = audio_only or av_progressive
-    chosen = max(pool, key=rank) if pool else None
+        pool = audio_only or av_progressive
+        chosen = max(pool, key=rank) if pool else None
+
     url = str((chosen or info).get("url") or "").strip()
     if not url or not url.startswith(("http://", "https://")):
         raise ValueError("No playable HTTP audio stream URL returned.")
@@ -92,12 +102,11 @@ def _extract_with_ytdlp_default(video_id: str) -> dict:
 
     if yt_dlp is not None:
         opts = {
-            "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+            "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
             "skip_download": True,
-            "extractor_args": {"youtube": {"player_client": ["android_vr", "web"]}},
         }
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(watch_url, download=False)

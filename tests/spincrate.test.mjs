@@ -4,6 +4,7 @@ import {
   buildMirrorQueries,
   buildYouTubeLinks,
   buildYouTubeMirrorSearchUrl,
+  extractSavedBoardCards,
   extractStoredBandNames,
   filterSelectedBands,
   filterVinylRecords,
@@ -15,6 +16,11 @@ import {
   pickMirrorCandidate,
   shuffleArrayCopy
 } from "../js/spincrate-utils.mjs";
+
+// Vinyl palette has 16 curated wax colors
+assert.equal(Object.keys(VINYL_COLORS).length, 16);
+assert.equal(VINYL_COLORS.violet.label, "Ultraviolet Clear");
+assert.equal(VINYL_COLORS.emerald.label, "Forest Emerald");
 
 // URL parsing across YouTube Music, standard YouTube, youtu.be, shorts, raw IDs, and invalid URLs
 assert.equal(parseYouTubeVideoId("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=abc123"), "dQw4w9WgXcQ");
@@ -100,6 +106,26 @@ const bands = extractStoredBandNames(
   ["Breaking Benjamin", "Untitled"]
 );
 assert.deepEqual(bands, ["Three Days Grace", "Linkin Park", "Skillet", "Breaking Benjamin"]);
+
+const boardCards = extractSavedBoardCards(
+  {
+    count: 3,
+    cards: [
+      { title: "Three Days Grace", sub: "ALT-ROCK", code: "TD-01", year: "2006", hue: 14 },
+      { kind: "visiting", title: "Maya Linwood" },
+      { title: "Linkin Park", sub: "ROCK", hue: 215 },
+      { title: "Ignored Beyond Count" }
+    ]
+  },
+  [{ data: { count: 2, cards: [{ title: "Skillet", code: "SK-05" }, { title: "Three Days Grace" }] } }],
+  6
+);
+assert.equal(boardCards.length, 3);
+assert.equal(boardCards[0].title, "Three Days Grace");
+assert.equal(boardCards[0].sub, "ALT-ROCK · TD-01");
+assert.equal(boardCards[0].hue, 14);
+assert.equal(boardCards[2].title, "Skillet");
+assert.equal(boardCards[2].sub, "SK-05");
 
 // iTunes track parsing (genre + art, no 30s preview needed)
 const songs = parseItunesSongs({

@@ -1,4 +1,5 @@
 .baseline/
+.venv/
 
 saves/*.json
 __pycache__/
