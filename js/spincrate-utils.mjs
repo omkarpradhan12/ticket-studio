@@ -1,14 +1,22 @@
 // Pure utilities for SpinCrate (YouTube Music / YouTube vinyl crate)
 
 export const VINYL_COLORS = Object.freeze({
-  obsidian: Object.freeze({ id: "obsidian", label: "Obsidian Black", base: "#151517", mid: "#28282d", rim: "#09090b" }),
-  ruby:     Object.freeze({ id: "ruby",     label: "Translucent Ruby", base: "#7d1122", mid: "#ba233b", rim: "#420711" }),
-  ember:    Object.freeze({ id: "ember",    label: "Sunset Ember", base: "#c2410c", mid: "#f97316", rim: "#6b1f06" }),
-  cobalt:   Object.freeze({ id: "cobalt",   label: "Cobalt Wax", base: "#163b7a", mid: "#2d6cdf", rim: "#0b1d42" }),
-  mint:     Object.freeze({ id: "mint",     label: "Seafoam Mint", base: "#115e4b", mid: "#2dd4bf", rim: "#093026" }),
-  gold:     Object.freeze({ id: "gold",     label: "Amber Gold", base: "#8a5a0b", mid: "#eab308", rim: "#472c04" }),
-  pearl:    Object.freeze({ id: "pearl",    label: "Ivory Pearl", base: "#d6d0c4", mid: "#f5efe4", rim: "#968e80" }),
-  splatter: Object.freeze({ id: "splatter", label: "Acid Splatter", base: "#1e162e", mid: "#ff5a36", rim: "#0e0a17" })
+  obsidian: Object.freeze({ id: "obsidian", label: "Obsidian Black",    base: "#151517", mid: "#28282d", rim: "#09090b" }),
+  ruby:     Object.freeze({ id: "ruby",     label: "Translucent Ruby",  base: "#7d1122", mid: "#ba233b", rim: "#420711" }),
+  ember:    Object.freeze({ id: "ember",    label: "Sunset Ember",      base: "#c2410c", mid: "#f97316", rim: "#6b1f06" }),
+  cobalt:   Object.freeze({ id: "cobalt",   label: "Cobalt Wax",        base: "#163b7a", mid: "#2d6cdf", rim: "#0b1d42" }),
+  mint:     Object.freeze({ id: "mint",     label: "Seafoam Mint",      base: "#115e4b", mid: "#2dd4bf", rim: "#093026" }),
+  gold:     Object.freeze({ id: "gold",     label: "Amber Gold",        base: "#8a5a0b", mid: "#eab308", rim: "#472c04" }),
+  pearl:    Object.freeze({ id: "pearl",    label: "Ivory Pearl",       base: "#d6d0c4", mid: "#f5efe4", rim: "#968e80" }),
+  splatter: Object.freeze({ id: "splatter", label: "Acid Splatter",     base: "#1e162e", mid: "#ff5a36", rim: "#0e0a17" }),
+  violet:   Object.freeze({ id: "violet",   label: "Ultraviolet Clear", base: "#4c1d95", mid: "#a855f7", rim: "#240a4d" }),
+  magenta:  Object.freeze({ id: "magenta",  label: "Neon Magenta",      base: "#831843", mid: "#ec4899", rim: "#420922" }),
+  emerald:  Object.freeze({ id: "emerald",  label: "Forest Emerald",    base: "#064e3b", mid: "#10b981", rim: "#022c22" }),
+  ice:      Object.freeze({ id: "ice",      label: "Glacier Ice",       base: "#155e75", mid: "#38bdf8", rim: "#082f49" }),
+  rose:     Object.freeze({ id: "rose",     label: "Dusty Rose",        base: "#881337", mid: "#fda4af", rim: "#4c0519" }),
+  copper:   Object.freeze({ id: "copper",   label: "Burnished Copper",  base: "#7c2d12", mid: "#fb923c", rim: "#3b1407" }),
+  olive:    Object.freeze({ id: "olive",    label: "Moss Olive",        base: "#365314", mid: "#84cc16", rim: "#1a2e05" }),
+  smoke:    Object.freeze({ id: "smoke",    label: "Smoked Tortoise",   base: "#44403c", mid: "#a8a29e", rim: "#1c1917" })
 });
 
 const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -202,6 +210,40 @@ export function extractStoredBandNames(session, savedDocs = [], extraArtists = [
     extraArtists.forEach(push);
   }
   return bands;
+}
+
+export function extractSavedBoardCards(session, savedDocs = [], maxCards = 6) {
+  const seen = new Set();
+  const cardsOut = [];
+  const pushCards = (cards, count) => {
+    if (!Array.isArray(cards)) return;
+    const limit = Number.isFinite(Number(count)) && Number(count) > 0 ? Math.min(cards.length, Number(count)) : cards.length;
+    for (let i = 0; i < limit; i++) {
+      if (cardsOut.length >= maxCards) return;
+      const card = cards[i];
+      if (!card || card.kind === "visiting") continue;
+      const title = String(card.title || "").trim();
+      const key = title.toLowerCase();
+      if (GENERIC_TITLES.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      const subParts = [card.sub, card.code, card.year].map(v => String(v || "").trim()).filter(Boolean);
+      cardsOut.push({
+        title,
+        sub: subParts.slice(0, 2).join(" · ") || "SAVED TICKET",
+        hue: Number.isFinite(Number(card.hue)) ? Number(card.hue) : ((cardsOut.length * 58 + 14) % 360),
+        code: String(card.code || "").trim()
+      });
+    }
+  };
+
+  pushCards(session?.cards, session?.count);
+  if (Array.isArray(savedDocs)) {
+    for (const doc of savedDocs) {
+      if (cardsOut.length >= maxCards) break;
+      pushCards(doc?.data?.cards || doc?.cards, doc?.data?.count || doc?.count);
+    }
+  }
+  return cardsOut;
 }
 
 export function parseItunesSongs(json, targetArtist = "") {

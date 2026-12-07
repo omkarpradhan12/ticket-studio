@@ -1,10 +1,12 @@
 import { bindTapTooltips, hydrateIcons } from "./icons.mjs?v=phase12c-fix3";
+import { ANGLE_MODES, TURNTABLE_MODELS, createSpinCrate3DController } from "./spincrate-3d.mjs?v=phase12c-fix3";
 import { loadSession } from "./storage.js?v=phase12c-fix3";
 import {
   VINYL_COLORS,
   buildMirrorQueries,
   buildYouTubeLinks,
   buildYouTubeMirrorSearchUrl,
+  extractSavedBoardCards,
   extractStoredBandNames,
   filterSelectedBands,
   filterVinylRecords,
@@ -76,6 +78,9 @@ const crateState = {
   layout: "rack", // "rack" | "wall"
   statusFilter: "all", // "all" | "sealed" | "unsealed"
   groupBy: "none", // "none" | "artist" | "genre"
+  deckModel: "heritage", // "heritage" | "silhouette" | "glyph"
+  angleMode: "elevated", // "elevated" | "front" | "top"
+  lidOpen: false,
   peekCovers: false,
   rpm: 33,
   volume: 82,
@@ -85,6 +90,12 @@ const crateState = {
 };
 
 let dragState = null;
+let deck3d = null;
+let audioCtx = null;
+let audioAnalyser = null;
+let audioSourceNode = null;
+let audioBins = null;
+let meterRaf = 0;
 let boardSearchQuery = "";
 let manageSearchQuery = "";
 let storedBandPool = [];
@@ -136,6 +147,9 @@ function saveCrateState() {
       layout: crateState.layout,
       statusFilter: crateState.statusFilter,
       groupBy: crateState.groupBy,
+      deckModel: crateState.deckModel,
+      angleMode: crateState.angleMode,
+      lidOpen: crateState.lidOpen,
       peekCovers: crateState.peekCovers,
       rpm: crateState.rpm,
       volume: crateState.volume,
@@ -155,6 +169,13 @@ function loadCrateState() {
       if (raw.layout === "wall" || raw.layout === "rack") crateState.layout = raw.layout;
       if (["all", "sealed", "unsealed"].includes(raw.statusFilter)) crateState.statusFilter = raw.statusFilter;
       if (["none", "artist", "genre"].includes(raw.groupBy)) crateState.groupBy = raw.groupBy;
+      if (raw.deckModel === "glyph") {
+        crateState.deckModel = "prism";
+      } else if (TURNTABLE_MODELS[raw.deckModel]) {
+        crateState.deckModel = raw.deckModel;
+      }
+      if (ANGLE_MODES[raw.angleMode]) crateState.angleMode = raw.angleMode;
+      if (raw.lidOpen !== undefined) crateState.lidOpen = Boolean(raw.lidOpen);
       if (raw.peekCovers !== undefined) crateState.peekCovers = Boolean(raw.peekCovers);
       if (raw.rpm === 45 || raw.rpm === 33) crateState.rpm = raw.rpm;
       if (Number.isFinite(raw.volume)) crateState.volume = Math.max(0, Math.min(100, Number(raw.volume)));
@@ -200,9 +221,35 @@ function syncToolbarUi() {
   if ($("sc-search-clear")) $("sc-search-clear").hidden = !boardSearchQuery;
 
   const deck = $("sc-turntable-deck");
-  if (deck) deck.dataset.rpm = String(crateState.rpm);
+  if (deck) {
+    deck.dataset.rpm = String(crateState.rpm);
+    deck.dataset.deckModel = crateState.deckModel;
+  }
+  document.querySelectorAll("[data-sc-deck]").forEach(btn => {
+    const active = btn.dataset.scDeck === crateState.deckModel;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  if ($("sc-lid-toggle")) {
+    $("sc-lid-toggle").hidden = crateState.deckModel !== "silhouette";
+    $("sc-lid-toggle").textContent = crateState.lidOpen ? "Lid: Open" : "Lid: Closed";
+    $("sc-lid-toggle").setAttribute("aria-pressed", String(crateState.lidOpen));
+  }
+  if ($("sc-deck-subtitle")) {
+    const meta = TURNTABLE_MODELS[crateState.deckModel] || TURNTABLE_MODELS.heritage;
+    $("sc-deck-subtitle").textContent = `THE ${meta.label.toUpperCase()} · ${meta.subtitle.toUpperCase()}`;
+  }
+  if ($("sc-angle-toggle")) {
+    const am = ANGLE_MODES[crateState.angleMode] || ANGLE_MODES.elevated;
+    $("sc-angle-toggle").textContent = `View: ${am.label}`;
+  }
   if ($("sc-rpm-toggle")) $("sc-rpm-toggle").textContent = `${crateState.rpm} RPM`;
   if ($("sc-volume")) $("sc-volume").value = String(crateState.volume);
+
+  deck3d?.setModel(crateState.deckModel);
+  deck3d?.setAngleMode(crateState.angleMode);
+  deck3d?.setLidOpen(crateState.lidOpen);
+  deck3d?.setRpm(crateState.rpm);
 }
 
 function setSelectedRecord(recordId = "") {
@@ -310,7 +357,7 @@ function renderCollection() {
     }
 
     if (crateState.layout === "rack") {
-      const perRail = 16;
+      const perRail = 12;
       for (let i = 0; i < items.length; i += perRail) {
         const rail = document.createElement("div");
         rail.className = "sc-flip-rail";
@@ -365,6 +412,8 @@ function syncTurntableUi() {
     if ($("sc-time-cur")) $("sc-time-cur").textContent = "0:00";
     if ($("sc-time-dur")) $("sc-time-dur").textContent = "0:00";
     if ($("sc-seek-bar")) $("sc-seek-bar").value = "0";
+    deck3d?.setRecord(null);
+    deck3d?.setPlaying(false);
     return;
   }
 
@@ -398,10 +447,46 @@ function syncTurntableUi() {
     $("sc-ytm-link").hidden = !rec.videoId && !rec.url;
   }
   if ($("sc-ytm-fallback")) $("sc-ytm-fallback").href = ytmUrl;
+  deck3d?.setRecord({ ...rec, coverUrl: rec.coverUrl || buildFallbackCoverDataUri(rec) });
+  deck3d?.setPlaying(isPlaying);
 }
 
 function getAudioEl() {
   return $("sc-audio-player");
+}
+
+function ensureAudioAnalyser() {
+  const audio = getAudioEl();
+  if (!audio || audioSourceNode) {
+    if (audioCtx?.state === "suspended") audioCtx.resume().catch(() => {});
+    return;
+  }
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    audioCtx = new AudioCtx();
+    audioSourceNode = audioCtx.createMediaElementSource(audio);
+    audioAnalyser = audioCtx.createAnalyser();
+    audioAnalyser.fftSize = 64;
+    audioBins = new Uint8Array(audioAnalyser.frequencyBinCount);
+    audioSourceNode.connect(audioAnalyser);
+    audioAnalyser.connect(audioCtx.destination);
+    const stepMeter = () => {
+      if (audioAnalyser && audioBins && isPlaying) {
+        audioAnalyser.getByteFrequencyData(audioBins);
+        let sum = 0;
+        const count = Math.min(14, audioBins.length);
+        for (let i = 0; i < count; i++) sum += audioBins[i];
+        deck3d?.setAudioEnergy(sum / (count * 255));
+      } else {
+        deck3d?.setAudioEnergy(0);
+      }
+      meterRaf = requestAnimationFrame(stepMeter);
+    };
+    if (!meterRaf) meterRaf = requestAnimationFrame(stepMeter);
+  } catch {
+    audioAnalyser = null;
+  }
 }
 
 function setAudioStatus(text, state = "idle") {
@@ -476,6 +561,7 @@ async function playRecordAudio(rec) {
     if (!audio.src.endsWith(streamUrl)) {
       audio.src = streamUrl;
     }
+    ensureAudioAnalyser();
     audio.volume = crateState.volume / 100;
     await audio.play();
     if (seq !== activeLoadSeq) {
@@ -649,6 +735,8 @@ async function refreshStoredBandPool() {
   } catch {}
   const crateArtists = crateState.records.map(r => r.artist);
   storedBandPool = extractStoredBandNames(session, savedDocs, crateArtists);
+  const boardCards = extractSavedBoardCards(session, savedDocs, 6);
+  deck3d?.setCorkboardCards(boardCards);
   renderBandSelectionChips();
   return storedBandPool;
 }
@@ -978,6 +1066,30 @@ function bindEvents() {
     if (pick) loadRecordOnTurntable(pick.id, { autoplay: true });
   });
 
+  document.querySelectorAll("[data-sc-deck]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.scDeck;
+      if (!TURNTABLE_MODELS[next]) return;
+      crateState.deckModel = next;
+      syncToolbarUi();
+      saveCrateState();
+    });
+  });
+
+  $("sc-lid-toggle")?.addEventListener("click", () => {
+    crateState.lidOpen = !crateState.lidOpen;
+    syncToolbarUi();
+    saveCrateState();
+  });
+
+  $("sc-angle-toggle")?.addEventListener("click", () => {
+    const order = ["elevated", "front", "top"];
+    const nextIdx = (order.indexOf(crateState.angleMode) + 1) % order.length;
+    crateState.angleMode = order[nextIdx];
+    syncToolbarUi();
+    saveCrateState();
+  });
+
   $("sc-rpm-toggle")?.addEventListener("click", () => {
     crateState.rpm = crateState.rpm === 33 ? 45 : 33;
     syncToolbarUi();
@@ -995,6 +1107,7 @@ function bindEvents() {
       setAudioStatus("Paused", "idle");
       setPlayingState(false);
     } else if (audio.src) {
+      ensureAudioAnalyser();
       audio.volume = crateState.volume / 100;
       audio.play().then(() => {
         setAudioStatus("Streaming · Full track", "playing");
@@ -1079,6 +1192,27 @@ function bindEvents() {
     setPlayingState(false);
   });
 
+  // Drag active vinyl OFF turntable deck to stop & eject playback
+  $("sc-deck-canvas")?.addEventListener("pointerdown", event => {
+    if (!crateState.currentRecordId) return;
+    const rec = crateState.records.find(r => r.id === crateState.currentRecordId);
+    if (!rec) return;
+    event.preventDefault();
+    safeSetPointerCapture($("sc-deck-canvas"), event.pointerId);
+    dragState = {
+      mode: "eject",
+      pointerId: event.pointerId,
+      recordId: rec.id,
+      waxSpec: VINYL_COLORS[rec.vinylColor] || VINYL_COLORS.obsidian,
+      code: rec.pressingCode || "LP",
+      sourceEl: $("sc-deck-canvas"),
+      ghostEl: null,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false
+    };
+  });
+
   // Pull LP from Rack or Wall onto Turntable drop-zone (single click selects in Rack)
   $("sc-collection-pane")?.addEventListener("pointerdown", event => {
     const sleeveEl = event.target.closest(".sc-sleeve");
@@ -1092,6 +1226,7 @@ function bindEvents() {
     safeSetPointerCapture(sleeveEl, event.pointerId);
     sleeveEl.classList.add("is-dragging");
     dragState = {
+      mode: "load",
       pointerId: event.pointerId,
       recordId: rec.id,
       sourceEl: sleeveEl,
@@ -1110,6 +1245,25 @@ function bindEvents() {
   window.addEventListener("pointermove", event => {
     if (!dragState || event.pointerId !== dragState.pointerId) return;
     const dist = Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY);
+    if (dragState.mode === "eject") {
+      if (dist > 14) {
+        dragState.moved = true;
+        if (!dragState.ghostEl) {
+          const ghost = document.createElement("div");
+          ghost.className = "sc-disc-drag-ghost";
+          ghost.style.background = `repeating-radial-gradient(circle, ${dragState.waxSpec.base} 0px, ${dragState.waxSpec.mid} 4px, ${dragState.waxSpec.rim} 8px)`;
+          const lbl = document.createElement("div");
+          lbl.className = "sc-disc-drag-ghost-label";
+          lbl.textContent = dragState.code;
+          ghost.append(lbl);
+          document.body.append(ghost);
+          dragState.ghostEl = ghost;
+        }
+        dragState.ghostEl.style.left = `${event.clientX}px`;
+        dragState.ghostEl.style.top = `${event.clientY}px`;
+      }
+      return;
+    }
     if (dist > 6) {
       dragState.moved = true;
       if (!dragState.ghostEl) {
@@ -1136,9 +1290,27 @@ function bindEvents() {
   ["pointerup", "pointercancel"].forEach(evName => {
     window.addEventListener(evName, event => {
       if (!dragState || event.pointerId !== dragState.pointerId) return;
-      dragState.sourceEl?.classList.remove("is-dragging");
-      dragState.ghostEl?.remove();
+      const curDrag = dragState;
+      curDrag.sourceEl?.classList.remove("is-dragging");
+      curDrag.ghostEl?.remove();
       $("sc-turntable-zone")?.classList.remove("is-drop-ready");
+
+      if (curDrag.mode === "eject") {
+        const deckRect = $("sc-turntable-deck")?.getBoundingClientRect();
+        const outsideDeck = Boolean(
+          deckRect &&
+          (event.clientX < deckRect.left ||
+            event.clientX > deckRect.right ||
+            event.clientY < deckRect.top ||
+            event.clientY > deckRect.bottom)
+        );
+        const dragDist = Math.hypot(event.clientX - curDrag.startX, event.clientY - curDrag.startY);
+        if (curDrag.moved && (outsideDeck || dragDist > 85)) {
+          ejectTurntableDisc();
+        }
+        dragState = null;
+        return;
+      }
 
       const zoneRect = $("sc-turntable-zone")?.getBoundingClientRect();
       const droppedOnTurntable = Boolean(
@@ -1148,10 +1320,10 @@ function bindEvents() {
         event.clientY >= zoneRect.top &&
         event.clientY <= zoneRect.bottom
       );
-      if (dragState.moved && droppedOnTurntable) {
-        loadRecordOnTurntable(dragState.recordId, { autoplay: true });
-      } else if (!dragState.moved) {
-        setSelectedRecord(selectedRecordId === dragState.recordId ? "" : dragState.recordId);
+      if (curDrag.moved && droppedOnTurntable) {
+        loadRecordOnTurntable(curDrag.recordId, { autoplay: true });
+      } else if (!curDrag.moved) {
+        setSelectedRecord(selectedRecordId === curDrag.recordId ? "" : curDrag.recordId);
       }
       dragState = null;
     });
@@ -1286,6 +1458,15 @@ function init() {
   hydrateIcons();
   bindTapTooltips();
   loadCrateState();
+  const deckCanvas = $("sc-deck-canvas");
+  if (deckCanvas) {
+    deck3d = createSpinCrate3DController(deckCanvas, {
+      onUnavailable: () => {
+        deckCanvas.hidden = true;
+        if ($("sc-deck-fallback")) $("sc-deck-fallback").hidden = false;
+      }
+    });
+  }
   bindEvents();
   syncToolbarUi();
   renderCollection();
