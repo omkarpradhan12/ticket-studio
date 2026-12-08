@@ -1,4 +1,4 @@
-name: Release Desktop Builds
+name: Release Desktop & Android Builds
 
 on:
   push:
@@ -20,9 +20,12 @@ permissions:
   contents: write
 
 jobs:
-  build-windows:
-    name: Test, Version, Build & Publish Desktop Release
-    runs-on: windows-latest
+  prepare:
+    name: Run Tests & Compute Release Version
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.version.outputs.version_name }}
+      build_number: ${{ steps.version.outputs.build_number }}
 
     steps:
       - name: Check out repository
@@ -34,27 +37,18 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: requirements-desktop.txt
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
-      - name: Install desktop build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-desktop.txt
-
       - name: Run JavaScript unit tests
-        shell: pwsh
         run: |
-          Get-ChildItem tests\*.test.mjs | ForEach-Object {
-            Write-Host "Running $($_.Name)"
-            node $_.FullName
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+          for f in tests/*.test.mjs; do
+            echo "Running $f"
+            node "$f"
+          done
 
       - name: Run Python unit tests
         run: python -m unittest discover -s tests
@@ -90,10 +84,35 @@ jobs:
           fi
 
           COMMIT_COUNT=$(git rev-list --count HEAD)
-          printf '%s\n' "${NEXT_VERSION}" > VERSION
           echo "version_name=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
           echo "build_number=${COMMIT_COUNT}" >> "$GITHUB_OUTPUT"
           echo "Computed release version: v${NEXT_VERSION}+${COMMIT_COUNT}"
+
+  build-windows:
+    name: Build Windows Desktop & Installer
+    needs: prepare
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements-desktop.txt
+
+      - name: Install desktop build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-desktop.txt
+
+      - name: Stamp computed VERSION
+        shell: pwsh
+        run: |
+          Set-Content -Path VERSION -Value "${{ needs.prepare.outputs.version_name }}" -NoNewline -Encoding UTF8
 
       - name: Build desktop executable with PyInstaller
         run: python build_desktop.py
@@ -104,12 +123,13 @@ jobs:
           $p = Start-Process -FilePath ".\dist\TicketCardStudio\TicketCardStudio.exe" -ArgumentList "--smoke-check" -Wait -PassThru
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }
 
-      - name: Prepare release artifacts
+      - name: Package portable zip and Inno Setup installer
         shell: pwsh
         run: |
-          $ver = "${{ steps.version.outputs.version_name }}"
+          $ver = "${{ needs.prepare.outputs.version_name }}"
+          New-Item -ItemType Directory -Force -Path "release-artifacts" | Out-Null
           $zipName = "TicketCardStudio-v$ver-win64-portable.zip"
-          Compress-Archive -Path "dist\TicketCardStudio\*" -DestinationPath "dist\$zipName" -Force
+          Compress-Archive -Path "dist\TicketCardStudio\*" -DestinationPath "release-artifacts\$zipName" -Force
 
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
@@ -118,25 +138,93 @@ jobs:
           & $iscc "/DAppVersion=$ver" "installer\TicketCardStudio.iss"
 
           $setupName = "TicketCardStudio-Setup-v$ver.exe"
-          $zipHash = (Get-FileHash "dist\$zipName" -Algorithm SHA256).Hash.ToLower()
-          $setupHash = (Get-FileHash "installer\Output\$setupName" -Algorithm SHA256).Hash.ToLower()
-          "$zipHash  $zipName" | Set-Content -Path "dist\$zipName.sha256" -Encoding ASCII
-          "$setupHash  $setupName" | Set-Content -Path "installer\Output\$setupName.sha256" -Encoding ASCII
+          Copy-Item "installer\Output\$setupName" "release-artifacts\$setupName" -Force
+          $zipHash = (Get-FileHash "release-artifacts\$zipName" -Algorithm SHA256).Hash.ToLower()
+          $setupHash = (Get-FileHash "release-artifacts\$setupName" -Algorithm SHA256).Hash.ToLower()
+          "$zipHash  $zipName" | Set-Content -Path "release-artifacts\$zipName.sha256" -Encoding ASCII
+          "$setupHash  $setupName" | Set-Content -Path "release-artifacts\$setupName.sha256" -Encoding ASCII
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: release-artifacts/*
+
+  build-android:
+    name: Build Android Companion APK
+    needs: prepare
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Capacitor & build mobile assets
+        run: |
+          npm ci
+          python build_companion.py
+          npx cap sync android
+
+      - name: Build Android Companion APK
+        run: |
+          VER="${{ needs.prepare.outputs.version_name }}"
+          CODE="${{ needs.prepare.outputs.build_number }}"
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug -PappVersionName="${VER}" -PappVersionCode="${CODE}"
+          mkdir -p ../release-apk
+          APK_NAME="TicketCardStudio-Companion-v${VER}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "../release-apk/${APK_NAME}"
+          cd ../release-apk
+          sha256sum "${APK_NAME}" > "${APK_NAME}.sha256"
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-artifacts
+          path: release-apk/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare, build-windows, build-android]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: collected
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.version_name }}
-          name: Ticket Card Studio v${{ steps.version.outputs.version_name }}
+          tag_name: v${{ needs.prepare.outputs.version_name }}
+          name: Ticket Card Studio v${{ needs.prepare.outputs.version_name }}
           generate_release_notes: true
           body: |
-            Automated Windows desktop release built from `master` (${{ github.sha }}).
+            Automated desktop & Android companion release built from `master` (${{ github.sha }}).
 
-            - **Version:** `v${{ steps.version.outputs.version_name }}` (build `${{ steps.version.outputs.build_number }}`)
-            - **Installer:** `TicketCardStudio-Setup-v${{ steps.version.outputs.version_name }}.exe`
-            - **Portable Archive:** `TicketCardStudio-v${{ steps.version.outputs.version_name }}-win64-portable.zip`
+            - **Version:** `v${{ needs.prepare.outputs.version_name }}` (build `${{ needs.prepare.outputs.build_number }}`)
+            - **Windows Installer:** `TicketCardStudio-Setup-v${{ needs.prepare.outputs.version_name }}.exe`
+            - **Windows Portable:** `TicketCardStudio-v${{ needs.prepare.outputs.version_name }}-win64-portable.zip`
+            - **Android Companion APK:** `TicketCardStudio-Companion-v${{ needs.prepare.outputs.version_name }}.apk`
           files: |
-            dist/TicketCardStudio-v${{ steps.version.outputs.version_name }}-win64-portable.zip
-            dist/TicketCardStudio-v${{ steps.version.outputs.version_name }}-win64-portable.zip.sha256
-            installer/Output/TicketCardStudio-Setup-v${{ steps.version.outputs.version_name }}.exe
-            installer/Output/TicketCardStudio-Setup-v${{ steps.version.outputs.version_name }}.exe.sha256
+            collected/windows-artifacts/*
+            collected/android-artifacts/*
