@@ -1,0 +1,8 @@
+{
+  "appId": "com.ticketcardstudio.companion",
+  "appName": "Ticket Card Companion",
+  "webDir": "mobile-dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

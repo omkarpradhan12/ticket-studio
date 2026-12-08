@@ -1,5 +1,7 @@
 .baseline/
 .venv/
+node_modules/
+mobile-dist/
 build/
 dist/
 installer/Output/
@@ -8,6 +10,13 @@ plugins/
 cookies.txt
 youtube-cookies.txt
 audio-config.json
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/key.properties
+android/*.jks
+android/*.keystore
 
 saves/*.json
 __pycache__/

@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import {
+  buildSingleCardSvg,
+  computeCompanionCardLayout,
+  ensureCardBorderObject,
+  ensureCardExtraStamps,
+  parseCompanionProject,
+  serializeCompanionProject
+} from "../js/companion-utils.mjs";
+import { buildProjectPayload } from "../js/export.js";
+import { renderCard, renderCardBack } from "../js/svg-engine.js";
+import { FONTCSS } from "../js/fonts.js";
+import { SET0 } from "../js/storage.js";
+
+const SAMPLE_DATA_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+
+// Parses bare card array JSON cleanly without polluting missing fields with SAMPLE_CARDS
+const legacyParsed = parseCompanionProject(JSON.stringify([
+  { title: "Linkin Park", genre: "Nu Metal", loc: "California", year: "1996", code: "LP" },
+  { name: "Daft Punk" }
+]), "my-legacy-deck.json");
+assert.equal(legacyParsed.name, "my-legacy-deck");
+assert.equal(legacyParsed.count, 2);
+assert.equal(legacyParsed.cards[0].title, "Linkin Park");
+assert.equal(legacyParsed.cards[1].title, "Daft Punk");
+assert.equal(legacyParsed.cards[1].loc, "");
+assert.equal(legacyParsed.cards[1].code, "DAFT");
+
+// Parses REAL Ticket Card Studio buildProjectPayload() export (name, place, abbreviation, photo, photoUrl, stampText, stampShape, accent)
+const studioPayload = buildProjectPayload(
+  { ...SET0, style: "dark", cardSize: "credit", borderStyle: 3, stamp: "VIP" },
+  [
+    {
+      title: "Deftones",
+      genre: "Alt Metal",
+      loc: "Sacramento",
+      year: "1988",
+      code: "DFTN",
+      accent: "#3b82f6",
+      img: SAMPLE_DATA_PNG,
+      imgUrl: "https://example.com/deftones.jpg",
+      zm: 1.45,
+      px: -12,
+      py: 18,
+      sk: "seal",
+      stx: "WHITE PONY",
+      theme: "crimson",
+      border: { style: 5, width: 2.2 }
+    },
+    {
+      title: "Chvrches",
+      genre: "Synthpop",
+      loc: "Glasgow",
+      year: "2011",
+      code: "",
+      accent: "#e11d48",
+      img: "https://example.com/chvrches.jpg",
+      imgUrl: "https://example.com/chvrches.jpg"
+    }
+  ],
+  2,
+  { name: "Real Studio Export" }
+);
+
+const parsedReal = parseCompanionProject(JSON.stringify(studioPayload), "fallback.json");
+assert.equal(parsedReal.name, "Real Studio Export");
+assert.equal(parsedReal.count, 2);
+assert.equal(parsedReal.cards[0].title, "Deftones");
+assert.equal(parsedReal.cards[0].loc, "Sacramento");
+assert.equal(parsedReal.cards[0].code, "DFTN");
+assert.equal(parsedReal.cards[0].img, SAMPLE_DATA_PNG);
+assert.equal(parsedReal.cards[0].imgUrl, "https://example.com/deftones.jpg");
+assert.equal(parsedReal.cards[0].zm, 1.45);
+assert.equal(parsedReal.cards[0].px, -12);
+assert.equal(parsedReal.cards[0].py, 18);
+assert.equal(parsedReal.cards[0].sk, "seal");
+assert.equal(parsedReal.cards[0].stx, "WHITE PONY");
+assert.equal(parsedReal.cards[0].theme, "crimson");
+assert.equal(parsedReal.cards[0].accent, "#3b82f6");
+assert.equal(parsedReal.cards[0].border?.style, 5);
+assert.equal(parsedReal.cards[0].border?.width, 2.2);
+
+assert.equal(parsedReal.cards[1].title, "Chvrches");
+assert.equal(parsedReal.cards[1].img, null);
+assert.equal(parsedReal.cards[1].imgUrl, "https://example.com/chvrches.jpg");
+
+// Resolves card layout and renders standalone front & back SVG strings with embedded photo + real title
+const lay = computeCompanionCardLayout({ cardSize: "credit", cardOrientation: "portrait" });
+assert.equal(lay.mmW, 54);
+assert.equal(lay.mmH, 85.6);
+
+const front = buildSingleCardSvg({
+  card: parsedReal.cards[0],
+  cardIndex: 0,
+  settings: parsedReal.settings,
+  side: "front",
+  fontCss: FONTCSS,
+  renderFront: renderCard,
+  renderBack: renderCardBack
+});
+assert.ok(front.svg.includes("DEFTONES"));
+assert.ok(front.svg.includes("WHITE PONY"));
+assert.ok(front.svg.includes(SAMPLE_DATA_PNG));
+assert.ok(!front.svg.includes("Three Days Grace"));
+assert.ok(front.pxW > 500 && front.pxH > 800);
+
+const back = buildSingleCardSvg({
+  card: parsedReal.cards[0],
+  cardIndex: 0,
+  settings: { ...parsedReal.settings, cardBack: true },
+  side: "back",
+  fontCss: FONTCSS,
+  renderFront: renderCard,
+  renderBack: renderCardBack
+});
+assert.ok(back.svg.includes('class="card-back"'));
+
+// Border and extraStamps helpers preserve overrides cleanly
+const bObj = ensureCardBorderObject(parsedReal.cards[0], parsedReal.settings);
+assert.equal(bObj.style, 5);
+assert.equal(bObj.width, 2.2);
+
+const extras = ensureCardExtraStamps({ extraStamps: [{ text: "FIRST PRESS", shape: "rect" }] }, parsedReal.settings);
+assert.equal(extras.length, 1);
+assert.equal(extras[0].text, "FIRST PRESS");
+
+// Round-trip serialization produces canonical Studio payload keys (photo, name, place, stampText, stampShape)
+const jsonOut = serializeCompanionProject(parsedReal);
+const rawRoundTrip = JSON.parse(jsonOut);
+assert.equal(rawRoundTrip.name, "Real Studio Export");
+assert.equal(rawRoundTrip.cards[0].name, "Deftones");
+assert.equal(rawRoundTrip.cards[0].place, "Sacramento");
+assert.equal(rawRoundTrip.cards[0].photo, SAMPLE_DATA_PNG);
+assert.equal(rawRoundTrip.cards[0].photoUrl, "https://example.com/deftones.jpg");
+assert.equal(rawRoundTrip.cards[0].stampText, "WHITE PONY");
+assert.equal(rawRoundTrip.cards[0].stampShape, "seal");
+
+const reparsed = parseCompanionProject(jsonOut);
+assert.equal(reparsed.cards[0].title, "Deftones");
+assert.equal(reparsed.cards[0].stx, "WHITE PONY");
+assert.equal(reparsed.cards[0].img, SAMPLE_DATA_PNG);
+
+console.log("companion-utils tests passed.");
