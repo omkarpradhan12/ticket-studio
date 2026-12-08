@@ -1,5 +1,13 @@
 .baseline/
 .venv/
+build/
+dist/
+installer/Output/
+plugins/
+*.spec
+cookies.txt
+youtube-cookies.txt
+audio-config.json
 
 saves/*.json
 __pycache__/

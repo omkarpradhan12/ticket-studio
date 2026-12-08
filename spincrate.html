@@ -180,6 +180,15 @@
           <div class="sc-embed-warning" id="sc-embed-warning" hidden>
             <span id="sc-embed-warning-text">Audio stream unavailable for this upload.</span>
             <button class="btn accent xs" type="button" id="sc-swap-mirror-btn">Find Mirror</button>
+            <button class="g xs" type="button" id="sc-embed-update-engine" title="Fetch latest yt-dlp extractor into AppData">Update Engine</button>
+            <select id="sc-warn-cookie-browser" aria-label="Browser cookies for YouTube audio" title="Use signed-in browser cookies for YouTube playback">
+              <option value="">Cookies: Off</option>
+              <option value="firefox">Cookies: Firefox</option>
+              <option value="edge">Cookies: Edge</option>
+              <option value="brave">Cookies: Brave</option>
+              <option value="chrome">Cookies: Chrome</option>
+            </select>
+            <button class="g xs" type="button" id="sc-warn-cookies-btn" title="Import Netscape cookies.txt file">Import cookies.txt</button>
             <a id="sc-ytm-fallback" href="#" target="_blank" rel="noopener noreferrer">Open YT Music</a>
           </div>
         </div>
@@ -305,6 +314,16 @@
         <strong id="sc-list-count">Crate Records (0)</strong>
         <div class="sc-list-actions">
           <input type="search" id="sc-manage-search" class="sc-manage-search" placeholder="Search all records…" aria-label="Filter manage crate list">
+          <select id="sc-cookie-browser" aria-label="Browser cookies for YouTube" title="Optional: read YouTube login cookies from an installed browser">
+            <option value="">Cookies: Off</option>
+            <option value="firefox">Cookies: Firefox</option>
+            <option value="edge">Cookies: Edge</option>
+            <option value="brave">Cookies: Brave</option>
+            <option value="chrome">Cookies: Chrome</option>
+          </select>
+          <button class="g xs" type="button" id="sc-upload-cookies-btn" title="Import exported YouTube cookies.txt">cookies.txt</button>
+          <input type="file" id="sc-cookies-file" accept=".txt" hidden>
+          <button class="g xs" type="button" id="sc-update-engine-btn" title="Update yt-dlp audio engine from PyPI">Audio Engine</button>
           <button class="g xs" type="button" id="sc-seed-btn">Load Starter Pack</button>
           <button class="g xs" type="button" id="sc-export-json"><span data-icon="download"></span> Export JSON</button>
           <button class="g xs" type="button" id="sc-import-btn"><span data-icon="upload"></span> Import JSON</button>

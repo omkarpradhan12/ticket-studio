@@ -535,6 +535,15 @@ async function playRecordAudio(rec) {
         return;
       }
 
+      if (payload.code === "YT_COOKIES_REQUIRED") {
+        setAudioStatus("Cookies needed", "error");
+        if ($("sc-embed-warning")) {
+          $("sc-embed-warning").hidden = false;
+          $("sc-embed-warning-text").textContent = "YouTube requested browser cookies on this connection — choose a signed-in browser (Firefox/Edge work best) or import cookies.txt, then press Play.";
+        }
+        return;
+      }
+
       // Upload unavailable / removed: try an alternate upload automatically up to 2 times
       const tries = autoMirrorAttempts.get(rec.id) || 0;
       if (tries < 2) {
@@ -1399,6 +1408,96 @@ function bindEvents() {
       refreshStoredBandPool();
     }
   });
+
+  const updateEngineButtons = ver => {
+    const label = ver ? `Audio Engine (${ver})` : "Audio Engine";
+    if ($("sc-update-engine-btn")) $("sc-update-engine-btn").textContent = label;
+  };
+
+  window.addEventListener("ticketstudio:appmeta", event => {
+    updateEngineButtons(event.detail?.ytdlpVersion);
+  });
+
+  async function triggerAudioEngineUpdate(statusEl) {
+    const btnModal = $("sc-update-engine-btn");
+    const btnWarn = $("sc-embed-update-engine");
+    [btnModal, btnWarn].forEach(b => { if (b) b.disabled = true; });
+    if (statusEl) statusEl.textContent = "Updating yt-dlp audio engine from PyPI…";
+    try {
+      const resp = await fetch("/api/yt-audio/update-engine", { method: "POST" });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+      updateEngineButtons(data.version);
+      if (statusEl) {
+        statusEl.textContent = data.alreadyLatest
+          ? `Audio engine already at latest (${data.version}).`
+          : `Updated audio engine to yt-dlp ${data.version}! Try playing again.`;
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `Audio engine update failed: ${err.message || err}`;
+    } finally {
+      [btnModal, btnWarn].forEach(b => { if (b) b.disabled = false; });
+    }
+  }
+
+  const syncCookieConfigUi = cfg => {
+    const browser = String(cfg?.cookieBrowser || "");
+    const hasFile = Boolean(cfg?.hasCookieFile);
+    if ($("sc-cookie-browser")) $("sc-cookie-browser").value = browser;
+    if ($("sc-warn-cookie-browser")) $("sc-warn-cookie-browser").value = browser;
+    const label = hasFile ? "cookies.txt ✓" : "cookies.txt";
+    if ($("sc-upload-cookies-btn")) $("sc-upload-cookies-btn").textContent = label;
+    if ($("sc-warn-cookies-btn")) $("sc-warn-cookies-btn").textContent = hasFile ? "Replace cookies.txt" : "Import cookies.txt";
+  };
+
+  fetch("/api/yt-audio/config").then(r => (r.ok ? r.json() : null)).then(cfg => {
+    if (cfg?.ok) syncCookieConfigUi(cfg);
+  }).catch(() => {});
+
+  async function saveAudioCookieConfig(payload, statusEl) {
+    try {
+      const resp = await fetch("/api/yt-audio/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      syncCookieConfigUi(data);
+      prefetchedVideoIds.clear();
+      if (statusEl) {
+        statusEl.textContent = data.hasCookieFile
+          ? "Saved YouTube cookies.txt — click Play to retry."
+          : (data.cookieBrowser ? `Using ${data.cookieBrowser} cookies — click Play to retry.` : "Browser cookies disabled.");
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `Cookie settings failed: ${err.message || err}`;
+    }
+  }
+
+  $("sc-cookie-browser")?.addEventListener("change", e => {
+    saveAudioCookieConfig({ cookieBrowser: e.target.value }, $("sc-form-status"));
+  });
+  $("sc-warn-cookie-browser")?.addEventListener("change", e => {
+    saveAudioCookieConfig({ cookieBrowser: e.target.value }, $("sc-embed-warning-text"));
+  });
+  $("sc-upload-cookies-btn")?.addEventListener("click", () => $("sc-cookies-file")?.click());
+  $("sc-warn-cookies-btn")?.addEventListener("click", () => $("sc-cookies-file")?.click());
+  $("sc-cookies-file")?.addEventListener("change", async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      await saveAudioCookieConfig({ cookiesText: text }, !$("sc-embed-warning")?.hidden ? $("sc-embed-warning-text") : $("sc-form-status"));
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  $("sc-update-engine-btn")?.addEventListener("click", () => triggerAudioEngineUpdate($("sc-form-status")));
+  $("sc-embed-update-engine")?.addEventListener("click", () => triggerAudioEngineUpdate($("sc-embed-warning-text")));
 
   $("sc-seed-btn")?.addEventListener("click", () => {
     crateState.records = shuffleArrayCopy(STARTER_VINYLS.map((r, i) => normalizeVinylRecord(r, i)));

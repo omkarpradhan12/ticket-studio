@@ -1,8 +1,11 @@
 import io
 import json
 import sys
+import os
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.error import HTTPError
 
 SERVER_DIR = Path(__file__).resolve().parents[1] / "serve"
@@ -11,8 +14,10 @@ if str(SERVER_DIR) not in sys.path:
 
 from yt_audio_routes import (  # noqa: E402
     YtDlpUnavailableError,
+    clean_error_text,
     clear_stream_cache,
     dispatch_yt_audio_route,
+    is_bot_check_error,
     resolve_audio_stream,
 )
 
@@ -138,6 +143,39 @@ class YtAudioRoutesTests(unittest.TestCase):
         self.assertEqual(h_range.status_code, 206)
         self.assertEqual(h_range.wfile.getvalue(), b"456789ABCDEF")
         self.assertEqual(opener.seen_ranges, ["bytes=4-"])
+
+    def test_bot_check_cleaning_and_audio_cookie_config(self):
+        raw_err = "\x1b[0;31mERROR:\x1b[0m [youtube] 50fRYgMTc14: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies"
+        cleaned = clean_error_text(raw_err)
+        self.assertFalse("\x1b[" in cleaned)
+        self.assertTrue(is_bot_check_error(cleaned))
+
+        def bot_extractor(_vid):
+            raise RuntimeError(raw_err)
+
+        h_bot = _FakeHandler("/api/yt-audio?id=50fRYgMTc14&prefetch=1")
+        dispatch_yt_audio_route("GET", "/api/yt-audio", h_bot, extractor=bot_extractor)
+        self.assertEqual(h_bot.status_code, 502)
+        bot_json = json.loads(h_bot.wfile.getvalue().decode("utf-8"))
+        self.assertEqual(bot_json["code"], "YT_COOKIES_REQUIRED")
+        self.assertNotIn("\x1b[", bot_json["error"])
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"TICKET_STUDIO_DATA_DIR": tmp}):
+            body = json.dumps({"cookieBrowser": "firefox", "cookiesText": "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tPREF\t123\n"}).encode("utf-8")
+            h_post = _FakeHandler("/api/yt-audio/config", headers={"Content-Length": str(len(body))})
+            h_post.rfile = io.BytesIO(body)
+            self.assertTrue(dispatch_yt_audio_route("POST", "/api/yt-audio/config", h_post))
+            self.assertEqual(h_post.status_code, 200)
+            post_json = json.loads(h_post.wfile.getvalue().decode("utf-8"))
+            self.assertEqual(post_json["cookieBrowser"], "firefox")
+            self.assertTrue(post_json["hasCookieFile"])
+
+            h_get = _FakeHandler("/api/yt-audio/config")
+            dispatch_yt_audio_route("GET", "/api/yt-audio/config", h_get)
+            get_json = json.loads(h_get.wfile.getvalue().decode("utf-8"))
+            self.assertEqual(get_json["cookieBrowser"], "firefox")
+            self.assertTrue(get_json["hasCookieFile"])
+            self.assertNotIn("PREF", json.dumps(get_json))
 
 
 if __name__ == "__main__":
