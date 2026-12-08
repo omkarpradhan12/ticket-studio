@@ -182,18 +182,45 @@ jobs:
           python build_companion.py
           npx cap sync android
 
+      - name: Configure release signing keystore
+        id: signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEY_PROPERTIES: ${{ secrets.ANDROID_KEY_PROPERTIES }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE" ] && [ -n "$ANDROID_KEY_PROPERTIES" ]; then
+            printf '%s' "$ANDROID_KEYSTORE" | tr -d '[:space:]' | base64 --decode > android/upload-keystore.jks
+            printf '%s\n' "$ANDROID_KEY_PROPERTIES" | tr -d '\r' > android/key.properties
+            echo "signed_release=true" >> "$GITHUB_OUTPUT"
+            echo "Configured persistent release signing keystore."
+          else
+            echo "signed_release=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release signing secrets not set; falling back to debug signing."
+          fi
+
       - name: Build Android Companion APK
         run: |
           VER="${{ needs.prepare.outputs.version_name }}"
           CODE="${{ needs.prepare.outputs.build_number }}"
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug -PappVersionName="${VER}" -PappVersionCode="${CODE}"
           mkdir -p ../release-apk
           APK_NAME="TicketCardStudio-Companion-v${VER}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "../release-apk/${APK_NAME}"
+          if [ "${{ steps.signing.outputs.signed_release }}" = "true" ]; then
+            ./gradlew assembleRelease --no-daemon -PappVersionName="${VER}" -PappVersionCode="${CODE}"
+            cp app/build/outputs/apk/release/app-release.apk "../release-apk/${APK_NAME}"
+          else
+            ./gradlew assembleDebug --no-daemon -PappVersionName="${VER}" -PappVersionCode="${CODE}"
+            cp app/build/outputs/apk/debug/app-debug.apk "../release-apk/${APK_NAME}"
+          fi
           cd ../release-apk
           sha256sum "${APK_NAME}" > "${APK_NAME}.sha256"
+
+      - name: Clean up signing files
+        if: always()
+        shell: bash
+        run: rm -f android/upload-keystore.jks android/key.properties
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4

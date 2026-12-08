@@ -1,5 +1,26 @@
 apply plugin: 'com.android.application'
 
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+def rawStoreFile = keystoreProperties['storeFile']?.toString()?.trim()
+def resolvedStoreFile = null
+if (rawStoreFile) {
+    def fromRoot = rootProject.file(rawStoreFile)
+    def fromApp = file(rawStoreFile)
+    resolvedStoreFile = fromRoot.exists() ? fromRoot : fromApp
+}
+def hasReleaseSigning = (
+    keystorePropertiesFile.exists() &&
+    resolvedStoreFile != null &&
+    resolvedStoreFile.exists() &&
+    keystoreProperties['storePassword'] &&
+    keystoreProperties['keyAlias'] &&
+    keystoreProperties['keyPassword']
+)
+
 android {
     namespace "com.ticketcardstudio.companion"
     compileSdkVersion rootProject.ext.compileSdkVersion
@@ -16,10 +37,23 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile resolvedStoreFile
+                storePassword keystoreProperties['storePassword'].toString()
+                keyAlias keystoreProperties['keyAlias'].toString()
+                keyPassword keystoreProperties['keyPassword'].toString()
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }
