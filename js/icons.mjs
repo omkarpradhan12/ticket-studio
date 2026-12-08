@@ -1,3 +1,5 @@
+import { initAppUpdateBadge } from "./app-updates.mjs?v=phase12c-fix3";
+
 const PATHS = Object.freeze({
   undo: '<path d="M3 7v6h6"/><path d="M21 18a9 9 0 0 0-15-6L3 13"/>',
   redo: '<path d="M21 7v6h-6"/><path d="M3 18a9 9 0 0 1 15-6l3 1"/>',
@@ -59,6 +61,9 @@ export function hydrateIcons(root = document) {
     slot.innerHTML = iconMarkup(slot.dataset.icon);
     slot.removeAttribute("data-icon");
     slot.setAttribute("aria-hidden", "true");
+  }
+  if (typeof document !== "undefined" && root === document) {
+    initAppUpdateBadge(document);
   }
 }
 
