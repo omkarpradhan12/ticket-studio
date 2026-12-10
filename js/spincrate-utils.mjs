@@ -289,3 +289,13 @@ export function shuffleArrayCopy(items, rand = Math.random) {
   }
   return copy;
 }
+
+/** Return the previous or next record relative to `currentId` with wrap-around. */
+export function getAdjacentRecord(records, currentId = "", dir = 1) {
+  const list = Array.isArray(records) ? records.filter(Boolean) : [];
+  if (!list.length) return null;
+  const idx = list.findIndex(r => r.id === currentId);
+  if (idx < 0) return dir < 0 ? list[list.length - 1] : list[0];
+  const step = dir < 0 ? -1 : 1;
+  return list[(idx + step + list.length) % list.length];
+}

@@ -46,66 +46,74 @@
 </header>
 
 <main class="sc-studio">
-  <div class="sc-toolbar" role="toolbar" aria-label="SpinCrate controls">
-    <div class="sc-toolbar-group">
+  <div class="sc-toolbar" id="sc-toolbar" role="toolbar" aria-label="SpinCrate controls" data-filters-open="false">
+    <div class="sc-toolbar-primary">
       <div class="sc-seg" role="group" aria-label="Collection display layout">
         <button type="button" id="sc-mode-rack" data-sc-mode="rack" class="is-active" aria-pressed="true"><span data-icon="cards"></span> Rack</button>
         <button type="button" id="sc-mode-wall" data-sc-mode="wall" aria-pressed="false"><span data-icon="album"></span> Wall</button>
       </div>
-      <div class="sc-toolbar-divider" aria-hidden="true"></div>
-      <label class="sc-inline-fld">
-        <span>Show</span>
-        <select id="sc-status-filter" aria-label="Filter sealed or unsealed vinyls">
-          <option value="all">All</option>
-          <option value="sealed">Sealed</option>
-          <option value="unsealed">Unsealed</option>
-        </select>
-      </label>
-      <label class="sc-inline-fld">
-        <span>Group</span>
-        <select id="sc-group-by" aria-label="Group unsealed vinyls">
-          <option value="none">None</option>
-          <option value="artist">Artist (Unsealed)</option>
-          <option value="genre">Genre (Unsealed)</option>
-        </select>
-      </label>
-      <div class="sc-search-box">
+      <div class="sc-search-box sc-search-compact">
         <span data-icon="search"></span>
         <input type="search" id="sc-search-input" placeholder="Search crate…" aria-label="Search vinyl crate">
         <button class="g xs" type="button" id="sc-search-clear" hidden aria-label="Clear search">&times;</button>
       </div>
+      <button class="g xs sc-mobile-only" type="button" id="sc-filters-toggle" aria-expanded="false" aria-controls="sc-toolbar-extra">
+        <span data-icon="sliders"></span> Filters
+      </button>
     </div>
 
-    <div class="sc-toolbar-group">
-      <div class="sc-artist-dropdown">
-        <button class="g xs" type="button" id="sc-bands-btn" aria-expanded="false" aria-controls="sc-artist-popover">Artists (All)</button>
-        <div class="sc-artist-popover" id="sc-artist-popover" hidden>
-          <div class="sc-artist-pop-head">
-            <span>Bands for Deal Random</span>
-            <div>
-              <button class="g xs" type="button" data-sc-bands-sel="all">All</button>
-              <button class="g xs" type="button" data-sc-bands-sel="none">None</button>
-            </div>
-          </div>
-          <div class="sc-band-chips" id="sc-band-chips-pop"></div>
-        </div>
+    <div class="sc-toolbar-extra" id="sc-toolbar-extra">
+      <div class="sc-toolbar-group">
+        <label class="sc-inline-fld">
+          <span>Show</span>
+          <select id="sc-status-filter" aria-label="Filter sealed or unsealed vinyls">
+            <option value="all">All</option>
+            <option value="sealed">Sealed</option>
+            <option value="unsealed">Unsealed</option>
+          </select>
+        </label>
+        <label class="sc-inline-fld">
+          <span>Group</span>
+          <select id="sc-group-by" aria-label="Group unsealed vinyls">
+            <option value="none">None</option>
+            <option value="artist">Artist (Unsealed)</option>
+            <option value="genre">Genre (Unsealed)</option>
+          </select>
+        </label>
+        <label class="switch-row" title="Reveal all jacket covers temporarily on the shelf without marking them unsealed">
+          <input type="checkbox" role="switch" class="switch-input" id="sc-peek-toggle">
+          <span class="switch-track" aria-hidden="true"></span>
+          <span class="switch-text">Peek Covers</span>
+        </label>
       </div>
-      <button class="g xs" type="button" id="sc-deal-bands-btn" title="Discover random full songs from selected bands and deal them sealed"><span data-icon="surprise"></span> Deal from Bands</button>
-      <button class="g xs" type="button" id="sc-surprise-btn" title="Pick a random unsealed vinyl and spin it"><span data-icon="randomise"></span> Surprise Spin</button>
-      <button class="g xs" type="button" id="sc-reseal-btn" title="Wrap all vinyls back in mystery sleeves and shuffle crate"><span data-icon="lock"></span> Re-seal &amp; Shuffle</button>
-      <label class="switch-row" title="Reveal all jacket covers on the shelf without dragging them out">
-        <input type="checkbox" role="switch" class="switch-input" id="sc-peek-toggle">
-        <span class="switch-track" aria-hidden="true"></span>
-        <span class="switch-text">Peek Covers</span>
-      </label>
+
+      <div class="sc-toolbar-group">
+        <div class="sc-artist-dropdown">
+          <button class="g xs" type="button" id="sc-bands-btn" aria-expanded="false" aria-controls="sc-artist-popover">Artists (All)</button>
+          <div class="sc-artist-popover" id="sc-artist-popover" hidden>
+            <div class="sc-artist-pop-head">
+              <span>Bands for Deal Random</span>
+              <div>
+                <button class="g xs" type="button" data-sc-bands-sel="all">All</button>
+                <button class="g xs" type="button" data-sc-bands-sel="none">None</button>
+              </div>
+            </div>
+            <div class="sc-band-chips" id="sc-band-chips-pop"></div>
+          </div>
+        </div>
+        <button class="g xs" type="button" id="sc-deal-bands-btn" title="Discover random full songs from selected bands and deal them sealed"><span data-icon="surprise"></span> Deal</button>
+        <button class="g xs" type="button" id="sc-surprise-btn" title="Pick a random unsealed or sealed vinyl and spin it"><span data-icon="randomise"></span> Surprise</button>
+        <button class="g xs" type="button" id="sc-unseal-all-btn" title="Reveal and mark every vinyl in your crate as unsealed"><span data-icon="view"></span> Unseal All</button>
+        <button class="g xs" type="button" id="sc-reseal-btn" title="Wrap all vinyls back in mystery sleeves and shuffle crate"><span data-icon="lock"></span> Re-seal</button>
+      </div>
     </div>
   </div>
 
   <div class="sc-stage" id="sc-stage">
-    <!-- Left/Center: Interactive Thin Rack / Wall -->
+    <!-- Left/Center: Interactive Flip Crate / Wall -->
     <section class="sc-collection-pane" id="sc-collection-pane" data-mode="rack" aria-label="Vinyl Crate Collection">
       <div class="sc-pane-hint" id="sc-pane-hint">
-        Click or hover a thin sleeve in the rack to pop open its cover &amp; peeking vinyl &mdash; drag any record onto the turntable to unseal &amp; spin
+        Click to peek, hit Spin (or drag / double-click) to unseal &amp; play on the turntable
       </div>
       <div class="sc-records-surface" id="sc-records-surface"></div>
     </section>
@@ -162,7 +170,7 @@
         </div>
       </div>
 
-      <!-- Unwrapped / Revealed Jacket Info + Embed Player -->
+      <!-- Unwrapped / Revealed Jacket Info + Transport -->
       <div class="sc-reveal-panel">
         <div class="sc-reveal-art" id="sc-reveal-art">
           <img id="sc-now-img" alt="" hidden>
@@ -194,10 +202,17 @@
         </div>
       </div>
 
-      <div class="sc-transport">
+      <div class="sc-transport" id="sc-transport" data-state="idle">
         <div class="sc-transport-btns">
+          <button class="g xs sc-icon-only" type="button" id="sc-prev-btn" disabled title="Previous track (Left arrow)" aria-label="Previous track"><span data-icon="previous"></span></button>
           <button class="btn accent sm" type="button" id="sc-play-btn" disabled>Play</button>
+          <button class="g xs sc-icon-only" type="button" id="sc-next-btn" disabled title="Next track (Right arrow)" aria-label="Next track"><span data-icon="next"></span></button>
           <button class="g xs" type="button" id="sc-eject-btn" disabled>Eject</button>
+          <label class="switch-row sc-auto-switch" title="Automatically play the next crate vinyl when the current track ends">
+            <input type="checkbox" role="switch" class="switch-input" id="sc-auto-next" checked>
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="switch-text">Auto</span>
+          </label>
           <span class="sc-audio-badge" id="sc-audio-status" aria-live="polite">Ready</span>
           <a class="g xs sc-ytm-link" id="sc-ytm-link" href="#" target="_blank" rel="noopener noreferrer" hidden>YT Music ↗</a>
         </div>
@@ -207,8 +222,9 @@
           <span class="sc-time" id="sc-time-dur">0:00</span>
         </div>
         <div class="sc-vol-row">
-          <span class="sc-vol-lbl">Vol</span>
+          <button class="g xs sc-mute-btn" type="button" id="sc-mute-btn" aria-pressed="false" title="Mute or unmute (M)">Vol</button>
           <input type="range" id="sc-volume" min="0" max="100" value="82" aria-label="Turntable volume">
+          <span class="sc-vol-pct" id="sc-vol-pct">82%</span>
         </div>
       </div>
 
@@ -217,121 +233,163 @@
   </div>
 </main>
 
-<!-- CRATE MANAGER MODAL (Create / Edit / Remove / Import / Export) -->
+<!-- CRATE MANAGER MODAL (Tabbed: Crate Tracks / Add or Edit / Bands & Audio) -->
 <div class="sc-modal" id="sc-manage-modal" hidden role="dialog" aria-modal="true" aria-labelledby="sc-manage-title">
   <div class="sc-modal-card">
     <div class="sc-modal-head">
       <div>
         <h2 id="sc-manage-title">Manage Vinyl Crate</h2>
-        <p class="sc-modal-sub">Paste your YouTube Music or YouTube links. They stay sealed as mystery sleeves on the board until pulled.</p>
+        <p class="sc-modal-sub">Organize tracks, add YouTube Music links, deal random bands, or configure audio auth.</p>
       </div>
       <button class="g icon-only sm" id="sc-manage-close" type="button" aria-label="Close Crate Manager"><span data-icon="close"></span></button>
     </div>
 
+    <div class="sc-modal-tabs" role="tablist" aria-label="Crate manager sections">
+      <button type="button" role="tab" class="is-active" data-sc-mtab="tracks" aria-selected="true" id="sc-mtab-tracks">Crate Tracks (0)</button>
+      <button type="button" role="tab" data-sc-mtab="add" aria-selected="false" id="sc-mtab-add">Add / Edit Link</button>
+      <button type="button" role="tab" data-sc-mtab="bands" aria-selected="false" id="sc-mtab-bands">Bands &amp; Audio</button>
+    </div>
+
     <div class="sc-modal-body">
-      <form class="sc-form" id="sc-record-form">
-        <input type="hidden" id="sc-edit-id" value="">
-        <div class="sc-form-url-row">
-          <label class="sc-field sc-grow">
-            <span>YouTube Music / YouTube Link *</span>
-            <input type="url" id="sc-in-url" required placeholder="https://music.youtube.com/watch?v=...">
-          </label>
-          <button class="g sm" type="button" id="sc-fetch-yt">Auto-fill</button>
-          <button class="g sm" type="button" id="sc-check-embed" title="Verify if YouTube allows inline embed playback">Test Embed</button>
-          <a class="g sm sc-mirror-btn" id="sc-form-mirror" href="https://www.youtube.com/results?search_query=official+audio" target="_blank" rel="noopener noreferrer" title="Search for an embeddable audio upload on YouTube">Mirror ↗</a>
-        </div>
-
-        <div class="sc-form-grid">
-          <label class="sc-field">
-            <span>Song Title</span>
-            <input type="text" id="sc-in-title" placeholder="Auto-filled or custom title">
-          </label>
-          <label class="sc-field">
-            <span>Artist</span>
-            <input type="text" id="sc-in-artist" placeholder="Artist / channel">
-          </label>
-          <label class="sc-field">
-            <span>Genre</span>
-            <input type="text" id="sc-in-genre" placeholder="e.g. Rock, Synthwave">
-          </label>
-          <label class="sc-field">
-            <span>Vinyl Wax Color</span>
-            <select id="sc-in-color">
-              <option value="obsidian">Obsidian Black</option>
-              <option value="ruby">Translucent Ruby</option>
-              <option value="ember">Sunset Ember</option>
-              <option value="cobalt">Cobalt Wax</option>
-              <option value="mint">Seafoam Mint</option>
-              <option value="gold">Amber Gold</option>
-              <option value="pearl">Ivory Pearl</option>
-              <option value="splatter">Acid Splatter</option>
-              <option value="violet">Ultraviolet Clear</option>
-              <option value="magenta">Neon Magenta</option>
-              <option value="emerald">Forest Emerald</option>
-              <option value="ice">Glacier Ice</option>
-              <option value="rose">Dusty Rose</option>
-              <option value="copper">Burnished Copper</option>
-              <option value="olive">Moss Olive</option>
-              <option value="smoke">Smoked Tortoise</option>
-            </select>
-          </label>
-          <label class="sc-field">
-            <span>Sleeve Stamp Code</span>
-            <input type="text" id="sc-in-code" maxlength="14" placeholder="e.g. PR-07">
-          </label>
-        </div>
-
-        <div class="sc-form-url-row">
-          <label class="sc-field sc-grow">
-            <span>Custom Cover Art URL (optional)</span>
-            <input type="url" id="sc-in-cover" placeholder="Defaults to YouTube cover thumbnail">
-          </label>
-          <div class="sc-form-actions">
-            <button class="g sm" type="button" id="sc-cancel-edit" hidden>Cancel</button>
-            <button class="btn accent sm" type="submit" id="sc-submit-btn">Add to Crate</button>
+      <!-- TAB 1: CRATE TRACKS LIST -->
+      <div class="sc-modal-panel" data-sc-mpanel="tracks">
+        <div class="sc-list-toolbar">
+          <div class="sc-list-head-left">
+            <strong id="sc-list-count">Crate Records (0)</strong>
+            <label class="sc-inline-check" title="Mask titles & covers of still-sealed mystery sleeves in this list">
+              <input type="checkbox" id="sc-hide-spoilers">
+              <span>Hide sealed titles</span>
+            </label>
+          </div>
+          <div class="sc-list-actions">
+            <input type="search" id="sc-manage-search" class="sc-manage-search" placeholder="Search tracks…" aria-label="Filter manage crate list">
+            <button class="g xs" type="button" id="sc-modal-unseal-btn"><span data-icon="view"></span> Unseal All</button>
+            <button class="g xs" type="button" id="sc-modal-reseal-btn"><span data-icon="lock"></span> Re-seal All</button>
+            <button class="g xs" type="button" id="sc-seed-btn">Starter Pack</button>
+            <button class="g xs" type="button" id="sc-export-json"><span data-icon="download"></span> Export</button>
+            <button class="g xs" type="button" id="sc-import-btn"><span data-icon="upload"></span> Import</button>
+            <button class="g xs sc-btn-warn" type="button" id="sc-clear-crate-btn" title="Remove all records from crate">Clear All</button>
+            <input type="file" id="sc-import-file" accept=".json,application/json" hidden>
           </div>
         </div>
-        <div class="sc-form-status" id="sc-form-status" aria-live="polite"></div>
-      </form>
 
-      <div class="sc-band-bar" id="sc-band-bar">
-        <div class="sc-band-top">
-          <div class="sc-band-info">
-            <strong>Saved Bands Pool (click chips to select/deselect)</strong>
-            <span id="sc-band-pool-text">Scanning saved sheets &amp; crate…</span>
-          </div>
-          <div class="sc-band-actions">
-            <button class="g xs" type="button" data-sc-bands-sel="all">All</button>
-            <button class="g xs" type="button" data-sc-bands-sel="none">None</button>
-            <input type="text" id="sc-band-seed-input" placeholder="Extra artist (optional)…" aria-label="Optional artist name">
-            <button class="btn accent xs" type="button" id="sc-modal-deal-btn"><span data-icon="surprise"></span> Deal 5 Random</button>
-          </div>
+        <div class="sc-undo-bar" id="sc-manage-undo" hidden>
+          <span id="sc-undo-text">Removed record from crate.</span>
+          <button class="g xs" type="button" id="sc-undo-btn"><span data-icon="undo"></span> Undo</button>
         </div>
-        <div class="sc-band-chips" id="sc-band-chips-modal"></div>
+
+        <div class="sc-manage-list" id="sc-manage-list"></div>
       </div>
 
-      <div class="sc-list-toolbar">
-        <strong id="sc-list-count">Crate Records (0)</strong>
-        <div class="sc-list-actions">
-          <input type="search" id="sc-manage-search" class="sc-manage-search" placeholder="Search all records…" aria-label="Filter manage crate list">
-          <select id="sc-cookie-browser" aria-label="Browser cookies for YouTube" title="Optional: read YouTube login cookies from an installed browser">
-            <option value="">Cookies: Off</option>
-            <option value="firefox">Cookies: Firefox</option>
-            <option value="edge">Cookies: Edge</option>
-            <option value="brave">Cookies: Brave</option>
-            <option value="chrome">Cookies: Chrome</option>
-          </select>
-          <button class="g xs" type="button" id="sc-upload-cookies-btn" title="Import exported YouTube cookies.txt">cookies.txt</button>
-          <input type="file" id="sc-cookies-file" accept=".txt" hidden>
-          <button class="g xs" type="button" id="sc-update-engine-btn" title="Update yt-dlp audio engine from PyPI">Audio Engine</button>
-          <button class="g xs" type="button" id="sc-seed-btn">Load Starter Pack</button>
-          <button class="g xs" type="button" id="sc-export-json"><span data-icon="download"></span> Export JSON</button>
-          <button class="g xs" type="button" id="sc-import-btn"><span data-icon="upload"></span> Import JSON</button>
-          <input type="file" id="sc-import-file" accept=".json,application/json" hidden>
-        </div>
+      <!-- TAB 2: ADD / EDIT YOUTUBE LINK -->
+      <div class="sc-modal-panel" data-sc-mpanel="add" hidden>
+        <form class="sc-form" id="sc-record-form">
+          <input type="hidden" id="sc-edit-id" value="">
+          <div class="sc-form-url-row">
+            <label class="sc-field sc-grow">
+              <span>YouTube Music / YouTube Link *</span>
+              <input type="url" id="sc-in-url" required placeholder="https://music.youtube.com/watch?v=...">
+            </label>
+            <button class="g sm" type="button" id="sc-fetch-yt">Auto-fill</button>
+            <button class="g sm" type="button" id="sc-check-embed" title="Verify if YouTube allows inline embed playback">Test Embed</button>
+            <a class="g sm sc-mirror-btn" id="sc-form-mirror" href="https://www.youtube.com/results?search_query=official+audio" target="_blank" rel="noopener noreferrer" title="Search for an embeddable audio upload on YouTube">Mirror ↗</a>
+          </div>
+
+          <div class="sc-form-grid">
+            <label class="sc-field">
+              <span>Song Title</span>
+              <input type="text" id="sc-in-title" placeholder="Auto-filled or custom title">
+            </label>
+            <label class="sc-field">
+              <span>Artist</span>
+              <input type="text" id="sc-in-artist" placeholder="Artist / channel">
+            </label>
+            <label class="sc-field">
+              <span>Genre</span>
+              <input type="text" id="sc-in-genre" placeholder="e.g. Rock, Synthwave">
+            </label>
+            <label class="sc-field">
+              <span>Vinyl Wax Color</span>
+              <select id="sc-in-color">
+                <option value="obsidian">Obsidian Black</option>
+                <option value="ruby">Translucent Ruby</option>
+                <option value="ember">Sunset Ember</option>
+                <option value="cobalt">Cobalt Wax</option>
+                <option value="mint">Seafoam Mint</option>
+                <option value="gold">Amber Gold</option>
+                <option value="pearl">Ivory Pearl</option>
+                <option value="splatter">Acid Splatter</option>
+                <option value="violet">Ultraviolet Clear</option>
+                <option value="magenta">Neon Magenta</option>
+                <option value="emerald">Forest Emerald</option>
+                <option value="ice">Glacier Ice</option>
+                <option value="rose">Dusty Rose</option>
+                <option value="copper">Burnished Copper</option>
+                <option value="olive">Moss Olive</option>
+                <option value="smoke">Smoked Tortoise</option>
+              </select>
+            </label>
+            <label class="sc-field">
+              <span>Sleeve Stamp Code</span>
+              <input type="text" id="sc-in-code" maxlength="14" placeholder="e.g. PR-07">
+            </label>
+          </div>
+
+          <div class="sc-form-url-row">
+            <label class="sc-field sc-grow">
+              <span>Custom Cover Art URL (optional)</span>
+              <input type="url" id="sc-in-cover" placeholder="Defaults to YouTube cover thumbnail">
+            </label>
+            <div class="sc-form-actions">
+              <button class="g sm" type="button" id="sc-cancel-edit" hidden>Cancel</button>
+              <button class="btn accent sm" type="submit" id="sc-submit-btn">Add to Crate</button>
+            </div>
+          </div>
+          <div class="sc-form-status" id="sc-form-status" aria-live="polite"></div>
+        </form>
       </div>
 
-      <div class="sc-manage-list" id="sc-manage-list"></div>
+      <!-- TAB 3: BAND DISCOVERY & AUDIO AUTH -->
+      <div class="sc-modal-panel" data-sc-mpanel="bands" hidden>
+        <div class="sc-band-bar" id="sc-band-bar">
+          <div class="sc-band-top">
+            <div class="sc-band-info">
+              <strong>Saved Bands Pool (click chips to select/deselect)</strong>
+              <span id="sc-band-pool-text">Scanning saved sheets &amp; crate…</span>
+            </div>
+            <div class="sc-band-actions">
+              <button class="g xs" type="button" data-sc-bands-sel="all">All</button>
+              <button class="g xs" type="button" data-sc-bands-sel="none">None</button>
+              <input type="text" id="sc-band-seed-input" placeholder="Extra artist (optional)…" aria-label="Optional artist name">
+              <button class="btn accent xs" type="button" id="sc-modal-deal-btn"><span data-icon="surprise"></span> Deal 5 Random</button>
+            </div>
+          </div>
+          <div class="sc-band-chips" id="sc-band-chips-modal"></div>
+          <div class="sc-form-status" id="sc-band-status" aria-live="polite"></div>
+        </div>
+
+        <details class="sc-audio-drawer" open>
+          <summary><span data-icon="settings"></span> YouTube Playback &amp; Audio Engine Settings</summary>
+          <div class="sc-audio-drawer-body">
+            <label class="sc-field">
+              <span>Browser Cookies (if YouTube shows a bot check)</span>
+              <select id="sc-cookie-browser" aria-label="Browser cookies for YouTube" title="Optional: read YouTube login cookies from an installed browser">
+                <option value="">Cookies: Off</option>
+                <option value="firefox">Cookies: Firefox</option>
+                <option value="edge">Cookies: Edge</option>
+                <option value="brave">Cookies: Brave</option>
+                <option value="chrome">Cookies: Chrome</option>
+              </select>
+            </label>
+            <div class="sc-audio-drawer-btns">
+              <button class="g xs" type="button" id="sc-upload-cookies-btn" title="Import exported YouTube cookies.txt">cookies.txt</button>
+              <input type="file" id="sc-cookies-file" accept=".txt" hidden>
+              <button class="g xs" type="button" id="sc-update-engine-btn" title="Update yt-dlp audio engine from PyPI">Audio Engine</button>
+            </div>
+            <div class="sc-form-status" id="sc-audio-config-status" aria-live="polite"></div>
+          </div>
+        </details>
+      </div>
     </div>
   </div>
 </div>

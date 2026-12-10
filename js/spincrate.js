@@ -11,6 +11,7 @@ import {
   filterSelectedBands,
   filterVinylRecords,
   formatPlaybackTime,
+  getAdjacentRecord,
   groupVinylRecords,
   normalizeVinylRecord,
   parseItunesSongs,
@@ -84,6 +85,9 @@ const crateState = {
   peekCovers: false,
   rpm: 33,
   volume: 82,
+  muted: false,
+  autoNext: true,
+  hideSealedInModal: false,
   currentRecordId: "",
   deselectedBands: [],
   records: []
@@ -98,6 +102,8 @@ let audioBins = null;
 let meterRaf = 0;
 let boardSearchQuery = "";
 let manageSearchQuery = "";
+let activeModalTab = "tracks";
+let undoState = null;
 let storedBandPool = [];
 let isDealingBands = false;
 const autoMirrorAttempts = new Map();
@@ -153,6 +159,9 @@ function saveCrateState() {
       peekCovers: crateState.peekCovers,
       rpm: crateState.rpm,
       volume: crateState.volume,
+      muted: crateState.muted,
+      autoNext: crateState.autoNext,
+      hideSealedInModal: crateState.hideSealedInModal,
       currentRecordId: crateState.currentRecordId,
       deselectedBands: crateState.deselectedBands,
       records: crateState.records
@@ -179,6 +188,9 @@ function loadCrateState() {
       if (raw.peekCovers !== undefined) crateState.peekCovers = Boolean(raw.peekCovers);
       if (raw.rpm === 45 || raw.rpm === 33) crateState.rpm = raw.rpm;
       if (Number.isFinite(raw.volume)) crateState.volume = Math.max(0, Math.min(100, Number(raw.volume)));
+      if (raw.muted !== undefined) crateState.muted = Boolean(raw.muted);
+      if (raw.autoNext !== undefined) crateState.autoNext = Boolean(raw.autoNext);
+      if (raw.hideSealedInModal !== undefined) crateState.hideSealedInModal = Boolean(raw.hideSealedInModal);
       if (typeof raw.currentRecordId === "string") crateState.currentRecordId = raw.currentRecordId;
       if (Array.isArray(raw.deselectedBands)) {
         crateState.deselectedBands = raw.deselectedBands.map(b => String(b || "").trim()).filter(Boolean);
@@ -197,12 +209,21 @@ function loadCrateState() {
 function updateCountsHeader() {
   const total = crateState.records.length;
   const revealed = crateState.records.filter(r => r.revealed).length;
+  const allRevealed = total === 0 || revealed === total;
   if ($("sc-crate-count")) {
     $("sc-crate-count").textContent = `${total} vinyl${total === 1 ? "" : "s"} · ${revealed} revealed`;
   }
   if ($("sc-list-count")) {
     $("sc-list-count").textContent = `Crate Records (${total})`;
   }
+  if ($("sc-mtab-tracks")) {
+    $("sc-mtab-tracks").textContent = `Crate Tracks (${total})`;
+  }
+  if ($("sc-unseal-all-btn")) $("sc-unseal-all-btn").disabled = allRevealed;
+  if ($("sc-modal-unseal-btn")) $("sc-modal-unseal-btn").disabled = allRevealed;
+  if ($("sc-reseal-btn")) $("sc-reseal-btn").disabled = total === 0;
+  if ($("sc-modal-reseal-btn")) $("sc-modal-reseal-btn").disabled = total === 0;
+  if ($("sc-clear-crate-btn")) $("sc-clear-crate-btn").disabled = total === 0;
 }
 
 function syncToolbarUi() {
@@ -244,12 +265,27 @@ function syncToolbarUi() {
     $("sc-angle-toggle").textContent = `View: ${am.label}`;
   }
   if ($("sc-rpm-toggle")) $("sc-rpm-toggle").textContent = `${crateState.rpm} RPM`;
-  if ($("sc-volume")) $("sc-volume").value = String(crateState.volume);
+  if ($("sc-auto-next")) $("sc-auto-next").checked = Boolean(crateState.autoNext);
+  if ($("sc-hide-spoilers")) $("sc-hide-spoilers").checked = Boolean(crateState.hideSealedInModal);
+  syncVolumeUi();
 
   deck3d?.setModel(crateState.deckModel);
   deck3d?.setAngleMode(crateState.angleMode);
   deck3d?.setLidOpen(crateState.lidOpen);
   deck3d?.setRpm(crateState.rpm);
+}
+
+function syncVolumeUi() {
+  const effVol = crateState.muted ? 0 : crateState.volume;
+  const audio = getAudioEl();
+  if (audio) audio.volume = effVol / 100;
+  if ($("sc-volume")) $("sc-volume").value = String(crateState.volume);
+  if ($("sc-vol-pct")) $("sc-vol-pct").textContent = crateState.muted ? "Muted" : `${Math.round(crateState.volume)}%`;
+  if ($("sc-mute-btn")) {
+    $("sc-mute-btn").classList.toggle("is-muted", Boolean(crateState.muted));
+    $("sc-mute-btn").setAttribute("aria-pressed", String(Boolean(crateState.muted)));
+    $("sc-mute-btn").textContent = crateState.muted ? "Muted" : "Vol";
+  }
 }
 
 function setSelectedRecord(recordId = "") {
@@ -280,11 +316,14 @@ function createSleeveElement(rec) {
   </div>`;
   const waxPeek = `<div class="sc-sleeve-wax-peek" aria-hidden="true"></div>`;
 
+  const spinBtnMarkup = `<button class="sc-sleeve-spin-btn" type="button" data-sc-spin="${escapeHtml(rec.id)}" aria-label="Spin on turntable">Spin ▸</button>`;
+
   if (!isRevealed) {
-    el.title = `Sealed Mystery Vinyl (${rec.pressingCode}) · Click/hover to peek, drag onto turntable to unseal`;
+    el.title = `Sealed Mystery Vinyl (${rec.pressingCode}) · Click/hover to peek, hit Spin or drag onto turntable to unseal`;
     el.innerHTML = `${edgeMarkup}
       <div class="sc-sleeve-card">
         ${waxPeek}
+        ${spinBtnMarkup}
         <div class="sc-sleeve-jacket">
           <div class="sc-sleeve-sealed-ui">
             <div class="sc-sealed-seal">
@@ -292,15 +331,16 @@ function createSleeveElement(rec) {
               <span class="sc-sealed-tag">SEALED</span>
             </div>
             <div class="sc-sealed-diecut">?</div>
-            <div class="sc-sealed-foot">Drag to Unseal</div>
+            <div class="sc-sealed-foot">Drag or Spin</div>
           </div>
         </div>
       </div>`;
   } else {
-    el.title = `${rec.title} — ${rec.artist} (${rec.genre || "Music"}) · Click/hover to view cover, drag onto turntable to spin`;
+    el.title = `${rec.title} — ${rec.artist} (${rec.genre || "Music"}) · Click/hover to view cover, hit Spin or drag onto turntable`;
     el.innerHTML = `${edgeMarkup}
       <div class="sc-sleeve-card">
         ${waxPeek}
+        ${spinBtnMarkup}
         <div class="sc-sleeve-jacket">
           <div class="sc-sleeve-cover">
             <img alt="" loading="lazy" draggable="false">
@@ -386,6 +426,7 @@ function syncTurntableUi() {
   const disc = $("sc-disc");
   const rec = crateState.records.find(r => r.id === crateState.currentRecordId) || null;
   const hasDisc = Boolean(rec);
+  const canStep = crateState.records.length > 1 || (crateState.records.length === 1 && !hasDisc);
 
   if (deck) {
     deck.dataset.hasDisc = String(hasDisc);
@@ -395,6 +436,8 @@ function syncTurntableUi() {
     $("sc-play-btn").disabled = !hasDisc;
     $("sc-play-btn").textContent = hasDisc && isPlaying ? "Pause" : "Play";
   }
+  if ($("sc-prev-btn")) $("sc-prev-btn").disabled = !canStep;
+  if ($("sc-next-btn")) $("sc-next-btn").disabled = !canStep;
   if ($("sc-eject-btn")) $("sc-eject-btn").disabled = !hasDisc;
   if ($("sc-seek-bar")) $("sc-seek-bar").disabled = !hasDisc;
 
@@ -491,9 +534,11 @@ function ensureAudioAnalyser() {
 
 function setAudioStatus(text, state = "idle") {
   const badge = $("sc-audio-status");
-  if (!badge) return;
-  badge.textContent = text;
-  badge.dataset.state = state;
+  if (badge) {
+    badge.textContent = text;
+    badge.dataset.state = state;
+  }
+  if ($("sc-transport")) $("sc-transport").dataset.state = state;
 }
 
 function setPlayingState(playing) {
@@ -571,7 +616,7 @@ async function playRecordAudio(rec) {
       audio.src = streamUrl;
     }
     ensureAudioAnalyser();
-    audio.volume = crateState.volume / 100;
+    audio.volume = crateState.muted ? 0 : crateState.volume / 100;
     await audio.play();
     if (seq !== activeLoadSeq) {
       audio.pause();
@@ -902,50 +947,133 @@ async function checkFormEmbedStatus() {
   }
 }
 
+function switchManageTab(tabName = "tracks") {
+  activeModalTab = ["tracks", "add", "bands"].includes(tabName) ? tabName : "tracks";
+  document.querySelectorAll("[data-sc-mtab]").forEach(btn => {
+    const active = btn.dataset.scMtab === activeModalTab;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll("[data-sc-mpanel]").forEach(panel => {
+    panel.hidden = panel.dataset.scMpanel !== activeModalTab;
+  });
+}
+
+function showManageUndo(label, previousRecords) {
+  undoState = { label, records: previousRecords.map(r => ({ ...r })) };
+  if ($("sc-undo-text")) $("sc-undo-text").textContent = label;
+  if ($("sc-manage-undo")) $("sc-manage-undo").hidden = false;
+}
+
+function clearManageUndo() {
+  undoState = null;
+  if ($("sc-manage-undo")) $("sc-manage-undo").hidden = true;
+}
+
+function unsealAllRecords() {
+  if (!crateState.records.length) return;
+  crateState.records = crateState.records.map(r => ({ ...r, revealed: true }));
+  crateState.peekCovers = false;
+  saveCrateState();
+  syncToolbarUi();
+  renderCollection();
+  syncTurntableUi();
+  if (!$("sc-manage-modal")?.hidden) renderManageList();
+  if ($("sc-pane-hint")) {
+    $("sc-pane-hint").textContent = `Unsealed all ${crateState.records.length} vinyl sleeves! Hit Spin (or drag / double-click) to play.`;
+  }
+}
+
+function resealAndShuffleRecords() {
+  if (!crateState.records.length) return;
+  ejectTurntableDisc();
+  crateState.peekCovers = false;
+  crateState.records = shuffleArrayCopy(crateState.records.map(r => ({ ...r, revealed: false })));
+  syncToolbarUi();
+  renderCollection();
+  if (!$("sc-manage-modal")?.hidden) renderManageList();
+  saveCrateState();
+  if ($("sc-pane-hint")) {
+    $("sc-pane-hint").textContent = `Re-sealed & shuffled ${crateState.records.length} mystery vinyls! Click to peek, hit Spin or drag onto the turntable.`;
+  }
+}
+
+function getVisibleOrAllRecords() {
+  const visible = filterVinylRecords(crateState.records, boardSearchQuery, {
+    includeHidden: crateState.peekCovers,
+    statusFilter: crateState.statusFilter
+  });
+  return visible.length ? visible : crateState.records;
+}
+
+function stepTrack(dir = 1) {
+  const queue = getVisibleOrAllRecords();
+  const target = getAdjacentRecord(queue, crateState.currentRecordId, dir);
+  if (!target) return;
+  loadRecordOnTurntable(target.id, { autoplay: true });
+}
+
 function renderManageList() {
   const list = $("sc-manage-list");
   if (!list) return;
   updateCountsHeader();
   list.replaceChildren();
-  const filtered = filterVinylRecords(crateState.records, manageSearchQuery, { includeHidden: true });
+  const maskSealed = Boolean(crateState.hideSealedInModal);
+  const filtered = filterVinylRecords(crateState.records, manageSearchQuery, { includeHidden: !maskSealed });
   if (!filtered.length) {
     list.innerHTML = crateState.records.length
-      ? `<div class="sc-form-status">No crate records match "${escapeHtml(manageSearchQuery)}".</div>`
-      : `<div class="sc-form-status">Crate is empty. Add a link above or click Load Starter Pack.</div>`;
+      ? `<div class="sc-form-status">No crate records match "${escapeHtml(manageSearchQuery)}"${maskSealed ? " (sealed titles are hidden)" : ""}.</div>`
+      : `<div class="sc-form-status">Crate is empty. Switch to Add / Edit Link or Bands &amp; Audio to populate records.</div>`;
     return;
   }
 
   filtered.forEach(rec => {
+    const isSealedMasked = maskSealed && !rec.revealed;
     const colorSpec = VINYL_COLORS[rec.vinylColor] || VINYL_COLORS.obsidian;
+    const statusPill = rec.revealed
+      ? ""
+      : `<span class="sc-embed-pill">Sealed</span>`;
     const badge = rec.embedStatus === "ok"
-      ? `<span class="sc-embed-pill is-ok">Embed OK</span>`
+      ? `<span class="sc-embed-pill is-ok">Stream OK</span>`
       : (rec.embedStatus === "blocked" ? `<span class="sc-embed-pill is-blocked">Blocked</span>` : "");
+    const titleLabel = isSealedMasked ? `Mystery Vinyl ${rec.pressingCode}` : rec.title;
+    const subLabel = isSealedMasked
+      ? `Sealed sleeve · ${rec.pressingCode} · ${colorSpec.label}`
+      : `${rec.artist} · ${rec.genre || "Music"} · ${rec.pressingCode} · ${colorSpec.label}`;
+
     const row = document.createElement("div");
     row.className = "sc-manage-row";
     row.dataset.recordId = rec.id;
     row.innerHTML = `
       <img class="sc-manage-thumb" alt="">
       <div class="sc-manage-info">
-        <div class="sc-manage-title">${escapeHtml(rec.title)}${badge}</div>
-        <div class="sc-manage-sub">${escapeHtml(rec.artist)} · ${escapeHtml(rec.genre || "Music")} · ${escapeHtml(rec.pressingCode)} · ${escapeHtml(colorSpec.label)}</div>
+        <div class="sc-manage-title">${escapeHtml(titleLabel)}${statusPill}${badge}</div>
+        <div class="sc-manage-sub">${escapeHtml(subLabel)}</div>
       </div>
       <div class="sc-manage-btns">
-        <button class="g xs" type="button" data-sc-act="mirror" title="Find and attach a different YouTube audio mirror to this record">Swap Mirror</button>
+        <button class="g xs" type="button" data-sc-act="toggle-seal">${rec.revealed ? "Seal" : "Unseal"}</button>
+        <button class="g xs" type="button" data-sc-act="mirror" title="Find and attach a different YouTube audio mirror to this record">Mirror</button>
         <button class="g xs" type="button" data-sc-act="spin">Spin</button>
         <button class="g xs" type="button" data-sc-act="edit">Edit</button>
-        <button class="g xs" type="button" data-sc-act="delete" aria-label="Remove vinyl">Remove</button>
+        <button class="g xs sc-btn-warn" type="button" data-sc-act="delete" aria-label="Remove vinyl">Remove</button>
       </div>`;
-    applyCoverImage(row.querySelector(".sc-manage-thumb"), rec);
+    if (isSealedMasked) {
+      row.querySelector(".sc-manage-thumb").src = buildFallbackCoverDataUri({ ...rec, title: "?" });
+    } else {
+      applyCoverImage(row.querySelector(".sc-manage-thumb"), rec);
+    }
     list.append(row);
   });
 }
 
-function openManageModal() {
+function openManageModal(tab = "tracks") {
+  clearManageUndo();
   resetForm();
   renderManageList();
   refreshStoredBandPool();
+  switchManageTab(tab);
   $("sc-manage-modal").hidden = false;
-  $("sc-in-url")?.focus();
+  if (tab === "add") $("sc-in-url")?.focus();
 }
 
 function handleFormSubmit(event) {
@@ -1055,16 +1183,51 @@ function bindEvents() {
     btn.addEventListener("click", () => selectAllBands(btn.dataset.scBandsSel === "all"));
   });
 
-  $("sc-deal-bands-btn")?.addEventListener("click", () => dealFromSavedBands({ limit: 5, statusEl: $("sc-pane-hint") }));
-  $("sc-modal-deal-btn")?.addEventListener("click", () => dealFromSavedBands({ limit: 5, statusEl: $("sc-form-status") }));
+  $("sc-filters-toggle")?.addEventListener("click", () => {
+    const toolbar = $("sc-toolbar");
+    if (!toolbar) return;
+    const open = toolbar.dataset.filtersOpen !== "true";
+    toolbar.dataset.filtersOpen = String(open);
+    $("sc-filters-toggle")?.setAttribute("aria-expanded", String(open));
+  });
 
-  $("sc-reseal-btn")?.addEventListener("click", () => {
-    ejectTurntableDisc();
-    crateState.peekCovers = false;
-    crateState.records = shuffleArrayCopy(crateState.records.map(r => ({ ...r, revealed: false })));
-    syncToolbarUi();
-    renderCollection();
+  document.querySelectorAll("[data-sc-mtab]").forEach(btn => {
+    btn.addEventListener("click", () => switchManageTab(btn.dataset.scMtab));
+  });
+
+  $("sc-deal-bands-btn")?.addEventListener("click", () => dealFromSavedBands({ limit: 5, statusEl: $("sc-pane-hint") }));
+  $("sc-modal-deal-btn")?.addEventListener("click", () => dealFromSavedBands({ limit: 5, statusEl: $("sc-band-status") || $("sc-form-status") }));
+
+  $("sc-unseal-all-btn")?.addEventListener("click", unsealAllRecords);
+  $("sc-modal-unseal-btn")?.addEventListener("click", unsealAllRecords);
+  $("sc-reseal-btn")?.addEventListener("click", resealAndShuffleRecords);
+  $("sc-modal-reseal-btn")?.addEventListener("click", resealAndShuffleRecords);
+
+  $("sc-hide-spoilers")?.addEventListener("change", e => {
+    crateState.hideSealedInModal = Boolean(e.target.checked);
     saveCrateState();
+    renderManageList();
+  });
+
+  $("sc-clear-crate-btn")?.addEventListener("click", () => {
+    if (!crateState.records.length) return;
+    const snapshot = crateState.records.slice();
+    ejectTurntableDisc();
+    crateState.records = [];
+    saveCrateState();
+    renderCollection();
+    renderManageList();
+    showManageUndo(`Cleared ${snapshot.length} vinyl${snapshot.length === 1 ? "" : "s"} from crate.`, snapshot);
+  });
+
+  $("sc-undo-btn")?.addEventListener("click", () => {
+    if (!undoState?.records) return;
+    crateState.records = undoState.records.map(r => ({ ...r }));
+    clearManageUndo();
+    saveCrateState();
+    renderCollection();
+    renderManageList();
+    refreshStoredBandPool();
   });
 
   $("sc-surprise-btn")?.addEventListener("click", () => {
@@ -1117,7 +1280,7 @@ function bindEvents() {
       setPlayingState(false);
     } else if (audio.src) {
       ensureAudioAnalyser();
-      audio.volume = crateState.volume / 100;
+      audio.volume = crateState.muted ? 0 : crateState.volume / 100;
       audio.play().then(() => {
         setAudioStatus("Streaming · Full track", "playing");
         setPlayingState(true);
@@ -1127,6 +1290,13 @@ function bindEvents() {
     } else {
       playRecordAudio(rec);
     }
+  });
+
+  $("sc-prev-btn")?.addEventListener("click", () => stepTrack(-1));
+  $("sc-next-btn")?.addEventListener("click", () => stepTrack(1));
+  $("sc-auto-next")?.addEventListener("change", e => {
+    crateState.autoNext = Boolean(e.target.checked);
+    saveCrateState();
   });
 
   $("sc-swap-mirror-btn")?.addEventListener("click", async () => {
@@ -1141,10 +1311,16 @@ function bindEvents() {
 
   $("sc-eject-btn")?.addEventListener("click", ejectTurntableDisc);
 
+  $("sc-mute-btn")?.addEventListener("click", () => {
+    crateState.muted = !crateState.muted;
+    syncVolumeUi();
+    saveCrateState();
+  });
+
   $("sc-volume")?.addEventListener("input", e => {
     crateState.volume = Number(e.target.value) || 0;
-    const audio = getAudioEl();
-    if (audio) audio.volume = crateState.volume / 100;
+    if (crateState.volume > 0 && crateState.muted) crateState.muted = false;
+    syncVolumeUi();
     saveCrateState();
   });
 
@@ -1192,8 +1368,12 @@ function bindEvents() {
     }
   });
   audioEl?.addEventListener("ended", () => {
-    setAudioStatus("Track finished", "idle");
-    setPlayingState(false);
+    if (crateState.autoNext && crateState.records.length > 1) {
+      stepTrack(1);
+    } else {
+      setAudioStatus("Track finished", "idle");
+      setPlayingState(false);
+    }
   });
   audioEl?.addEventListener("error", () => {
     if (!crateState.currentRecordId || !audioEl.getAttribute("src")) return;
@@ -1222,8 +1402,17 @@ function bindEvents() {
     };
   });
 
-  // Pull LP from Rack or Wall onto Turntable drop-zone (single click selects in Rack)
+  // Pull LP from Rack or Wall onto Turntable drop-zone (single click selects; Spin button loads directly)
+  $("sc-collection-pane")?.addEventListener("click", event => {
+    const spinBtn = event.target.closest("[data-sc-spin]");
+    if (spinBtn) {
+      event.stopPropagation();
+      loadRecordOnTurntable(spinBtn.dataset.scSpin, { autoplay: true });
+    }
+  });
+
   $("sc-collection-pane")?.addEventListener("pointerdown", event => {
+    if (event.target.closest("[data-sc-spin]")) return;
     const sleeveEl = event.target.closest(".sc-sleeve");
     if (!sleeveEl) {
       setSelectedRecord("");
@@ -1339,7 +1528,7 @@ function bindEvents() {
   });
 
   // Crate Manager modal events
-  $("sc-manage-btn")?.addEventListener("click", openManageModal);
+  $("sc-manage-btn")?.addEventListener("click", () => openManageModal("tracks"));
   $("sc-manage-close")?.addEventListener("click", () => { $("sc-manage-modal").hidden = true; });
   $("sc-manage-modal")?.addEventListener("click", e => {
     if (e.target === $("sc-manage-modal")) $("sc-manage-close")?.click();
@@ -1386,6 +1575,12 @@ function bindEvents() {
           ? `Swapped "${rec.title}" to playable mirror (${rec.videoId})`
           : `No alternative mirror found for "${rec.title}".`;
       }
+    } else if (act === "toggle-seal") {
+      rec.revealed = !rec.revealed;
+      if (!rec.revealed && crateState.currentRecordId === rec.id) ejectTurntableDisc();
+      saveCrateState();
+      renderCollection();
+      renderManageList();
     } else if (act === "edit") {
       $("sc-edit-id").value = rec.id;
       $("sc-in-url").value = rec.url || buildYouTubeLinks(rec.videoId).musicUrl;
@@ -1399,13 +1594,16 @@ function bindEvents() {
       $("sc-submit-btn").textContent = "Update Vinyl";
       $("sc-form-status").textContent = `Editing ${rec.title}`;
       updateMirrorHref();
+      switchManageTab("add");
     } else if (act === "delete") {
+      const snapshot = crateState.records.slice();
       crateState.records = crateState.records.filter(r => r.id !== rec.id);
       if (crateState.currentRecordId === rec.id) ejectTurntableDisc();
       saveCrateState();
       renderCollection();
       renderManageList();
       refreshStoredBandPool();
+      showManageUndo(`Removed "${crateState.hideSealedInModal && !rec.revealed ? rec.pressingCode : rec.title}".`, snapshot);
     }
   });
 
@@ -1478,7 +1676,7 @@ function bindEvents() {
   }
 
   $("sc-cookie-browser")?.addEventListener("change", e => {
-    saveAudioCookieConfig({ cookieBrowser: e.target.value }, $("sc-form-status"));
+    saveAudioCookieConfig({ cookieBrowser: e.target.value }, $("sc-audio-config-status") || $("sc-form-status"));
   });
   $("sc-warn-cookie-browser")?.addEventListener("change", e => {
     saveAudioCookieConfig({ cookieBrowser: e.target.value }, $("sc-embed-warning-text"));
@@ -1490,13 +1688,13 @@ function bindEvents() {
     if (!file) return;
     try {
       const text = await file.text();
-      await saveAudioCookieConfig({ cookiesText: text }, !$("sc-embed-warning")?.hidden ? $("sc-embed-warning-text") : $("sc-form-status"));
+      await saveAudioCookieConfig({ cookiesText: text }, !$("sc-embed-warning")?.hidden ? $("sc-embed-warning-text") : ($("sc-audio-config-status") || $("sc-form-status")));
     } finally {
       e.target.value = "";
     }
   });
 
-  $("sc-update-engine-btn")?.addEventListener("click", () => triggerAudioEngineUpdate($("sc-form-status")));
+  $("sc-update-engine-btn")?.addEventListener("click", () => triggerAudioEngineUpdate($("sc-audio-config-status") || $("sc-form-status")));
   $("sc-embed-update-engine")?.addEventListener("click", () => triggerAudioEngineUpdate($("sc-embed-warning-text")));
 
   $("sc-seed-btn")?.addEventListener("click", () => {
@@ -1546,9 +1744,22 @@ function bindEvents() {
         return;
       }
       if (!$("sc-manage-modal")?.hidden) $("sc-manage-close")?.click();
-    } else if (event.key === " " && document.activeElement === document.body && crateState.currentRecordId) {
+      return;
+    }
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (event.key === " " && crateState.currentRecordId) {
       event.preventDefault();
       $("sc-play-btn")?.click();
+    } else if (event.key === "ArrowRight" || event.key === "n" || event.key === "N") {
+      event.preventDefault();
+      stepTrack(1);
+    } else if (event.key === "ArrowLeft" || event.key === "p" || event.key === "P") {
+      event.preventDefault();
+      stepTrack(-1);
+    } else if (event.key === "m" || event.key === "M") {
+      event.preventDefault();
+      $("sc-mute-btn")?.click();
     }
   });
 }
