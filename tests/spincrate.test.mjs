@@ -9,6 +9,7 @@ import {
   filterSelectedBands,
   filterVinylRecords,
   formatPlaybackTime,
+  getAdjacentRecord,
   groupVinylRecords,
   normalizeVinylRecord,
   parseItunesSongs,
@@ -152,5 +153,11 @@ const mirror = pickMirrorCandidate(
 );
 assert.equal(mirror.videoId, "bbbbbbbbbbb");
 assert.deepEqual(filterSelectedBands(["Three Days Grace", "Linkin Park", "Skillet"], ["linkin park"]), ["Three Days Grace", "Skillet"]);
+
+// Circular queue stepping (Prev / Next)
+assert.equal(getAdjacentRecord(sampleRecords, sampleRecords[0].id, 1).id, sampleRecords[1].id);
+assert.equal(getAdjacentRecord(sampleRecords, sampleRecords[0].id, -1).id, sampleRecords[2].id);
+assert.equal(getAdjacentRecord(sampleRecords, sampleRecords[2].id, 1).id, sampleRecords[0].id);
+assert.equal(getAdjacentRecord([], "missing", 1), null);
 
 console.log("spincrate-utils tests passed.");
