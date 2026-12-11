@@ -3884,44 +3884,94 @@
     }
     return btoa(bin);
   }
-  async function deliverExportBlob(blob, filename, shareTitle = "Ticket Card") {
+  async function ensureAndroidSavePermission(filesystem) {
+    try {
+      if (typeof filesystem.checkPermissions === "function") {
+        const status = await filesystem.checkPermissions();
+        if (status?.publicStorage === "granted") return true;
+      }
+      if (typeof filesystem.requestPermissions === "function") {
+        const req = await filesystem.requestPermissions();
+        if (req?.publicStorage && req.publicStorage !== "granted") {
+          return false;
+        }
+      }
+    } catch {
+    }
+    return true;
+  }
+  function makeUniqueFilename(safeName) {
+    const dot = safeName.lastIndexOf(".");
+    const stamp = Date.now().toString(36);
+    if (dot > 0) return `${safeName.slice(0, dot)}_${stamp}${safeName.slice(dot)}`;
+    return `${safeName}_${stamp}`;
+  }
+  async function deliverExportBlob(blob, filename, shareTitle = "Ticket Card", { mode = "save" } = {}) {
     const safeName = String(filename || "ticket-card").replace(/[^\w.-]+/g, "_");
     const plugins = window.Capacitor?.Plugins;
-    if (isNativeCapacitor() && plugins?.Filesystem && plugins?.Share) {
-      try {
-        const base64Data = uint8ToBase64(new Uint8Array(await blob.arrayBuffer()));
-        const written = await plugins.Filesystem.writeFile({
-          path: safeName,
-          data: base64Data,
-          directory: "CACHE"
-        });
-        await plugins.Share.share({
-          title: shareTitle,
-          files: [written.uri]
-        });
-        setStatus(`Shared ${safeName}`);
-        return;
-      } catch (err) {
-        if (String(err?.message || "").toLowerCase().includes("cancel")) {
-          setStatus("Share cancelled.");
+    if (mode === "share") {
+      if (isNativeCapacitor() && plugins?.Filesystem && plugins?.Share) {
+        try {
+          const base64Data = uint8ToBase64(new Uint8Array(await blob.arrayBuffer()));
+          const written = await plugins.Filesystem.writeFile({
+            path: safeName,
+            data: base64Data,
+            directory: "CACHE"
+          });
+          await plugins.Share.share({
+            title: shareTitle,
+            files: [written.uri]
+          });
+          setStatus(`Shared ${safeName}`);
           return;
+        } catch (err) {
+          if (String(err?.message || "").toLowerCase().includes("cancel")) {
+            setStatus("Share cancelled.");
+            return;
+          }
+        }
+      }
+      if (navigator.canShare && typeof File !== "undefined") {
+        try {
+          const file = new File([blob], safeName, { type: blob.type || "application/octet-stream" });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({ title: shareTitle, files: [file] });
+            setStatus(`Shared ${safeName}`);
+            return;
+          }
+        } catch (err) {
+          if (err?.name === "AbortError") {
+            setStatus("Share cancelled.");
+            return;
+          }
         }
       }
     }
-    if (navigator.canShare && typeof File !== "undefined") {
-      try {
-        const file = new File([blob], safeName, { type: blob.type || "application/octet-stream" });
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({ title: shareTitle, files: [file] });
-          setStatus(`Shared ${safeName}`);
-          return;
-        }
-      } catch (err) {
-        if (err?.name === "AbortError") {
-          setStatus("Share cancelled.");
-          return;
-        }
+    if (isNativeCapacitor() && plugins?.Filesystem) {
+      const allowed = await ensureAndroidSavePermission(plugins.Filesystem);
+      if (!allowed) {
+        throw new Error("Storage permission denied — allow storage access to save files.");
       }
+      const base64Data = uint8ToBase64(new Uint8Array(await blob.arrayBuffer()));
+      let savedName = safeName;
+      try {
+        await plugins.Filesystem.writeFile({
+          path: `TicketCardStudio/${savedName}`,
+          data: base64Data,
+          directory: "DOCUMENTS",
+          recursive: true
+        });
+      } catch {
+        savedName = makeUniqueFilename(safeName);
+        await plugins.Filesystem.writeFile({
+          path: `TicketCardStudio/${savedName}`,
+          data: base64Data,
+          directory: "DOCUMENTS",
+          recursive: true
+        });
+      }
+      setStatus(`Saved to Documents/TicketCardStudio/${savedName}`);
+      return;
     }
     triggerDownload(blob, safeName);
     setStatus(`Saved ${safeName}`);
@@ -4340,7 +4390,7 @@
     renderStage({ structural: false });
     persistLocalCompanionState();
   }
-  async function exportSinglePng() {
+  async function exportSinglePng(mode = "save") {
     const { card, index } = getActiveCard();
     if (!card) return;
     const side = state.flipped ? "back" : "front";
@@ -4354,8 +4404,8 @@
       renderFront: renderCard,
       renderBack: renderCardBack
     });
-    const ctxExportError = (card2, err) => {
-      if (!card2.img && card2.imgUrl) {
+    const ctxExportError = (c, err) => {
+      if (!c.img && c.imgUrl) {
         return "External URL image blocked CORS during raster export — re-export JSON from desktop Studio with embedded photos or replace photo on device.";
       }
       return err?.message || String(err);
@@ -4365,7 +4415,7 @@
       const canvas = await rasterizeSvg(doc.svg, doc.pxW, doc.pxH);
       const blob = await new Promise((res, rej) => canvas.toBlob((b) => b ? res(b) : rej(new Error("Canvas tainted")), "image/png"));
       const slug = String(card.title || `card_${index + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `card_${index + 1}`;
-      await deliverExportBlob(blob, `${slug}_${side}.png`, `${card.title || "Card"} (${side})`);
+      await deliverExportBlob(blob, `${slug}_${side}.png`, `${card.title || "Card"} (${side})`, { mode });
     } catch (err) {
       throw new Error(ctxExportError(card, err));
     }
@@ -4456,6 +4506,12 @@ ${doc.svg}`], { type: "image/svg+xml" });
   function bindEvents() {
     if ((isNativeCapacitor() || window.location?.protocol === "file:") && $("mc-studio-link")) {
       $("mc-studio-link").hidden = true;
+    }
+    const shareSupported = Boolean(
+      isNativeCapacitor() && window.Capacitor?.Plugins?.Share || typeof navigator !== "undefined" && typeof navigator.share === "function"
+    );
+    if ($("mc-share-btn")) {
+      $("mc-share-btn").hidden = !shareSupported;
     }
     $("mc-prev-card")?.addEventListener("click", () => selectCard(state.activeIndex - 1, -1));
     $("mc-next-card")?.addEventListener("click", () => selectCard(state.activeIndex + 1, 1));
@@ -4605,14 +4661,15 @@ ${doc.svg}`], { type: "image/svg+xml" });
         e.target.value = "";
       }
     });
-    $("mc-export-json")?.addEventListener("click", async () => {
+    $("mc-export-json")?.addEventListener("click", () => {
       const jsonText = serializeCompanionProject(state.project);
       const slug = String(state.project.name || "ticket-deck").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ticket-deck";
-      await deliverExportBlob(new Blob([jsonText], { type: "application/json" }), `${slug}.json`, state.project.name || "Ticket Card Deck JSON");
+      deliverExportBlob(new Blob([jsonText], { type: "application/json" }), `${slug}.json`, state.project.name || "Ticket Card Deck JSON", { mode: "save" }).catch((err) => setStatus(`Save JSON failed: ${err.message || err}`));
     });
-    $("mc-png-btn")?.addEventListener("click", () => exportSinglePng().catch((err) => setStatus(`PNG failed: ${err.message || err}`)));
+    $("mc-png-btn")?.addEventListener("click", () => exportSinglePng("save").catch((err) => setStatus(`PNG failed: ${err.message || err}`)));
     $("mc-svg-btn")?.addEventListener("click", () => exportSingleSvg().catch((err) => setStatus(`SVG failed: ${err.message || err}`)));
     $("mc-pdf-btn")?.addEventListener("click", () => exportSinglePdf().catch((err) => setStatus(`PDF failed: ${err.message || err}`)));
+    $("mc-share-btn")?.addEventListener("click", () => exportSinglePng("share").catch((err) => setStatus(`Share failed: ${err.message || err}`)));
     $("mc-print-btn")?.addEventListener("click", printSingleCard);
     const bindVal = (id, fn) => $(id)?.addEventListener("input", (e) => {
       const { card } = getActiveCard();
