@@ -5228,6 +5228,7 @@ details.sec > summary {
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
     background: var(--bg);
+    flex: 0 0 auto;
     flex-wrap: nowrap;
     min-width: 0;
     overflow: visible;
@@ -6429,22 +6430,33 @@ details.sec > summary {
     font-size: 11.5px;
   }
 
-  /* Narrower Desktop Widths (1024px - 1340px) */
-  @media (max-width: 1340px) {
+  /* Narrower Desktop Widths (1024px - 1400px) */
+  @media (max-width: 1280px) {
+    .brand-title {
+      display: none;
+    }
+  }
+
+  @media (max-width: 1400px) {
     :root {
       --rail-w: 68px;
       --left-panel-w: 262px;
       --inspector-w: 300px;
     }
 
-    .brand-title {
-      display: none;
+    .topbar-inner {
+      padding: 0 12px;
+      gap: 8px;
     }
 
     .nav-tab {
-      padding: 0 8px;
+      padding: 0 9px;
       gap: 5px;
-      font-size: 11px;
+      font-size: 11.5px;
+    }
+
+    .topbar-actions {
+      gap: 6px;
     }
 
     .topbar-actions > button,
@@ -10216,12 +10228,12 @@ details.sec > summary {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
+  padding: 4px 8px;
   border-radius: 999px;
   border: 1px solid rgba(255, 138, 76, 0.55);
   background: rgba(255, 90, 54, 0.16);
   color: #ffb89e;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
@@ -10250,6 +10262,19 @@ details.sec > summary {
   width: 15px;
   height: 15px;
   flex: 0 0 auto;
+}
+
+@media (max-width: 1400px) {
+  .topbar-actions > button.ui-theme-toggle {
+    width: var(--icon-btn-h);
+    min-width: var(--icon-btn-h);
+    padding: 0;
+    justify-content: center;
+  }
+
+  .topbar-actions > button.ui-theme-toggle .theme-toggle-label {
+    display: none;
+  }
 }
 
 @media (max-width: 640px) {
@@ -10560,15 +10585,22 @@ details.sec > summary {
   color: var(--ink);
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1460px) {
   .topbar-actions > button.top-save-pill {
     display: none;
   }
 }
 
 .bulk-mode-switch {
-  max-width: 340px;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  width: fit-content;
+  max-width: 100%;
   margin-bottom: 12px;
+}
+
+.bulk-mode-switch .lk-mode-pill {
+  white-space: nowrap;
 }
 
 .bulk-source-tabs {

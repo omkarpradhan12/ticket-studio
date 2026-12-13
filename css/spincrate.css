@@ -2014,8 +2014,40 @@
   background: radial-gradient(circle at 28% 35%, #f6f2eb 0%, #e7e0d4 75%, #dbd3c6 100%);
 }
 
+:root[data-ui-theme="light"] .sc-turntable-pane {
+  background: linear-gradient(180deg, #efeae1 0%, #e5dfd4 100%);
+  border-left: 1px solid var(--line);
+}
+
+:root[data-ui-theme="light"] .sc-drop-banner {
+  color: var(--ink);
+  background: rgba(224, 77, 47, 0.12);
+}
+
 :root[data-ui-theme="light"] .sc-pane-hint {
   color: var(--ink-secondary);
+}
+
+:root[data-ui-theme="light"] .sc-seg button {
+  box-shadow: none;
+}
+
+:root[data-ui-theme="light"] .sc-audio-badge {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink-secondary);
+}
+
+:root[data-ui-theme="light"] .sc-audio-badge[data-state="loading"] {
+  color: #935b04;
+}
+
+:root[data-ui-theme="light"] .sc-audio-badge[data-state="playing"] {
+  color: #2f6c10;
+}
+
+:root[data-ui-theme="light"] .sc-audio-badge[data-state="error"] {
+  color: #b42a16;
 }
 
 :root[data-ui-theme="light"] .sc-seg,
@@ -2037,7 +2069,6 @@
   box-shadow: 0 1px 4px rgba(24, 20, 15, 0.1);
 }
 
-:root[data-ui-theme="light"] .sc-search-box input,
 :root[data-ui-theme="light"] .sc-inline-fld select,
 :root[data-ui-theme="light"] .sc-manage-search,
 :root[data-ui-theme="light"] .sc-modal-body input,
@@ -2045,6 +2076,13 @@
 :root[data-ui-theme="light"] .sc-modal-body textarea {
   background: var(--input-bg);
   border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-search-box input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
   color: var(--ink);
 }
 
