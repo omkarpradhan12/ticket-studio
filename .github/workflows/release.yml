@@ -15,6 +15,15 @@ on:
           - patch
           - minor
           - major
+      targets:
+        description: "Targets to build and publish (defaults to exe unless [apk] or [exe,apk] is in commit)"
+        required: false
+        default: "exe"
+        type: choice
+        options:
+          - exe
+          - apk
+          - both
 
 permissions:
   contents: write
@@ -26,6 +35,8 @@ jobs:
     outputs:
       version_name: ${{ steps.version.outputs.version_name }}
       build_number: ${{ steps.version.outputs.build_number }}
+      build_windows: ${{ steps.targets.outputs.build_windows }}
+      build_android: ${{ steps.targets.outputs.build_android }}
 
     steps:
       - name: Check out repository
@@ -88,9 +99,74 @@ jobs:
           echo "build_number=${COMMIT_COUNT}" >> "$GITHUB_OUTPUT"
           echo "Computed release version: v${NEXT_VERSION}+${COMMIT_COUNT}"
 
+      - name: Resolve build targets
+        id: targets
+        shell: bash
+        run: |
+          EVENT_NAME="${{ github.event_name }}"
+          INPUT_TARGETS="${{ github.event.inputs.targets }}"
+          COMMIT_MSG=$(git log -1 --pretty=%B)
+
+          BUILD_WIN=false
+          BUILD_APK=false
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TARGETS" ]; then
+            case "$INPUT_TARGETS" in
+              exe)
+                BUILD_WIN=true
+                ;;
+              apk)
+                BUILD_APK=true
+                ;;
+              both)
+                BUILD_WIN=true
+                BUILD_APK=true
+                ;;
+            esac
+          else
+            # Parse bracketed tags like [exe], [apk], [exe,apk], [exe, apk], [both], [skip-release]
+            TOKENS=$(printf '%s' "$COMMIT_MSG" | grep -oE '\[[^]]+\]' | tr '[:upper:]' '[:lower:]' | tr ',[]/' '   ' || true)
+            HAS_SKIP=false
+            HAS_TARGET=false
+
+            for tok in $TOKENS; do
+              case "$tok" in
+                skip-release|no-release|none)
+                  HAS_SKIP=true
+                  ;;
+                both|all)
+                  BUILD_WIN=true
+                  BUILD_APK=true
+                  HAS_TARGET=true
+                  ;;
+                exe|win|windows|desktop)
+                  BUILD_WIN=true
+                  HAS_TARGET=true
+                  ;;
+                apk|android|mobile)
+                  BUILD_APK=true
+                  HAS_TARGET=true
+                  ;;
+              esac
+            done
+
+            if [ "$HAS_SKIP" = "true" ]; then
+              BUILD_WIN=false
+              BUILD_APK=false
+            elif [ "$HAS_TARGET" = "false" ]; then
+              # Default to Windows desktop build only so APK isn't rebuilt on every merge
+              BUILD_WIN=true
+            fi
+          fi
+
+          echo "build_windows=${BUILD_WIN}" >> "$GITHUB_OUTPUT"
+          echo "build_android=${BUILD_APK}" >> "$GITHUB_OUTPUT"
+          echo "Resolved targets -> build_windows=${BUILD_WIN}, build_android=${BUILD_APK}"
+
   build-windows:
     name: Build Windows Desktop & Installer
     needs: prepare
+    if: ${{ needs.prepare.outputs.build_windows == 'true' }}
     runs-on: windows-latest
 
     steps:
@@ -153,6 +229,7 @@ jobs:
   build-android:
     name: Build Android Companion APK
     needs: prepare
+    if: ${{ needs.prepare.outputs.build_android == 'true' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -236,6 +313,12 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [prepare, build-windows, build-android]
+    if: >-
+      ${{ always()
+      && needs.prepare.result == 'success'
+      && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
+      && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped')
+      && (needs.build-windows.result == 'success' || needs.build-android.result == 'success') }}
     runs-on: ubuntu-latest
 
     steps:
@@ -243,6 +326,28 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: collected
+          merge-multiple: true
+
+      - name: Prepare release notes
+        shell: bash
+        run: |
+          VER="${{ needs.prepare.outputs.version_name }}"
+          CODE="${{ needs.prepare.outputs.build_number }}"
+          WIN="${{ needs.prepare.outputs.build_windows }}"
+          APK="${{ needs.prepare.outputs.build_android }}"
+
+          {
+            echo "Automated release built from \`master\` (${{ github.sha }})."
+            echo ""
+            echo "- **Version:** \`v${VER}\` (build \`${CODE}\`)"
+            if [ "$WIN" = "true" ]; then
+              echo "- **Windows Installer:** \`TicketCardStudio-Setup-v${VER}.exe\`"
+              echo "- **Windows Portable:** \`TicketCardStudio-v${VER}-win64-portable.zip\`"
+            fi
+            if [ "$APK" = "true" ]; then
+              echo "- **Android Companion APK:** \`TicketCardStudio-Companion-v${VER}.apk\`"
+            fi
+          } > release-body.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -250,13 +355,5 @@ jobs:
           tag_name: v${{ needs.prepare.outputs.version_name }}
           name: Ticket Card Studio v${{ needs.prepare.outputs.version_name }}
           generate_release_notes: true
-          body: |
-            Automated desktop & Android companion release built from `master` (${{ github.sha }}).
-
-            - **Version:** `v${{ needs.prepare.outputs.version_name }}` (build `${{ needs.prepare.outputs.build_number }}`)
-            - **Windows Installer:** `TicketCardStudio-Setup-v${{ needs.prepare.outputs.version_name }}.exe`
-            - **Windows Portable:** `TicketCardStudio-v${{ needs.prepare.outputs.version_name }}-win64-portable.zip`
-            - **Android Companion APK:** `TicketCardStudio-Companion-v${{ needs.prepare.outputs.version_name }}.apk`
-          files: |
-            collected/windows-artifacts/*
-            collected/android-artifacts/*
+          body_path: release-body.md
+          files: collected/*
