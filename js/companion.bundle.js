@@ -5959,9 +5959,22 @@
     }
     if (state.zenMode) setEditorOpen(false);
   }
-  function renderBinderSheet() {
+  function renderBinderSheet({ turnDir = 0 } = {}) {
     const sheetEl = $("mc-binder-sheet");
+    const stageEl = $("mc-binder-stage");
     if (!sheetEl) return;
+    let turnGhost = null;
+    if (stageEl) {
+      stageEl.querySelectorAll(".mc-binder-sheet-ghost").forEach((el) => el.remove());
+      sheetEl.classList.remove("is-turning-in-next", "is-turning-in-prev");
+      if (turnDir !== 0 && sheetEl.childElementCount > 0) {
+        turnGhost = sheetEl.cloneNode(true);
+        turnGhost.removeAttribute("id");
+        turnGhost.setAttribute("aria-hidden", "true");
+        turnGhost.classList.add("mc-binder-sheet-ghost", turnDir > 0 ? "is-turn-out-next" : "is-turn-out-prev");
+        stageEl.append(turnGhost);
+      }
+    }
     const list = getActiveCards();
     const settings = state.project.settings || {};
     const lay = computeCompanionCardLayout(settings);
@@ -6022,6 +6035,23 @@
       <span class="mc-pocket-label">#${cardIdx + 1} ${escapeHtml2(card.title || `Card ${cardIdx + 1}`)}</span>`;
       sheetEl.append(pocket);
     }
+    if (turnDir !== 0) {
+      void sheetEl.offsetWidth;
+      sheetEl.classList.add(turnDir > 0 ? "is-turning-in-next" : "is-turning-in-prev");
+      const timerTarget = turnGhost;
+      setTimeout(() => {
+        sheetEl.classList.remove("is-turning-in-next", "is-turning-in-prev");
+        if (timerTarget?.parentNode) timerTarget.remove();
+      }, 480);
+    }
+  }
+  function turnBinderPage(delta) {
+    const totalPages = Math.max(1, Math.ceil(getActiveCards().length / 9));
+    const nextPage = Math.max(0, Math.min(totalPages - 1, state.binderPage + delta));
+    if (nextPage === state.binderPage) return;
+    const dir = nextPage > state.binderPage ? 1 : -1;
+    state.binderPage = nextPage;
+    renderBinderSheet({ turnDir: dir });
   }
   function setViewMode(mode = "showcase") {
     stopDeckInertia({ snapToCenter: true });
@@ -6885,6 +6915,9 @@ ${doc.svg}`], { type: "image/svg+xml" });
       if (state.viewMode === "showcase") {
         if (e.key === "ArrowLeft") selectCard(state.activeIndex - 1, -1);
         else if (e.key === "ArrowRight") selectCard(state.activeIndex + 1, 1);
+      } else if (state.viewMode === "binder") {
+        if (e.key === "ArrowLeft") turnBinderPage(-1);
+        else if (e.key === "ArrowRight") turnBinderPage(1);
       }
     });
     $("mc-flip-btn")?.addEventListener("click", () => {
@@ -6896,20 +6929,33 @@ ${doc.svg}`], { type: "image/svg+xml" });
     $("mc-zen-zoom")?.addEventListener("click", () => setZoomInspect(!state.zoomInspect));
     $("mc-zen-btn")?.addEventListener("click", () => setZenMode(!state.zenMode));
     $("mc-zen-exit")?.addEventListener("click", () => setZenMode(false));
-    $("mc-binder-prev")?.addEventListener("click", () => {
-      state.binderPage = Math.max(0, state.binderPage - 1);
-      renderBinderSheet();
-    });
-    $("mc-binder-next")?.addEventListener("click", () => {
-      const totalPages = Math.max(1, Math.ceil(getActiveCards().length / 9));
-      state.binderPage = Math.min(totalPages - 1, state.binderPage + 1);
-      renderBinderSheet();
-    });
+    $("mc-binder-prev")?.addEventListener("click", () => turnBinderPage(-1));
+    $("mc-binder-next")?.addEventListener("click", () => turnBinderPage(1));
     $("mc-binder-flip-page")?.addEventListener("click", () => {
       state.binderFlipAll = !state.binderFlipAll;
       renderBinderSheet();
     });
+    let binderSwipeStart = null;
+    let suppressBinderClickUntil = 0;
+    $("mc-binder-stage")?.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      binderSwipeStart = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    });
+    $("mc-binder-stage")?.addEventListener("pointerup", (e) => {
+      if (!binderSwipeStart || e.pointerId && e.pointerId !== binderSwipeStart.id) return;
+      const dx = e.clientX - binderSwipeStart.x;
+      const dy = e.clientY - binderSwipeStart.y;
+      binderSwipeStart = null;
+      if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        suppressBinderClickUntil = Date.now() + 200;
+        turnBinderPage(dx < 0 ? 1 : -1);
+      }
+    });
+    $("mc-binder-stage")?.addEventListener("pointercancel", () => {
+      binderSwipeStart = null;
+    });
     $("mc-binder-sheet")?.addEventListener("click", (e) => {
+      if (Date.now() < suppressBinderClickUntil) return;
       const pocket = e.target.closest("[data-mc-binder-idx]");
       if (!pocket) return;
       const idx = Number(pocket.dataset.mcBinderIdx);
