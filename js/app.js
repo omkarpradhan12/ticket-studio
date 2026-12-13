@@ -4558,6 +4558,8 @@ function syncPreviewControls() {
   }
   const removePhotoBtn = $("pv-photo-remove");
   if (removePhotoBtn) removePhotoBtn.disabled = !(card.img || card.imgUrl);
+  const pvImgUrl = card.imgUrl || (String(card.img || "").startsWith("http") ? card.img : "");
+  setVal("pv-url-in", pvImgUrl);
   const pvDragBtn = $("pv-drag-photo");
   if (pvDragBtn) pvDragBtn.setAttribute("aria-pressed", String(Boolean(dragPhotoMode)));
   const pvMoveBtn = $("pv-move-stamps");
@@ -7438,6 +7440,19 @@ function bindEvents() {
     recordDiscrete("reset photo crop");
     syncSidebarRowValues(previewIndex);
     render();
+  });
+  const applyPvImageUrl = async () => {
+    if (previewIndex < 0) return;
+    const url = $("pv-url-in")?.value?.trim();
+    if (!url) return;
+    await setImage(previewIndex, () => processImageUrl(url));
+  };
+  $("pv-url-load")?.addEventListener("click", applyPvImageUrl);
+  $("pv-url-in")?.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      applyPvImageUrl();
+    }
   });
   $("pv-accent")?.addEventListener("input", event => {
     if (previewIndex < 0) return;
