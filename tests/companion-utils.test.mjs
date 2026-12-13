@@ -206,4 +206,17 @@ const svg1 = buildSingleCardSvg({ card: curatedRes.cards[1], cardIndex: 1, setti
 assert.ok(!svg0.svg.includes("NaN") && svg0.svg.includes("LIMITED"));
 assert.ok(!svg1.svg.includes("NaN") && svg1.svg.includes("TAPE"));
 
+// NFC link preservation & resolution
+import { resolveCardNfcUrl } from "../js/companion-utils.mjs";
+const nfcDeck = validateCompanionProjectInput({
+  name: "NFC Deck",
+  cards: [
+    { name: "Linkin Park", genre: "Nu Metal", nfcUrl: "https://music.youtube.com/watch?v=eVTXPUF4Oz4" },
+    { name: "Daft Punk", genre: "Electronic", nfcStyle: "spotify" }
+  ]
+});
+assert.equal(nfcDeck.ok, true);
+assert.equal(resolveCardNfcUrl(nfcDeck.project.cards[0]), "https://music.youtube.com/watch?v=eVTXPUF4Oz4");
+assert.ok(resolveCardNfcUrl(nfcDeck.project.cards[1]).startsWith("https://open.spotify.com/search/Daft%20Punk"));
+
 console.log("companion-utils tests passed.");

@@ -19,14 +19,17 @@ import {
   ensureCardBorderObject,
   ensureCardExtraStamps,
   parseCompanionProject,
+  resolveCardNfcUrl,
   serializeCompanionProject,
   validateCompanionProjectInput
 } from "./companion-utils.mjs?v=phase12c-fix3";
 
 const $ = id => document.getElementById(id);
 const COMPANION_STORAGE_KEY = "ticketStudioCompanionV1";
+const COMPANION_LIBRARY_KEY = "ticketStudioCompanionLibraryV1";
 const COMPANION_IDB_NAME = "ticketgen_companion_db";
 const COMPANION_IDB_STORE = "decks";
+const MAX_SHELF_DECKS = 12;
 
 const state = {
   project: createSampleCompanionDeck(6),
@@ -34,7 +37,11 @@ const state = {
   flipped: false,
   includeBleed: false,
   activeTab: "content",
-  viewMode: "showcase", // "showcase" | "collection"
+  viewMode: "showcase", // "showcase" | "binder" | "collection"
+  binderPage: 0,
+  binderFlipAll: false,
+  zenMode: false,
+  zoomInspect: false,
   collectionSearch: "",
   collectionFilter: "all",
   collectionSort: "custom",
@@ -510,6 +517,96 @@ async function loadLocalCompanionState() {
   } catch {
     // Keep clean sample deck on parse error
   }
+}
+
+async function loadDeckShelf() {
+  try {
+    const raw = await companionIdbOp("readonly", st => st.get(COMPANION_LIBRARY_KEY));
+    if (Array.isArray(raw)) return raw;
+  } catch {}
+  try {
+    const ls = JSON.parse(localStorage.getItem(COMPANION_LIBRARY_KEY) || "[]");
+    return Array.isArray(ls) ? ls : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveDeckShelf(entries) {
+  const clipped = (Array.isArray(entries) ? entries : []).slice(0, MAX_SHELF_DECKS);
+  try {
+    await companionIdbOp("readwrite", st => st.put(clipped, COMPANION_LIBRARY_KEY));
+    return true;
+  } catch {
+    try {
+      const light = clipped.map(e => ({
+        ...e,
+        project: {
+          ...e.project,
+          cards: (e.project?.cards || []).map(c => ({ ...c, img: c.img?.startsWith("data:") ? null : c.img }))
+        }
+      }));
+      localStorage.setItem(COMPANION_LIBRARY_KEY, JSON.stringify(light));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+async function upsertCurrentDeckToShelf(customName) {
+  const shelf = await loadDeckShelf();
+  const deckName = String(customName || state.project.name || "Untitled Deck").trim() || "Untitled Deck";
+  const count = getActiveCards().length;
+  const entry = {
+    id: `deck-${deckName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${count}`,
+    name: deckName,
+    count,
+    sourceLabel: state.sourceLabel || "Deck",
+    updatedAt: new Date().toISOString(),
+    project: cloneSnapshotValue(state.project)
+  };
+  const filtered = shelf.filter(item => item.name !== deckName);
+  await saveDeckShelf([entry, ...filtered]);
+  return entry;
+}
+
+async function renderDeckShelfModal() {
+  const listEl = $("mc-library-list");
+  if (!listEl) return;
+  const shelf = await loadDeckShelf();
+  listEl.replaceChildren();
+  if (!shelf.length) {
+    listEl.innerHTML = `<div class="mc-collection-empty">No decks saved in shelf yet. Open a JSON file or tap "Save Current Deck to Shelf".</div>`;
+    return;
+  }
+  shelf.forEach(entry => {
+    const row = document.createElement("div");
+    row.className = "mc-library-row";
+    const when = entry.updatedAt ? new Date(entry.updatedAt).toLocaleDateString() : "";
+    row.innerHTML = `
+      <div class="mc-library-meta">
+        <strong>${escapeHtml(entry.name || "Untitled Deck")}</strong>
+        <span>${Number(entry.count) || 0} card${entry.count === 1 ? "" : "s"} · ${escapeHtml(entry.sourceLabel || "Deck")}${when ? ` · ${escapeHtml(when)}` : ""}</span>
+      </div>
+      <div class="mc-library-row-actions">
+        <button class="mc-btn mc-btn-xs mc-btn-accent" type="button" data-shelf-load="${escapeHtml(entry.id)}">Load</button>
+        <button class="mc-btn mc-btn-xs mc-btn-danger" type="button" data-shelf-del="${escapeHtml(entry.id)}" aria-label="Remove deck">✕</button>
+      </div>`;
+    listEl.append(row);
+  });
+}
+
+function openDeckShelfModal() {
+  const modal = $("mc-library-modal");
+  if (!modal) return;
+  renderDeckShelfModal();
+  modal.hidden = false;
+}
+
+function closeDeckShelfModal() {
+  const modal = $("mc-library-modal");
+  if (modal) modal.hidden = true;
 }
 
 function hydrateCardImageDimensions(card, expectedSrc) {
@@ -1012,6 +1109,8 @@ function renderStage({ structural = true, moveDir = 0, resetTrack = false, refre
   if ($("mc-deck-count")) $("mc-deck-count").textContent = `${list.length} card${list.length === 1 ? "" : "s"}`;
   if ($("mc-deck-meta")) $("mc-deck-meta").textContent = `${lay.cardSize} · ${state.sourceLabel}`;
   if ($("mc-index-pill")) $("mc-index-pill").textContent = `${index + 1} / ${list.length}`;
+  if ($("mc-zen-index")) $("mc-zen-index").textContent = `${index + 1} / ${list.length}`;
+  if (state.viewMode === "binder") renderBinderSheet();
   if ($("mc-card-label")) $("mc-card-label").textContent = card.title || `Card #${index + 1}`;
   if ($("mc-card-subline")) $("mc-card-subline").textContent = `${themeName} · ${card.stx || settings.stamp || "Stamp"}`;
 
@@ -1342,15 +1441,120 @@ async function deleteCardsAtIndices(indices) {
   setStatus(`Removed ${label} (${state.project.cards.length} remaining).`);
 }
 
+function setZoomInspect(enabled) {
+  state.zoomInspect = Boolean(enabled) && state.viewMode === "showcase";
+  if ($("mc-stage")) $("mc-stage").dataset.zoomed = state.zoomInspect ? "true" : "false";
+  ["mc-zoom-btn", "mc-zen-zoom"].forEach(id => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.classList.toggle("is-ready", state.zoomInspect);
+    btn.setAttribute("aria-pressed", String(state.zoomInspect));
+  });
+  if (state.zoomInspect) stopDeckInertia({ snapToCenter: true });
+}
+
+function setZenMode(enabled) {
+  state.zenMode = Boolean(enabled);
+  if (state.zenMode && state.viewMode !== "showcase") {
+    setViewMode("showcase");
+  }
+  const shell = $("mc-shell");
+  if (shell) shell.dataset.zen = state.zenMode ? "true" : "false";
+  if ($("mc-zen-hud")) $("mc-zen-hud").hidden = !state.zenMode;
+  if ($("mc-zen-btn")) {
+    $("mc-zen-btn").classList.toggle("is-ready", state.zenMode);
+    $("mc-zen-btn").setAttribute("aria-pressed", String(state.zenMode));
+  }
+  if (state.zenMode) setEditorOpen(false);
+}
+
+function renderBinderSheet() {
+  const sheetEl = $("mc-binder-sheet");
+  if (!sheetEl) return;
+  const list = getActiveCards();
+  const settings = state.project.settings || {};
+  const lay = computeCompanionCardLayout(settings);
+  const perPage = 9;
+  const totalPages = Math.max(1, Math.ceil(list.length / perPage));
+  state.binderPage = Math.max(0, Math.min(totalPages - 1, Number(state.binderPage) || 0));
+
+  if ($("mc-binder-page-info")) {
+    $("mc-binder-page-info").textContent = `Page ${state.binderPage + 1} of ${totalPages} · ${list.length} card${list.length === 1 ? "" : "s"}`;
+  }
+  if ($("mc-binder-prev")) $("mc-binder-prev").disabled = state.binderPage <= 0;
+  if ($("mc-binder-next")) $("mc-binder-next").disabled = state.binderPage >= totalPages - 1;
+  if ($("mc-binder-flip-page")) {
+    $("mc-binder-flip-page").classList.toggle("is-active", state.binderFlipAll);
+    $("mc-binder-flip-page").setAttribute("aria-pressed", String(state.binderFlipAll));
+  }
+
+  const start = state.binderPage * perPage;
+  sheetEl.replaceChildren();
+  const showBack = Boolean(state.binderFlipAll && settings.cardBack);
+
+  for (let slot = 0; slot < perPage; slot++) {
+    const cardIdx = start + slot;
+    const pocket = document.createElement("div");
+    pocket.className = "mc-binder-pocket";
+    pocket.setAttribute("role", "listitem");
+    pocket.style.setProperty("--mc-aspect", `${lay.CW} / ${lay.CH}`);
+
+    if (cardIdx >= list.length) {
+      pocket.classList.add("is-empty");
+      pocket.innerHTML = `<span class="mc-pocket-empty">Empty Slot</span>`;
+      sheetEl.append(pocket);
+      continue;
+    }
+
+    const card = list[cardIdx];
+    const isActive = cardIdx === state.activeIndex;
+    pocket.classList.toggle("is-active", isActive);
+    pocket.tabIndex = 0;
+    pocket.dataset.mcBinderIdx = String(cardIdx);
+    const cacheKey = `${cardIdx}|${showBack ? "b" : "f"}|${card.theme || settings.style || ""}|${settings.cardSize || ""}|${state.renderStamp}`;
+    let svgMarkup;
+    if (!showBack) {
+      const cached = gridThumbCache.get(card);
+      if (cached && cached.key === cacheKey) svgMarkup = cached.svg;
+    }
+    if (!svgMarkup) {
+      svgMarkup = buildSingleCardSvg({
+        card,
+        cardIndex: cardIdx,
+        settings: showBack ? { ...settings, cardBack: true } : settings,
+        side: showBack ? "back" : "front",
+        includeBleed: false,
+        fontCss: FONTCSS,
+        renderFront: renderCard,
+        renderBack: renderCardBack
+      }).svg;
+      if (!showBack) gridThumbCache.set(card, { key: cacheKey, svg: svgMarkup });
+    }
+
+    pocket.innerHTML = `
+      <div class="mc-pocket-card">${svgMarkup}</div>
+      <div class="mc-pocket-glare" aria-hidden="true"></div>
+      <span class="mc-pocket-label">#${cardIdx + 1} ${escapeHtml(card.title || `Card ${cardIdx + 1}`)}</span>`;
+    sheetEl.append(pocket);
+  }
+}
+
 function setViewMode(mode = "showcase") {
   stopDeckInertia({ snapToCenter: true });
-  state.viewMode = mode === "collection" ? "collection" : "showcase";
+  setZoomInspect(false);
+  if (mode === "binder") state.viewMode = "binder";
+  else if (mode === "collection") state.viewMode = "collection";
+  else state.viewMode = "showcase";
+
+  const isShowcase = state.viewMode === "showcase";
+  const isBinder = state.viewMode === "binder";
   const isCollection = state.viewMode === "collection";
   if ($("mc-stage")) $("mc-stage").dataset.mcView = state.viewMode;
-  if ($("mc-showcase-view")) $("mc-showcase-view").hidden = isCollection;
+  if ($("mc-showcase-view")) $("mc-showcase-view").hidden = !isShowcase;
+  if ($("mc-binder-view")) $("mc-binder-view").hidden = !isBinder;
   if ($("mc-collection-view")) $("mc-collection-view").hidden = !isCollection;
   if ($("mc-pager-dots")) {
-    $("mc-pager-dots").hidden = isCollection || getActiveCards().length > 24;
+    $("mc-pager-dots").hidden = !isShowcase || getActiveCards().length > 24;
   }
   document.querySelectorAll("[data-mc-view-btn]").forEach(btn => {
     const active = btn.dataset.mcViewBtn === state.viewMode;
@@ -1359,6 +1563,9 @@ function setViewMode(mode = "showcase") {
   });
   if (isCollection) {
     renderCollectionGrid();
+  } else if (isBinder) {
+    state.binderPage = Math.floor(state.activeIndex / 9);
+    renderBinderSheet();
   } else {
     renderStage({ structural: true, refreshAllVisible: true });
   }
@@ -1366,6 +1573,7 @@ function setViewMode(mode = "showcase") {
 
 function selectCard(idx, explicitDir = 0) {
   stopDeckInertia({ snapToCenter: false });
+  setZoomInspect(false);
   deckMotion.offset = 0;
   deckMotion.fanBlend = 0;
   const track = $("mc-coverflow");
@@ -1578,6 +1786,11 @@ function syncEditorInputs() {
   $("mc-in-cardback").checked = Boolean(settings.cardBack);
   $("mc-in-nfc").checked = card.nfc !== undefined ? Boolean(card.nfc) : Boolean(settings.nfc);
   $("mc-in-nfc-style").value = card.nfcStyle || settings.nfcStyle || "ytmusic";
+  if ($("mc-in-nfc-url")) {
+    $("mc-in-nfc-url").value = card.nfcUrl || "";
+    const resolved = resolveCardNfcUrl(card, settings);
+    if (resolved) $("mc-in-nfc-url").placeholder = resolved;
+  }
   $("mc-in-card-size").value = settings.cardSize || "ticket";
   $("mc-in-bleed").checked = Boolean(state.includeBleed);
   $("mc-in-punch").checked = card.punchHole !== undefined ? Boolean(card.punchHole) : Boolean(settings.punchHole);
@@ -2146,6 +2359,59 @@ function bindEvents() {
     }
   });
 
+  $("mc-library-btn")?.addEventListener("click", openDeckShelfModal);
+  $("mc-library-close")?.addEventListener("click", closeDeckShelfModal);
+  $("mc-library-modal")?.addEventListener("click", e => {
+    if (e.target === $("mc-library-modal")) closeDeckShelfModal();
+  });
+  $("mc-library-save-current")?.addEventListener("click", async () => {
+    const entry = await upsertCurrentDeckToShelf();
+    setStatus(`Saved "${entry.name}" (${entry.count} cards) to offline shelf.`);
+    await renderDeckShelfModal();
+  });
+  $("mc-library-list")?.addEventListener("click", async e => {
+    const loadId = e.target.closest("[data-shelf-load]")?.dataset?.shelfLoad;
+    const delId = e.target.closest("[data-shelf-del]")?.dataset?.shelfDel;
+    const shelf = await loadDeckShelf();
+    if (delId) {
+      await saveDeckShelf(shelf.filter(d => d.id !== delId));
+      await renderDeckShelfModal();
+      return;
+    }
+    if (loadId) {
+      const target = shelf.find(d => d.id === loadId);
+      if (!target?.project) return;
+      if (state.isDirty) {
+        const ok = await showConfirmModal({
+          title: "Switch Deck?",
+          message: `Replace current unsaved edits with "${target.name}"?`,
+          confirmLabel: "Switch Deck",
+          danger: true
+        });
+        if (!ok) return;
+      }
+      const check = validateCompanionProjectInput(target.project, target.name);
+      if (!check.ok) {
+        showAlertBanner(`Could not load "${target.name}": ${check.error}`, "error");
+        return;
+      }
+      const gen = ++state.projectGeneration;
+      state.project = check.project;
+      state.activeIndex = 0;
+      state.flipped = false;
+      state.selectedIndices = [];
+      state.selectMode = false;
+      state.sourceLabel = "Saved Shelf";
+      setDirty(false);
+      closeDeckShelfModal();
+      renderStage({ structural: true, resetTrack: true });
+      if (!$("mc-editor")?.hidden) syncEditorInputs();
+      history.initialize(captureHistorySnapshot());
+      persistLocalCompanionState();
+      setStatus(`Loaded "${check.project.name}" (${getActiveCards().length} cards) from shelf.`);
+      hydrateProjectImages(gen);
+    }
+  });
   $("mc-prev-card")?.addEventListener("click", () => selectCard(state.activeIndex - 1, -1));
   $("mc-next-card")?.addEventListener("click", () => selectCard(state.activeIndex + 1, 1));
   document.addEventListener("keydown", e => {
@@ -2154,8 +2420,24 @@ function bindEvents() {
         resolveConfirmModal(false);
         return;
       }
+      if ($("mc-nfc-modal") && !$("mc-nfc-modal").hidden) {
+        $("mc-nfc-modal-cancel")?.click();
+        return;
+      }
+      if ($("mc-library-modal") && !$("mc-library-modal").hidden) {
+        closeDeckShelfModal();
+        return;
+      }
       if ($("mc-print-modal") && !$("mc-print-modal").hidden) {
         closePrintPreviewModal();
+        return;
+      }
+      if (state.zoomInspect) {
+        setZoomInspect(false);
+        return;
+      }
+      if (state.zenMode) {
+        setZenMode(false);
         return;
       }
       setExportMenuOpen(false);
@@ -2186,6 +2468,71 @@ function bindEvents() {
     state.flipped = !state.flipped;
     if ($("mc-card-3d")) $("mc-card-3d").dataset.flipped = String(state.flipped);
   });
+  $("mc-zen-flip")?.addEventListener("click", () => $("mc-flip-btn")?.click());
+  $("mc-zoom-btn")?.addEventListener("click", () => setZoomInspect(!state.zoomInspect));
+  $("mc-zen-zoom")?.addEventListener("click", () => setZoomInspect(!state.zoomInspect));
+  $("mc-zen-btn")?.addEventListener("click", () => setZenMode(!state.zenMode));
+  $("mc-zen-exit")?.addEventListener("click", () => setZenMode(false));
+
+  // 9-Pocket Binder Sheet controls
+  $("mc-binder-prev")?.addEventListener("click", () => {
+    state.binderPage = Math.max(0, state.binderPage - 1);
+    renderBinderSheet();
+  });
+  $("mc-binder-next")?.addEventListener("click", () => {
+    const totalPages = Math.max(1, Math.ceil(getActiveCards().length / 9));
+    state.binderPage = Math.min(totalPages - 1, state.binderPage + 1);
+    renderBinderSheet();
+  });
+  $("mc-binder-flip-page")?.addEventListener("click", () => {
+    state.binderFlipAll = !state.binderFlipAll;
+    renderBinderSheet();
+  });
+  $("mc-binder-sheet")?.addEventListener("click", e => {
+    const pocket = e.target.closest("[data-mc-binder-idx]");
+    if (!pocket) return;
+    const idx = Number(pocket.dataset.mcBinderIdx);
+    if (!Number.isInteger(idx)) return;
+    selectCard(idx);
+    setViewMode("showcase");
+  });
+  $("mc-binder-sheet")?.addEventListener("keydown", e => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const pocket = e.target.closest("[data-mc-binder-idx]");
+    if (!pocket) return;
+    e.preventDefault();
+    const idx = Number(pocket.dataset.mcBinderIdx);
+    if (!Number.isInteger(idx)) return;
+    selectCard(idx);
+    setViewMode("showcase");
+  });
+
+  // Mobile Gyroscope Foil Shimmer + Double-Click Zoom Inspect
+  let gyroBase = null;
+  let lastPointerTiltAt = 0;
+  $("mc-card-touch-zone")?.addEventListener("pointermove", () => {
+    lastPointerTiltAt = Date.now();
+  }, { passive: true });
+  $("mc-card-touch-zone")?.addEventListener("dblclick", e => {
+    if (!e.target.closest(".mc-cf-slide.is-active") && state.viewMode === "showcase") return;
+    setZoomInspect(!state.zoomInspect);
+  });
+  if (typeof window !== "undefined" && "DeviceOrientationEvent" in window) {
+    window.addEventListener("deviceorientation", event => {
+      if (state.viewMode !== "showcase" || deckMotion.spinning || state.zoomInspect) return;
+      if (Date.now() - lastPointerTiltAt < 1200) return;
+      if (!Number.isFinite(event.beta) || !Number.isFinite(event.gamma)) return;
+      if (!gyroBase) gyroBase = { beta: event.beta, gamma: event.gamma };
+      const card3d = $("mc-card-3d");
+      if (!card3d || card3d.dataset.tilting === "true") return;
+      const nx = Math.max(-1, Math.min(1, (event.gamma - gyroBase.gamma) / 26));
+      const ny = Math.max(-1, Math.min(1, (event.beta - gyroBase.beta) / 26));
+      card3d.style.setProperty("--mc-ry", `${(nx * 11).toFixed(2)}deg`);
+      card3d.style.setProperty("--mc-rx", `${(-ny * 9).toFixed(2)}deg`);
+      card3d.style.setProperty("--mc-gx", `${Math.round((nx + 1) * 50)}%`);
+      card3d.style.setProperty("--mc-gy", `${Math.round((ny + 1) * 50)}%`);
+    }, { passive: true });
+  }
 
   $("mc-edit-btn")?.addEventListener("click", () => {
     const editor = $("mc-editor");
@@ -2428,6 +2775,7 @@ function bindEvents() {
       state.selectMode = false;
       state.sourceLabel = file.name;
       setDirty(false);
+      await upsertCurrentDeckToShelf(state.project.name || file.name.replace(/\.json$/i, ""));
       renderStage({ structural: true, resetTrack: true });
       if (!$("mc-editor")?.hidden) syncEditorInputs();
       history.initialize(captureHistorySnapshot());
@@ -2743,6 +3091,93 @@ function bindEvents() {
   });
   bindChange("mc-in-nfc", (c, el) => { c.nfc = Boolean(el.checked); });
   bindChange("mc-in-nfc-style", (c, el) => { c.nfcStyle = el.value; });
+  $("mc-in-nfc-url")?.addEventListener("input", e => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    const val = String(e.target.value || "").trim();
+    if (val) card.nfcUrl = val;
+    else delete card.nfcUrl;
+    commitEdit("Change card NFC link", "card:nfcUrl");
+  });
+  $("mc-nfc-open-btn")?.addEventListener("click", () => {
+    const { card } = getActiveCard();
+    const url = resolveCardNfcUrl(card, state.project.settings);
+    if (!url) {
+      setStatus("Enter a song/band title or NFC URL first.");
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  });
+
+  const closeNfcWriteModal = async (cancelPlugin = false) => {
+    const modal = $("mc-nfc-modal");
+    if (modal) modal.hidden = true;
+    if (cancelPlugin) {
+      try {
+        await window.Capacitor?.Plugins?.NfcWriter?.cancelWrite?.();
+      } catch {}
+    }
+  };
+  $("mc-nfc-modal-cancel")?.addEventListener("click", () => closeNfcWriteModal(true));
+  $("mc-nfc-modal")?.addEventListener("click", e => {
+    if (e.target === $("mc-nfc-modal")) closeNfcWriteModal(true);
+  });
+
+  $("mc-nfc-write-btn")?.addEventListener("click", async () => {
+    const { card } = getActiveCard();
+    const url = resolveCardNfcUrl(card, state.project.settings);
+    if (!url) {
+      showAlertBanner("Enter a card title or paste a valid https:// URL before writing NFC.", "warn");
+      return;
+    }
+
+    const nfcWriter = window.Capacitor?.Plugins?.NfcWriter;
+    if (nfcWriter && isNativeCapacitor()) {
+      const modal = $("mc-nfc-modal");
+      if ($("mc-nfc-target-preview")) $("mc-nfc-target-preview").textContent = url;
+      if ($("mc-nfc-modal-msg")) {
+        $("mc-nfc-modal-msg").textContent = "Hold your blank or rewritable NTAG213 NFC card against the back of your phone…";
+      }
+      if (modal) modal.hidden = false;
+      setStatus("Waiting for NTAG213 card tap…");
+      try {
+        await nfcWriter.writeUri({ url });
+        if (modal) modal.hidden = true;
+        setStatus(`Written to NTAG213 tag: ${url}`);
+        showAlertBanner(`NFC tag programmed successfully (${url}).`, "info", 5000);
+      } catch (err) {
+        if (modal) modal.hidden = true;
+        const msg = err?.message || String(err || "NFC write cancelled or failed.");
+        if (!/cancel/i.test(msg)) {
+          showAlertBanner(`NFC Write failed: ${msg}`, "error");
+        }
+        setStatus(msg);
+      }
+      return;
+    }
+
+    if (typeof window !== "undefined" && "NDEFReader" in window) {
+      try {
+        const ndef = new window.NDEFReader();
+        setStatus("Tap an NTAG213 card to your device…");
+        await ndef.write({ records: [{ recordType: "url", data: url }] });
+        setStatus(`Written to NTAG213 tag: ${url}`);
+        showAlertBanner(`NFC tag programmed (${url}).`, "info", 5000);
+      } catch (err) {
+        const msg = err?.message || String(err || "Web NFC write failed.");
+        showAlertBanner(`Web NFC error: ${msg}`, "warn");
+        setStatus(msg);
+      }
+      return;
+    }
+
+    try {
+      await navigator.clipboard?.writeText?.(url);
+      setStatus(`Copied link for NFC tagger (${url}) — tap Write NFC inside Android APK to flash directly.`);
+    } catch {
+      setStatus(`Ready link (${url}) — use the Android Companion APK to flash physical NTAG213 tags.`);
+    }
+  });
   $("mc-in-card-size")?.addEventListener("change", e => {
     history.endCoalescing();
     state.project.settings.cardSize = e.target.value;
