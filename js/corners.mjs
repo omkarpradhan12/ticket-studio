@@ -6,7 +6,10 @@ export const CORNER_HARDWARE_OPTIONS = [
   { id: "bolts", name: "Bolts" },
   { id: "pins", name: "Push pins" },
   { id: "staples", name: "Corner staples" },
-  { id: "rivets", name: "Eyelet rivets" }
+  { id: "rivets", name: "Eyelet rivets" },
+  { id: "photo_corners", name: "Album corner tabs" },
+  { id: "hex_nuts", name: "Hex fasteners" },
+  { id: "wax_drops", name: "Wax seal drops" }
 ];
 
 const VALID_HARDWARE = new Set(CORNER_HARDWARE_OPTIONS.map(o => o.id));
@@ -64,6 +67,43 @@ export function renderCornerHardware({
     ];
     staplePos.forEach(([bx, by, rot]) => {
       out += `<g transform="translate(${bx} ${by}) rotate(${rot})"><circle cx="-4.8" cy="0" r=".55" fill="${dk}" opacity=".65"/><circle cx="4.8" cy="0" r=".55" fill="${dk}" opacity=".65"/><path d="M-4.8 .35H4.8" stroke="#000" stroke-opacity=".28" stroke-width="1.35" stroke-linecap="round"/><path d="M-4.8 0H4.8" stroke="${mt}" stroke-width="1.05" stroke-linecap="round"/><path d="M-4.4 -.2H4.4" stroke="${hi}" stroke-opacity=".78" stroke-width=".4" stroke-linecap="round"/></g>`;
+    });
+    return out;
+  }
+
+  if (kind === "photo_corners") {
+    let out = "";
+    const tabSize = 11;
+    const cornerPos = [
+      [5, 5, 1, 1],
+      [CW - 5, 5, -1, 1],
+      [5, CH - 5, 1, -1],
+      [CW - 5, CH - 5, -1, -1]
+    ];
+    cornerPos.forEach(([bx, by, dx, dy]) => {
+      out += `<g transform="translate(${bx} ${by})"><path d="M0 0L${dx * tabSize} 0L0 ${dy * tabSize}Z" fill="${dk}" stroke="${mt}" stroke-width=".45"/><path d="M${dx * 2} ${dy * 2}L${dx * (tabSize - 2.6)} ${dy * 2}L${dx * 2} ${dy * (tabSize - 2.6)}Z" fill="none" stroke="${hi}" stroke-opacity=".55" stroke-width=".35"/></g>`;
+    });
+    return out;
+  }
+
+  if (kind === "hex_nuts") {
+    let out = "";
+    corners.forEach(([bx, by], k) => {
+      const rot = (i * 23 + k * 15) % 60;
+      const pts = [0, 1, 2, 3, 4, 5].map(n => {
+        const a = (Math.PI / 3) * n;
+        return `${(Math.cos(a) * 2.85).toFixed(2)},${(Math.sin(a) * 2.85).toFixed(2)}`;
+      }).join(" ");
+      out += `<g transform="translate(${bx} ${by}) rotate(${rot})"><polygon points="${pts}" fill="${mt}" stroke="${dk}" stroke-width=".4"/><circle r="1.45" fill="${dk}" stroke="${hi}" stroke-opacity=".65" stroke-width=".3"/></g>`;
+    });
+    return out;
+  }
+
+  if (kind === "wax_drops") {
+    let out = "";
+    corners.forEach(([bx, by], k) => {
+      const c = k % 2 === 0 ? accent : dk;
+      out += `<g transform="translate(${bx} ${by})"><circle cx=".4" cy=".55" r="3.1" fill="#000" opacity=".28"/><path d="M-2.2-2.4C-.6-3.3 1.4-3.1 2.7-1.7C3.4-.2 3.1 1.9 1.6 2.9C-.2 3.6-2.4 2.9-3.1 1.2C-3.4-.5-3-1.8-2.2-2.4Z" fill="${c}" stroke="${dk}" stroke-width=".35"/><circle r="1.75" fill="none" stroke="${hi}" stroke-opacity=".55" stroke-width=".45"/></g>`;
     });
     return out;
   }

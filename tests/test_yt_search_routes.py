@@ -10,6 +10,9 @@ if str(SERVER_DIR) not in sys.path:
 
 from yt_search_routes import (  # noqa: E402
     check_youtube_embeddable,
+    extract_playlist_id,
+    fetch_youtube_playlist,
+    normalize_playlist_payload,
     parse_youtube_search_ids,
     search_youtube_tracks,
 )
@@ -116,6 +119,45 @@ class YtSearchRoutesTests(unittest.TestCase):
     def test_search_youtube_tracks_rejects_empty_query(self):
         with self.assertRaises(ValueError):
             search_youtube_tracks("   ")
+
+    def test_extract_playlist_id_supports_ytm_albums_and_rejects_single_video(self):
+        self.assertEqual(
+            extract_playlist_id("https://music.youtube.com/playlist?list=OLAK5uy_lraLChzzuPSOpqkgOtCFp3zAi-lGJm0vw&si=abc"),
+            "OLAK5uy_lraLChzzuPSOpqkgOtCFp3zAi-lGJm0vw",
+        )
+        self.assertEqual(extract_playlist_id("PL1234567890abcd"), "PL1234567890abcd")
+        self.assertEqual(extract_playlist_id("dQw4w9WgXcQ"), "")
+
+    def test_fetch_youtube_playlist_normalizes_album_title_cover_and_tracks(self):
+        def fake_extractor(pid):
+            return {
+                "title": "Album - Saint Asonia",
+                "thumbnails": [
+                    {"url": "https://img.example/180.jpg", "width": 180, "height": 180},
+                    {"url": "https://img.example/1200.jpg", "width": 1200, "height": 1200},
+                ],
+                "entries": [
+                    {"id": "4C4PRHkA2zo", "title": "Better Place", "uploader": "Saint Asonia - Topic", "duration": 216},
+                    {"id": "WduseOsK6lA", "title": "Blow Me Wide Open", "uploader": "Saint Asonia", "duration": 225},
+                    {"id": "deleted1234", "title": "[Deleted video]"},
+                ],
+            }
+
+        album = fetch_youtube_playlist(
+            "https://music.youtube.com/playlist?list=OLAK5uy_lraLChzzuPSOpqkgOtCFp3zAi-lGJm0vw",
+            extractor=fake_extractor,
+        )
+        self.assertEqual(album["title"], "Saint Asonia")
+        self.assertEqual(album["artist"], "Saint Asonia")
+        self.assertEqual(album["coverUrl"], "https://img.example/1200.jpg")
+        self.assertEqual(album["trackCount"], 2)
+        self.assertEqual([t["videoId"] for t in album["tracks"]], ["4C4PRHkA2zo", "WduseOsK6lA"])
+        self.assertEqual(album["tracks"][0]["trackNumber"], 1)
+
+    def test_normalize_playlist_payload_caps_radio_mixes(self):
+        entries = [{"id": f"vid000000{i:02d}", "title": f"Song {i}"} for i in range(40)]
+        mix = normalize_playlist_payload("RDCLAK5uy_mix12345", {"title": "Mix", "entries": entries})
+        self.assertEqual(mix["trackCount"], 25)
 
 
 if __name__ == "__main__":

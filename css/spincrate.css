@@ -1169,11 +1169,11 @@
 }
 
 .sc-turntable-deck[data-has-disc="true"] .sc-tonearm {
-  transform: rotate(18deg);
+  transform: rotate(var(--tonearm-deg, 16deg));
 }
 
 .sc-turntable-deck[data-playing="true"] .sc-tonearm {
-  transform: rotate(28deg);
+  transform: rotate(var(--tonearm-deg, 22deg));
 }
 
 .sc-counterweight {
@@ -1309,6 +1309,154 @@
 .sc-embed-warning a {
   color: var(--accent);
   font-weight: 700;
+}
+
+/* Album LP Tracklist Drawer & Sleeve Badges */
+.sc-album-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(16, 17, 22, 0.72);
+}
+
+.sc-album-drawer[hidden] {
+  display: none;
+}
+
+.sc-album-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sc-album-drawer-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.sc-album-drawer-meta strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sc-album-badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: "Space Mono", ui-monospace, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: rgba(255, 90, 54, 0.2);
+  color: var(--accent);
+  border: 1px solid rgba(255, 90, 54, 0.45);
+}
+
+.sc-album-drawer-nav {
+  display: inline-flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.sc-album-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.sc-album-track-row {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  text-align: left;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.sc-album-track-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+}
+
+.sc-album-track-row.is-active {
+  background: rgba(255, 90, 54, 0.16);
+  border-color: rgba(255, 90, 54, 0.48);
+  color: #fff;
+  font-weight: 700;
+}
+
+.sc-album-track-num {
+  font-family: "Space Mono", ui-monospace, monospace;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.sc-album-track-row.is-active .sc-album-track-num {
+  color: var(--accent);
+}
+
+.sc-album-track-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sc-album-track-dur {
+  font-family: "Space Mono", ui-monospace, monospace;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.sc-sleeve-lp-pill {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  z-index: 6;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(12, 13, 17, 0.85);
+  border: 1px solid rgba(255, 90, 54, 0.55);
+  color: #fff;
+  font-family: "Space Mono", ui-monospace, monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  pointer-events: none;
+}
+
+.sc-form-playlist-preview {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.sc-form-playlist-preview strong {
+  color: var(--ink);
 }
 
 /* Transport Controls */

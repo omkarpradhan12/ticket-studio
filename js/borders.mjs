@@ -6,7 +6,11 @@ export const ORNAMENT_KINDS = [
   { id: "dot", name: "Dot" },
   { id: "star", name: "Star" },
   { id: "cross", name: "Cross" },
-  { id: "bracket", name: "Corner tick" }
+  { id: "bracket", name: "Corner tick" },
+  { id: "clover", name: "Four-leaf clover" },
+  { id: "crosshair", name: "Target crosshair" },
+  { id: "rivet", name: "Ring rivet" },
+  { id: "spark", name: "Glint spark" }
 ];
 
 export const CORNER_KINDS = [
@@ -207,6 +211,48 @@ export const BORDER_STYLES = [
     name: "Key fret",
     defaults: { ...BASE_DEFAULTS, width: 1.25, inset: 2.8, corner: "square", cornerSize: 9 },
     supports: { ...FULL_SUPPORTS, corner: false }
+  },
+  {
+    id: 18,
+    key: "deco",
+    name: "Art Deco fan",
+    defaults: { ...BASE_DEFAULTS, width: 1.2, inset: 2.8, corner: "square", cornerSize: 9 },
+    supports: { ...FULL_SUPPORTS, corner: false }
+  },
+  {
+    id: 19,
+    key: "marquee",
+    name: "Marquee bulbs",
+    defaults: { ...BASE_DEFAULTS, width: 1.35, inset: 2.6, corner: "rounded", cornerSize: 8 },
+    supports: { ...FULL_SUPPORTS, pattern: false }
+  },
+  {
+    id: 20,
+    key: "circuit",
+    name: "Circuit trace",
+    defaults: { ...BASE_DEFAULTS, width: 1.3, inset: 2.8, corner: "chamfered", cornerSize: 9 },
+    supports: { ...FULL_SUPPORTS, corner: false }
+  },
+  {
+    id: 21,
+    key: "passport",
+    name: "Cross-tack",
+    defaults: { ...BASE_DEFAULTS, width: 1.2, inset: 3.0, corner: "rounded", cornerSize: 7 },
+    supports: { ...FULL_SUPPORTS, pattern: false }
+  },
+  {
+    id: 22,
+    key: "bevel",
+    name: "Museum bevel",
+    defaults: { ...BASE_DEFAULTS, width: 1.4, inset: 2.6, lineGap: 4.0, corner: "square", cornerSize: 9 },
+    supports: { ...FULL_SUPPORTS, lineGap: true }
+  },
+  {
+    id: 23,
+    key: "sawtooth",
+    name: "Zigzag deckle",
+    defaults: { ...BASE_DEFAULTS, width: 1.2, inset: 3.2, corner: "square", cornerSize: 9 },
+    supports: { ...FULL_SUPPORTS, pattern: false, corner: false }
   }
 ];
 
@@ -416,6 +462,21 @@ function renderOrnaments(kind, size, ins, CW, CH, col, w, corner, cornerSize) {
       const ox = fmt(cx - dx * 1.3), oy = fmt(cy - dy * 1.3);
       return `<path d="M${ox} ${fmt(cy - dy * 1.3 + dy * arm)}V${oy}H${fmt(cx - dx * 1.3 + dx * arm)}" stroke="${col}" stroke-width="${fmt(Math.max(0.7, w * 0.7))}"/>`;
     }
+    if (kind === "clover") {
+      const d = r * 0.55;
+      return `<circle cx="${fmt(cx - d)}" cy="${fmt(cy - d)}" r="${fmt(d)}" fill="${col}" fill-opacity=".22" stroke="${col}" stroke-width="${fmt(Math.max(0.5, w * 0.5))}"/><circle cx="${fmt(cx + d)}" cy="${fmt(cy - d)}" r="${fmt(d)}" fill="${col}" fill-opacity=".22" stroke="${col}" stroke-width="${fmt(Math.max(0.5, w * 0.5))}"/><circle cx="${fmt(cx - d)}" cy="${fmt(cy + d)}" r="${fmt(d)}" fill="${col}" fill-opacity=".22" stroke="${col}" stroke-width="${fmt(Math.max(0.5, w * 0.5))}"/><circle cx="${fmt(cx + d)}" cy="${fmt(cy + d)}" r="${fmt(d)}" fill="${col}" fill-opacity=".22" stroke="${col}" stroke-width="${fmt(Math.max(0.5, w * 0.5))}"/>`;
+    }
+    if (kind === "crosshair") {
+      const rr = r * 0.95;
+      return `<circle cx="${px}" cy="${py}" r="${fmt(rr)}" fill="none" stroke="${col}" stroke-width="${fmt(Math.max(0.55, w * 0.55))}"/><path d="M${fmt(cx - rr * 1.45)} ${py}H${fmt(cx + rr * 1.45)}M${px} ${fmt(cy - rr * 1.45)}V${fmt(cy + rr * 1.45)}" stroke="${col}" stroke-width="${fmt(Math.max(0.5, w * 0.5))}"/>`;
+    }
+    if (kind === "rivet") {
+      return `<circle cx="${px}" cy="${py}" r="${fmt(r * 0.95)}" fill="none" stroke="${col}" stroke-width="${fmt(Math.max(0.6, w * 0.6))}"/><circle cx="${px}" cy="${py}" r="${fmt(r * 0.35)}" fill="${col}" stroke="none"/>`;
+    }
+    if (kind === "spark") {
+      const s = r * 1.25;
+      return `<path d="M${px} ${fmt(cy - s)}L${fmt(cx + s * 0.28)} ${fmt(cy - s * 0.28)}L${fmt(cx + s)} ${py}L${fmt(cx + s * 0.28)} ${fmt(cy + s * 0.28)}L${px} ${fmt(cy + s)}L${fmt(cx - s * 0.28)} ${fmt(cy + s * 0.28)}L${fmt(cx - s)} ${py}L${fmt(cx - s * 0.28)} ${fmt(cy - s * 0.28)}Z" fill="${col}" stroke="none"/>`;
+    }
     return "";
   }).join("");
 }
@@ -535,6 +596,117 @@ function keyFretMarkup(ins, w, CW, CH, col, da) {
   return out;
 }
 
+function decoFanMarkup(ins, w, CW, CH, da) {
+  const sc = Math.min(1, Math.min(CW, CH) / 100);
+  const inner = ins + 2.4 * sc;
+  let out = `<rect x="${fmt(ins)}" y="${fmt(ins)}" width="${fmt(CW - 2 * ins)}" height="${fmt(CH - 2 * ins)}" stroke-width="${fmt(w)}"${da}/>`;
+  out += `<rect x="${fmt(inner)}" y="${fmt(inner)}" width="${fmt(CW - 2 * inner)}" height="${fmt(CH - 2 * inner)}" stroke-width="${fmt(Math.max(0.5, w * 0.55))}" opacity=".75"${da}/>`;
+  const r = 13.5 * sc;
+  const rMid = 9.2 * sc;
+  [[inner, inner, 1, 1], [CW - inner, inner, -1, 1], [inner, CH - inner, 1, -1], [CW - inner, CH - inner, -1, -1]].forEach(([bx, by, dx, dy]) => {
+    const swFan = fmt(Math.max(0.5, w * 0.65));
+    out += `<path d="M${fmt(bx + dx * r)} ${fmt(by)}A${fmt(r)} ${fmt(r)} 0 0 ${dx * dy > 0 ? 1 : 0} ${fmt(bx)} ${fmt(by + dy * r)}" stroke-width="${swFan}"/>`;
+    out += `<path d="M${fmt(bx + dx * rMid)} ${fmt(by)}A${fmt(rMid)} ${fmt(rMid)} 0 0 ${dx * dy > 0 ? 1 : 0} ${fmt(bx)} ${fmt(by + dy * rMid)}" stroke-width="${fmt(Math.max(0.45, w * 0.5))}" opacity=".8"/>`;
+    out += `<path d="M${fmt(bx)} ${fmt(by)}L${fmt(bx + dx * r * 0.92)} ${fmt(by + dy * r * 0.38)}M${fmt(bx)} ${fmt(by)}L${fmt(bx + dx * r * 0.71)} ${fmt(by + dy * r * 0.71)}M${fmt(bx)} ${fmt(by)}L${fmt(bx + dx * r * 0.38)} ${fmt(by + dy * r * 0.92)}" stroke-width="${fmt(Math.max(0.45, w * 0.48))}" opacity=".82"/>`;
+  });
+  return out;
+}
+
+function marqueeBulbsMarkup(ins, w, CW, CH, col, corner, cr) {
+  const bw = CW - 2 * ins;
+  const bh = CH - 2 * ins;
+  const inner = ins + 3.2;
+  let out = boxShape(ins, ins, bw, bh, corner, cr, ` stroke-width="${fmt(Math.max(0.6, w * 0.7))}" opacity=".78"`);
+  out += boxShape(inner, inner, CW - 2 * inner, CH - 2 * inner, corner, Math.max(0, cr - 2.6), ` stroke-width="${fmt(Math.max(0.55, w * 0.65))}"`);
+  const track = ins + 1.6;
+  const br = fmt(Math.max(0.65, w * 0.72));
+  const nx = Math.max(8, Math.round((CW - 2 * track) / 10));
+  const ny = Math.max(10, Math.round((CH - 2 * track) / 10));
+  for (let i = 0; i <= nx; i++) {
+    const px = fmt(track + ((CW - 2 * track) * i) / nx);
+    out += `<circle cx="${px}" cy="${fmt(track)}" r="${br}" fill="${col}" stroke="none"/>`;
+    out += `<circle cx="${px}" cy="${fmt(CH - track)}" r="${br}" fill="${col}" stroke="none"/>`;
+  }
+  for (let j = 1; j < ny; j++) {
+    const py = fmt(track + ((CH - 2 * track) * j) / ny);
+    out += `<circle cx="${fmt(track)}" cy="${py}" r="${br}" fill="${col}" stroke="none"/>`;
+    out += `<circle cx="${fmt(CW - track)}" cy="${py}" r="${br}" fill="${col}" stroke="none"/>`;
+  }
+  return out;
+}
+
+function circuitTraceMarkup(ins, w, CW, CH, col, da) {
+  const bw = CW - 2 * ins;
+  const bh = CH - 2 * ins;
+  const ch = 9.5;
+  const bus = ins + 3.0;
+  let out = boxShape(ins, ins, bw, bh, "chamfered", ch, ` stroke-width="${fmt(w)}"${da}`);
+  out += boxShape(bus, bus, CW - 2 * bus, CH - 2 * bus, "chamfered", Math.max(3, ch - 2.5), ` stroke-width="${fmt(Math.max(0.45, w * 0.5))}" opacity=".68"${da}`);
+  const pr = fmt(Math.max(0.85, w * 0.8));
+  [[ins + ch, ins, 1, 1], [CW - ins - ch, ins, -1, 1], [ins + ch, CH - ins, 1, -1], [CW - ins - ch, CH - ins, -1, -1]].forEach(([px, py, dx, dy]) => {
+    out += `<circle cx="${fmt(px)}" cy="${fmt(py)}" r="${pr}" fill="${col}" stroke="none"/>`;
+    out += `<path d="M${fmt(px + dx * 6)} ${fmt(py)}L${fmt(px + dx * 9.5)} ${fmt(py + dy * 5.2)}H${fmt(px + dx * 18)}" stroke-width="${fmt(Math.max(0.55, w * 0.6))}"/>`;
+    out += `<circle cx="${fmt(px + dx * 18)}" cy="${fmt(py + dy * 5.2)}" r="${pr}" fill="none" stroke="${col}" stroke-width="${fmt(Math.max(0.55, w * 0.6))}"/>`;
+  });
+  return out;
+}
+
+function crossTackMarkup(ins, w, CW, CH, corner, cr) {
+  const bw = CW - 2 * ins;
+  const bh = CH - 2 * ins;
+  const inner = ins + 2.6;
+  let out = boxShape(ins, ins, bw, bh, corner, cr, ` stroke-width="${fmt(w)}" stroke-dasharray="4.2 2.4"`);
+  out += boxShape(inner, inner, CW - 2 * inner, CH - 2 * inner, corner, Math.max(0, cr - 2), ` stroke-width="${fmt(Math.max(0.5, w * 0.55))}" opacity=".75"`);
+  const d = 1.9;
+  const sw = fmt(Math.max(0.65, w * 0.72));
+  [[ins + 2.6, ins + 2.6], [CW - ins - 2.6, ins + 2.6], [ins + 2.6, CH - ins - 2.6], [CW - ins - 2.6, CH - ins - 2.6], [CW / 2, ins], [CW / 2, CH - ins], [ins, CH / 2], [CW - ins, CH / 2]].forEach(([tx, ty]) => {
+    out += `<path d="M${fmt(tx - d)} ${fmt(ty - d)}L${fmt(tx + d)} ${fmt(ty + d)}M${fmt(tx + d)} ${fmt(ty - d)}L${fmt(tx - d)} ${fmt(ty + d)}" stroke-width="${sw}" stroke-linecap="round"/>`;
+  });
+  return out;
+}
+
+function museumBevelMarkup(ins, w, CW, CH, lg, corner, cr, da) {
+  const step1 = ins;
+  const step2 = ins + lg;
+  let out = boxShape(step1, step1, CW - 2 * step1, CH - 2 * step1, corner, cr, ` stroke-width="${fmt(w)}"${da}`);
+  out += boxShape(step2, step2, CW - 2 * step2, CH - 2 * step2, corner, Math.max(0, cr - lg), ` stroke-width="${fmt(Math.max(0.55, w * 0.72))}" opacity=".85"${da}`);
+  const swMitre = fmt(Math.max(0.5, w * 0.55));
+  [[step1, step1, 1, 1], [CW - step1, step1, -1, 1], [step1, CH - step1, 1, -1], [CW - step1, CH - step1, -1, -1]].forEach(([bx, by, dx, dy]) => {
+    out += `<path d="M${fmt(bx)} ${fmt(by)}L${fmt(bx + dx * lg)} ${fmt(by + dy * lg)}" stroke-width="${swMitre}" opacity=".78"/>`;
+  });
+  return out;
+}
+
+function sawtoothDeckleMarkup(ins, w, CW, CH) {
+  const x0 = ins, y0 = ins, x1 = CW - ins, y1 = CH - ins;
+  const amp = 1.65;
+  const nx = Math.max(14, Math.round((x1 - x0) / 4.2));
+  const ny = Math.max(18, Math.round((y1 - y0) / 4.2));
+  const pts = [];
+  for (let i = 0; i <= nx; i++) {
+    const px = x0 + ((x1 - x0) * i) / nx;
+    const py = y0 + (i % 2 ? amp : 0);
+    pts.push(`${i === 0 ? "M" : "L"}${fmt(px)} ${fmt(py)}`);
+  }
+  for (let j = 1; j <= ny; j++) {
+    const px = x1 - (j % 2 ? amp : 0);
+    const py = y0 + ((y1 - y0) * j) / ny;
+    pts.push(`L${fmt(px)} ${fmt(py)}`);
+  }
+  for (let i = nx - 1; i >= 0; i--) {
+    const px = x0 + ((x1 - x0) * i) / nx;
+    const py = y1 - (i % 2 ? amp : 0);
+    pts.push(`L${fmt(px)} ${fmt(py)}`);
+  }
+  for (let j = ny - 1; j >= 1; j--) {
+    const px = x0 + (j % 2 ? amp : 0);
+    const py = y0 + ((y1 - y0) * j) / ny;
+    pts.push(`L${fmt(px)} ${fmt(py)}`);
+  }
+  const inner = ins + 2.8;
+  return `<path d="${pts.join("")}Z" stroke-width="${fmt(w)}" stroke-linejoin="miter"/><rect x="${fmt(inner)}" y="${fmt(inner)}" width="${fmt(CW - 2 * inner)}" height="${fmt(CH - 2 * inner)}" stroke-width="${fmt(Math.max(0.45, w * 0.5))}" opacity=".68"/>`;
+}
+
 function inkFilterDef(id, seed, wear) {
   if (wear <= 0) return "";
   return `<filter id="${id}" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".06" numOctaves="2" seed="${seed}" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="1.5" xChannelSelector="R" yChannelSelector="G" result="r"/><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="${seed + 8}" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.4 0 0 0 -${(0.15 + wear / 100 * 1.1).toFixed(2)}" result="g"/><feComposite in="r" in2="g" operator="in"/></filter>`;
@@ -558,9 +730,9 @@ function holoGradientDef(id, baseHex, theme = {}) {
 }
 
 function innerSpanOffset(styleId, lineGap) {
-  if (styleId === 0 || styleId === 4 || styleId === 6 || styleId === 9) return lineGap;
+  if (styleId === 0 || styleId === 4 || styleId === 6 || styleId === 9 || styleId === 22) return lineGap;
   if (styleId === 5) return lineGap * 2;
-  if (styleId === 10) return 4.0;
+  if (styleId === 10 || styleId === 19) return 4.0;
   if (styleId === 11) return 2.2;
   return 0;
 }
@@ -687,6 +859,18 @@ export function renderBorder({ index = 0, CW = 170, CH = 239, accent = "#ff5a36"
     body += latticeKnotMarkup(ins, w, CW, CH, col, da);
   } else if (bs === 17) {
     body += keyFretMarkup(ins, w, CW, CH, col, da);
+  } else if (bs === 18) {
+    body += decoFanMarkup(ins, w, CW, CH, da);
+  } else if (bs === 19) {
+    body += marqueeBulbsMarkup(ins, w, CW, CH, col, corner, cr);
+  } else if (bs === 20) {
+    body += circuitTraceMarkup(ins, w, CW, CH, col, da);
+  } else if (bs === 21) {
+    body += crossTackMarkup(ins, w, CW, CH, corner, cr);
+  } else if (bs === 22) {
+    body += museumBevelMarkup(ins, w, CW, CH, lg, corner, cr, da);
+  } else if (bs === 23) {
+    body += sawtoothDeckleMarkup(ins, w, CW, CH);
   }
 
   if (b.inner && meta.supports.inner) {
