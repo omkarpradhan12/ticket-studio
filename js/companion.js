@@ -674,17 +674,17 @@ function escapeHtml(text) {
 
 function getCoverflowWindow(activeIdx, total) {
   if (total <= 0) return [];
-  if (total <= 4) {
+  if (total <= 6) {
     const out = [];
     for (let i = 0; i < total; i++) {
       const rel = i - activeIdx;
-      if (Math.abs(rel) <= 2) out.push({ index: i, rel });
+      if (Math.abs(rel) <= 3) out.push({ index: i, rel });
     }
     return out;
   }
   const seen = new Set();
   const out = [];
-  for (const rel of [-2, -1, 0, 1, 2]) {
+  for (const rel of [-3, -2, -1, 0, 1, 2, 3]) {
     const index = ((activeIdx + rel) % total + total) % total;
     if (!seen.has(index)) {
       seen.add(index);
@@ -696,16 +696,20 @@ function getCoverflowWindow(activeIdx, total) {
 
 function applyCoverflowSlidePose(slideEl, pos) {
   const d = Math.abs(pos);
-  const clampedD = Math.min(2.6, d);
-  const txPct = pos * 57 - Math.sign(pos) * Math.max(0, d - 1) * 14;
-  const tzPx = -clampedD * 92;
-  const rotDeg = Math.max(-38, Math.min(38, -pos * 23));
-  const scale = Math.max(0.46, 1 - clampedD * 0.21);
-  const opacity = d >= 2.25 ? 0 : (d <= 1 ? (1 - d * 0.36) : Math.max(0, 0.64 - (d - 1) * 0.48));
-  const brightness = d <= 0.02 ? 1 : Math.max(0.55, 1 - clampedD * 0.24);
+  const clampedD = Math.min(3.6, d);
+  // Hand-of-cards fan: swipe left/right pulls the top card along the curved arc
+  const txPct = pos * 34 - Math.sign(pos) * Math.max(0, d - 1) * 4.5;
+  const peelLift = d < 0.75 ? Math.sin((d / 0.75) * Math.PI) * 2.2 : 0;
+  const tyPct = Math.pow(clampedD, 1.38) * 5.2 - peelLift;
+  const tzPx = -clampedD * 44;
+  const fanDeg = Math.max(-34, Math.min(34, pos * 10.5));
+  const tiltY = Math.max(-14, Math.min(14, -pos * 4.5));
+  const scale = Math.max(0.68, 1 - clampedD * 0.075);
+  const opacity = d >= 3.25 ? 0 : (d <= 1.4 ? 1 : Math.max(0, 1 - (d - 1.4) * 0.52));
+  const brightness = d <= 0.05 ? 1 : Math.max(0.64, 1 - clampedD * 0.11);
 
-  slideEl.style.zIndex = String(Math.round(30 - clampedD * 10));
-  slideEl.style.transform = `translate(-50%, -50%) translate3d(${txPct.toFixed(2)}%, 0, ${tzPx.toFixed(1)}px) rotateY(${rotDeg.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+  slideEl.style.zIndex = String(Math.round(40 - clampedD * 10));
+  slideEl.style.transform = `translate(-50%, -50%) translate3d(${txPct.toFixed(2)}%, ${tyPct.toFixed(2)}%, ${tzPx.toFixed(1)}px) rotateZ(${fanDeg.toFixed(2)}deg) rotateY(${tiltY.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
   slideEl.style.opacity = opacity.toFixed(3);
   slideEl.style.filter = brightness < 0.99 ? `brightness(${brightness.toFixed(2)})` : "";
 }
@@ -977,6 +981,10 @@ function syncCollectionBulkBar() {
   if ($("mc-bulk-count")) $("mc-bulk-count").textContent = `${count} selected`;
   if ($("mc-bulk-clear")) $("mc-bulk-clear").disabled = count === 0;
   if ($("mc-bulk-dup")) $("mc-bulk-dup").disabled = count === 0;
+  if ($("mc-bulk-print")) $("mc-bulk-print").disabled = count === 0;
+  if ($("mc-bulk-pdf")) $("mc-bulk-pdf").disabled = count === 0;
+  if ($("mc-bulk-zip")) $("mc-bulk-zip").disabled = count === 0;
+  if ($("mc-bulk-json")) $("mc-bulk-json").disabled = count === 0;
   if ($("mc-bulk-del")) $("mc-bulk-del").disabled = count === 0 || count >= list.length;
   syncStyleClipboardButtons();
 }
@@ -1935,6 +1943,38 @@ function bindEvents() {
   $("mc-bulk-dup")?.addEventListener("click", () => {
     duplicateCardsAtIndices(state.selectedIndices);
   });
+  $("mc-bulk-print")?.addEventListener("click", () => {
+    if (!state.selectedIndices.length) return;
+    openPrintPreviewModal();
+  });
+  $("mc-bulk-pdf")?.addEventListener("click", () => {
+    if (!state.selectedIndices.length) return;
+    exportBatchPdf(state.selectedIndices);
+  });
+  $("mc-bulk-zip")?.addEventListener("click", () => {
+    if (!state.selectedIndices.length) return;
+    exportBatchZip(state.selectedIndices);
+  });
+  $("mc-bulk-json")?.addEventListener("click", async () => {
+    const list = getActiveCards();
+    const selectedCards = state.selectedIndices
+      .filter(i => Number.isInteger(i) && i >= 0 && i < list.length)
+      .map(i => cloneSnapshotValue(list[i]));
+    if (!selectedCards.length) return;
+    const slug = String(state.project.name || "ticket-deck").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ticket-deck";
+    const baseName = `${slug}-selected-${selectedCards.length}.json`;
+    const subsetProject = {
+      ...state.project,
+      name: `${state.project.name || "Deck"} (Selected ${selectedCards.length})`,
+      count: selectedCards.length,
+      cards: selectedCards
+    };
+    const jsonText = serializeCompanionProject(subsetProject);
+    const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+    setStatus(`Exporting ${selectedCards.length} selected cards JSON…`);
+    const outcome = await deliverExportBlob(blob, baseName, subsetProject.name, { mode: "save" });
+    setStatus(outcome.savedLabel ? `Saved ${selectedCards.length} selected cards to ${outcome.savedLabel}` : `Saved ${baseName}`);
+  });
   $("mc-bulk-del")?.addEventListener("click", () => {
     deleteCardsAtIndices(state.selectedIndices);
   });
@@ -2109,8 +2149,8 @@ function bindEvents() {
         } catch {}
       }
       if (pointerStart.dragActive) {
-        const stepPx = Math.max(150, (touchZone.clientWidth || 320) * 0.54);
-        const dragNorm = Math.max(-1.35, Math.min(1.35, dx / stepPx));
+        const stepPx = Math.max(130, (touchZone.clientWidth || 320) * 0.42);
+        const dragNorm = Math.max(-1.45, Math.min(1.45, dx / stepPx));
         updateCoverflowDrag(dragNorm);
         return;
       }

@@ -373,12 +373,12 @@
 .mc-cf-slide {
   position: absolute;
   left: 50%;
-  top: 50%;
-  width: min(74%, 336px);
-  max-height: calc(100% - 16px);
+  top: 47%;
+  width: min(72%, 332px);
+  max-height: calc(100% - 22px);
   aspect-ratio: var(--mc-aspect, 170 / 239);
   transform-style: preserve-3d;
-  transform-origin: center center;
+  transform-origin: center 145%;
   will-change: transform, opacity;
   transition:
     transform 410ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -2015,9 +2015,14 @@
 :root[data-ui-theme="light"] .mc-subsec,
 :root[data-ui-theme="light"] .mc-card-meta-bar,
 :root[data-ui-theme="light"] .mc-export-popover,
-:root[data-ui-theme="light"] .mc-print-modal {
+:root[data-ui-theme="light"] .mc-print-modal,
+:root[data-ui-theme="light"] .mc-bulk-bar {
   background: var(--panel-elevated);
   border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .mc-bulk-count {
   color: var(--ink);
 }
 
