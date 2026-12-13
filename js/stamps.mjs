@@ -135,6 +135,54 @@ export const STAMPS = {
     '<path d="M-0.4 -4.5C-2.3 -4.8 -2.4 -7.8 0.3 -7.9C3.8 -8.0 5.1 -3.9 2.5 -1.1C-0.3 1.7 -5.8 -0.4 -5.6 -4.8C-5.4 -9.2 3.4 -11.5 3.1 -15.4C2.9 -18.0 0.3 -18.6 -0.5 -16.0L0.3 2.4C0.5 4.4 -2.6 4.7 -3.2 3.1" fill="none" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><circle cx="-3.1" cy="2.9" r=".95" fill="none" stroke-width="1.15"/>',
     '<path d="M-12.5 -7.5H-7.2M-12.5 -4.2H-7.2M7.2 -7.5H12.5M7.2 -4.2H12.5" stroke-width=".45" stroke-opacity=".5" stroke-linecap="round" stroke-dasharray="none"/>',
     { yr: 16.5, ys: 3.3, nm: 11.8, w: 22, openText: true }
+  ),
+  cassette: defStamp(
+    "Cassette",
+    '<rect x="-19" y="-12" width="38" height="24" rx="2" stroke-width="1"/><path d="M-13 12L-10 7H10L13 12" stroke-width=".75" stroke-linejoin="round"/>',
+    '<rect x="-13" y="-6.5" width="26" height="9" rx="1.5" stroke-width=".5"/><circle cx="-7.5" cy="-2" r="2.6" stroke-width=".6"/><circle cx="7.5" cy="-2" r="2.6" stroke-width=".6"/>',
+    { yr: -9, nm: 15.2, ys: 3.1, w: 22, openText: true }
+  ),
+  adapter45: defStamp(
+    "45 Adapter",
+    '<circle r="17.5" stroke-width="1"/><path d="M-4.5 -13.5L0 -6.5L4.5 -13.5M13.5 2.5L5.5 3L11.5 10.5M-13.5 2.5L-5.5 3L-11.5 10.5" stroke-width=".85" stroke-linejoin="round"/>',
+    '<circle r="4.8" stroke-width=".7"/><circle r="13.8" stroke-width=".45" stroke-dasharray="1.8 1.6"/>',
+    { yr: -10, ys: 3.2, nm: 12.2, w: 21, openText: true }
+  ),
+  crown: defStamp(
+    "Crown",
+    '<path d="M-17 10L-19 -6L-9 1L0 -13L9 1L19 -6L17 10Z" stroke-width="1" stroke-linejoin="round"/>',
+    '<rect x="-16" y="11.8" width="32" height="3.6" rx="1" stroke-width=".65"/>',
+    { yr: -1, nm: 6.5, w: 22 }
+  ),
+  wreath: defStamp(
+    "Laurel wreath",
+    '<path d="M-4 15C-13 13-18 5-17 -5C-16 -12-10 -16-4 -17M4 15C13 13 18 5 17 -5C16 -12 10 -16 4 -17" stroke-width="1.05" stroke-linecap="round"/>',
+    '<circle cx="-13" cy="-9" r="1.4" stroke-width=".6"/><circle cx="-16" cy="-1" r="1.4" stroke-width=".6"/><circle cx="-14" cy="7" r="1.4" stroke-width=".6"/><circle cx="13" cy="-9" r="1.4" stroke-width=".6"/><circle cx="16" cy="-1" r="1.4" stroke-width=".6"/><circle cx="14" cy="7" r="1.4" stroke-width=".6"/>',
+    { yr: -4.5, nm: 3, w: 21, r: "M-6 6.5h12" }
+  ),
+  waveform: defStamp(
+    "Waveform",
+    '<rect x="-19" y="-11.5" width="38" height="23" rx="3" stroke-width="1"/>',
+    '<path d="M-12 -1V-6M-8 -1V-9M-4 -1V-4M0 -1V-10M4 -1V-5M8 -1V-8M12 -1V-4" stroke-width="1.35" stroke-linecap="round" stroke-dasharray="none"/>',
+    { yr: 3.5, ys: 3.1, nm: 7.5, w: 26 }
+  ),
+  mic: defStamp(
+    "Stage mic",
+    '<rect x="-7.5" y="-17.5" width="15" height="21" rx="7.5" stroke-width="1"/><path d="M-11 -6A11 11 0 0 0 11 -6M0 5V14M-7 14H7" stroke-width=".95" stroke-linecap="round"/>',
+    '<path d="M-6.5 -10.5H6.5M-6.5 -6.5H6.5" stroke-width=".5" stroke-dasharray="none"/>',
+    { yr: 16.5, ys: 3.1, nm: 18.8, w: 22, openText: true }
+  ),
+  film: defStamp(
+    "Film frame",
+    '<rect x="-19" y="-13" width="38" height="26" rx="1" stroke-width="1"/>',
+    '<path d="M-19 -8.5H19M-19 8.5H19M-14 -12.5V-9M-7 -12.5V-9M0 -12.5V-9M7 -12.5V-9M14 -12.5V-9M-14 9V12.5M-7 9V12.5M0 9V12.5M7 9V12.5M14 9V12.5" stroke-width=".65"/>',
+    { yr: -2.2, nm: 4.5, w: 26 }
+  ),
+  ticketdiag: defStamp(
+    "Express stub",
+    '<path d="M-19 -12H15L19 -4L15 4L19 12H-19Z" stroke-width="1" stroke-linejoin="round"/>',
+    '<path d="M9 -12V12" stroke-width=".6" stroke-dasharray="2 1.8"/><rect x="-16" y="-8.5" width="22" height="17" rx="1" stroke-width=".45"/>',
+    { yr: -2.8, nm: 4.5, w: 20 }
   )
 };
 

@@ -132,7 +132,11 @@
     { id: "dot", name: "Dot" },
     { id: "star", name: "Star" },
     { id: "cross", name: "Cross" },
-    { id: "bracket", name: "Corner tick" }
+    { id: "bracket", name: "Corner tick" },
+    { id: "clover", name: "Four-leaf clover" },
+    { id: "crosshair", name: "Target crosshair" },
+    { id: "rivet", name: "Ring rivet" },
+    { id: "spark", name: "Glint spark" }
   ];
   var CORNER_KINDS = [
     { id: "square", name: "Square" },
@@ -335,6 +339,48 @@
       name: "Key fret",
       defaults: { ...BASE_DEFAULTS, width: 1.25, inset: 2.8, corner: "square", cornerSize: 9 },
       supports: { ...FULL_SUPPORTS, corner: false }
+    },
+    {
+      id: 18,
+      key: "deco",
+      name: "Art Deco fan",
+      defaults: { ...BASE_DEFAULTS, width: 1.2, inset: 2.8, corner: "square", cornerSize: 9 },
+      supports: { ...FULL_SUPPORTS, corner: false }
+    },
+    {
+      id: 19,
+      key: "marquee",
+      name: "Marquee bulbs",
+      defaults: { ...BASE_DEFAULTS, width: 1.35, inset: 2.6, corner: "rounded", cornerSize: 8 },
+      supports: { ...FULL_SUPPORTS, pattern: false }
+    },
+    {
+      id: 20,
+      key: "circuit",
+      name: "Circuit trace",
+      defaults: { ...BASE_DEFAULTS, width: 1.3, inset: 2.8, corner: "chamfered", cornerSize: 9 },
+      supports: { ...FULL_SUPPORTS, corner: false }
+    },
+    {
+      id: 21,
+      key: "passport",
+      name: "Cross-tack",
+      defaults: { ...BASE_DEFAULTS, width: 1.2, inset: 3, corner: "rounded", cornerSize: 7 },
+      supports: { ...FULL_SUPPORTS, pattern: false }
+    },
+    {
+      id: 22,
+      key: "bevel",
+      name: "Museum bevel",
+      defaults: { ...BASE_DEFAULTS, width: 1.4, inset: 2.6, lineGap: 4, corner: "square", cornerSize: 9 },
+      supports: { ...FULL_SUPPORTS, lineGap: true }
+    },
+    {
+      id: 23,
+      key: "sawtooth",
+      name: "Zigzag deckle",
+      defaults: { ...BASE_DEFAULTS, width: 1.2, inset: 3.2, corner: "square", cornerSize: 9 },
+      supports: { ...FULL_SUPPORTS, pattern: false, corner: false }
     }
   ];
   var OVERRIDE_KEYS = [
@@ -520,6 +566,21 @@
         const ox = fmt(cx - dx * 1.3), oy = fmt(cy - dy * 1.3);
         return `<path d="M${ox} ${fmt(cy - dy * 1.3 + dy * arm)}V${oy}H${fmt(cx - dx * 1.3 + dx * arm)}" stroke="${col}" stroke-width="${fmt(Math.max(0.7, w * 0.7))}"/>`;
       }
+      if (kind === "clover") {
+        const d = r * 0.55;
+        return `<circle cx="${fmt(cx - d)}" cy="${fmt(cy - d)}" r="${fmt(d)}" fill="${col}" fill-opacity=".22" stroke="${col}" stroke-width="${fmt(Math.max(0.5, w * 0.5))}"/><circle cx="${fmt(cx + d)}" cy="${fmt(cy - d)}" r="${fmt(d)}" fill="${col}" fill-opacity=".22" stroke="${col}" stroke-width="${fmt(Math.max(0.5, w * 0.5))}"/><circle cx="${fmt(cx - d)}" cy="${fmt(cy + d)}" r="${fmt(d)}" fill="${col}" fill-opacity=".22" stroke="${col}" stroke-width="${fmt(Math.max(0.5, w * 0.5))}"/><circle cx="${fmt(cx + d)}" cy="${fmt(cy + d)}" r="${fmt(d)}" fill="${col}" fill-opacity=".22" stroke="${col}" stroke-width="${fmt(Math.max(0.5, w * 0.5))}"/>`;
+      }
+      if (kind === "crosshair") {
+        const rr = r * 0.95;
+        return `<circle cx="${px}" cy="${py}" r="${fmt(rr)}" fill="none" stroke="${col}" stroke-width="${fmt(Math.max(0.55, w * 0.55))}"/><path d="M${fmt(cx - rr * 1.45)} ${py}H${fmt(cx + rr * 1.45)}M${px} ${fmt(cy - rr * 1.45)}V${fmt(cy + rr * 1.45)}" stroke="${col}" stroke-width="${fmt(Math.max(0.5, w * 0.5))}"/>`;
+      }
+      if (kind === "rivet") {
+        return `<circle cx="${px}" cy="${py}" r="${fmt(r * 0.95)}" fill="none" stroke="${col}" stroke-width="${fmt(Math.max(0.6, w * 0.6))}"/><circle cx="${px}" cy="${py}" r="${fmt(r * 0.35)}" fill="${col}" stroke="none"/>`;
+      }
+      if (kind === "spark") {
+        const s = r * 1.25;
+        return `<path d="M${px} ${fmt(cy - s)}L${fmt(cx + s * 0.28)} ${fmt(cy - s * 0.28)}L${fmt(cx + s)} ${py}L${fmt(cx + s * 0.28)} ${fmt(cy + s * 0.28)}L${px} ${fmt(cy + s)}L${fmt(cx - s * 0.28)} ${fmt(cy + s * 0.28)}L${fmt(cx - s)} ${py}L${fmt(cx - s * 0.28)} ${fmt(cy - s * 0.28)}Z" fill="${col}" stroke="none"/>`;
+      }
       return "";
     }).join("");
   }
@@ -629,6 +690,111 @@
     });
     return out;
   }
+  function decoFanMarkup(ins, w, CW2, CH, da) {
+    const sc = Math.min(1, Math.min(CW2, CH) / 100);
+    const inner = ins + 2.4 * sc;
+    let out = `<rect x="${fmt(ins)}" y="${fmt(ins)}" width="${fmt(CW2 - 2 * ins)}" height="${fmt(CH - 2 * ins)}" stroke-width="${fmt(w)}"${da}/>`;
+    out += `<rect x="${fmt(inner)}" y="${fmt(inner)}" width="${fmt(CW2 - 2 * inner)}" height="${fmt(CH - 2 * inner)}" stroke-width="${fmt(Math.max(0.5, w * 0.55))}" opacity=".75"${da}/>`;
+    const r = 13.5 * sc;
+    const rMid = 9.2 * sc;
+    [[inner, inner, 1, 1], [CW2 - inner, inner, -1, 1], [inner, CH - inner, 1, -1], [CW2 - inner, CH - inner, -1, -1]].forEach(([bx, by, dx, dy]) => {
+      const swFan = fmt(Math.max(0.5, w * 0.65));
+      out += `<path d="M${fmt(bx + dx * r)} ${fmt(by)}A${fmt(r)} ${fmt(r)} 0 0 ${dx * dy > 0 ? 1 : 0} ${fmt(bx)} ${fmt(by + dy * r)}" stroke-width="${swFan}"/>`;
+      out += `<path d="M${fmt(bx + dx * rMid)} ${fmt(by)}A${fmt(rMid)} ${fmt(rMid)} 0 0 ${dx * dy > 0 ? 1 : 0} ${fmt(bx)} ${fmt(by + dy * rMid)}" stroke-width="${fmt(Math.max(0.45, w * 0.5))}" opacity=".8"/>`;
+      out += `<path d="M${fmt(bx)} ${fmt(by)}L${fmt(bx + dx * r * 0.92)} ${fmt(by + dy * r * 0.38)}M${fmt(bx)} ${fmt(by)}L${fmt(bx + dx * r * 0.71)} ${fmt(by + dy * r * 0.71)}M${fmt(bx)} ${fmt(by)}L${fmt(bx + dx * r * 0.38)} ${fmt(by + dy * r * 0.92)}" stroke-width="${fmt(Math.max(0.45, w * 0.48))}" opacity=".82"/>`;
+    });
+    return out;
+  }
+  function marqueeBulbsMarkup(ins, w, CW2, CH, col, corner, cr) {
+    const bw = CW2 - 2 * ins;
+    const bh = CH - 2 * ins;
+    const inner = ins + 3.2;
+    let out = boxShape(ins, ins, bw, bh, corner, cr, ` stroke-width="${fmt(Math.max(0.6, w * 0.7))}" opacity=".78"`);
+    out += boxShape(inner, inner, CW2 - 2 * inner, CH - 2 * inner, corner, Math.max(0, cr - 2.6), ` stroke-width="${fmt(Math.max(0.55, w * 0.65))}"`);
+    const track = ins + 1.6;
+    const br = fmt(Math.max(0.65, w * 0.72));
+    const nx = Math.max(8, Math.round((CW2 - 2 * track) / 10));
+    const ny = Math.max(10, Math.round((CH - 2 * track) / 10));
+    for (let i = 0; i <= nx; i++) {
+      const px = fmt(track + (CW2 - 2 * track) * i / nx);
+      out += `<circle cx="${px}" cy="${fmt(track)}" r="${br}" fill="${col}" stroke="none"/>`;
+      out += `<circle cx="${px}" cy="${fmt(CH - track)}" r="${br}" fill="${col}" stroke="none"/>`;
+    }
+    for (let j = 1; j < ny; j++) {
+      const py = fmt(track + (CH - 2 * track) * j / ny);
+      out += `<circle cx="${fmt(track)}" cy="${py}" r="${br}" fill="${col}" stroke="none"/>`;
+      out += `<circle cx="${fmt(CW2 - track)}" cy="${py}" r="${br}" fill="${col}" stroke="none"/>`;
+    }
+    return out;
+  }
+  function circuitTraceMarkup(ins, w, CW2, CH, col, da) {
+    const bw = CW2 - 2 * ins;
+    const bh = CH - 2 * ins;
+    const ch = 9.5;
+    const bus = ins + 3;
+    let out = boxShape(ins, ins, bw, bh, "chamfered", ch, ` stroke-width="${fmt(w)}"${da}`);
+    out += boxShape(bus, bus, CW2 - 2 * bus, CH - 2 * bus, "chamfered", Math.max(3, ch - 2.5), ` stroke-width="${fmt(Math.max(0.45, w * 0.5))}" opacity=".68"${da}`);
+    const pr = fmt(Math.max(0.85, w * 0.8));
+    [[ins + ch, ins, 1, 1], [CW2 - ins - ch, ins, -1, 1], [ins + ch, CH - ins, 1, -1], [CW2 - ins - ch, CH - ins, -1, -1]].forEach(([px, py, dx, dy]) => {
+      out += `<circle cx="${fmt(px)}" cy="${fmt(py)}" r="${pr}" fill="${col}" stroke="none"/>`;
+      out += `<path d="M${fmt(px + dx * 6)} ${fmt(py)}L${fmt(px + dx * 9.5)} ${fmt(py + dy * 5.2)}H${fmt(px + dx * 18)}" stroke-width="${fmt(Math.max(0.55, w * 0.6))}"/>`;
+      out += `<circle cx="${fmt(px + dx * 18)}" cy="${fmt(py + dy * 5.2)}" r="${pr}" fill="none" stroke="${col}" stroke-width="${fmt(Math.max(0.55, w * 0.6))}"/>`;
+    });
+    return out;
+  }
+  function crossTackMarkup(ins, w, CW2, CH, corner, cr) {
+    const bw = CW2 - 2 * ins;
+    const bh = CH - 2 * ins;
+    const inner = ins + 2.6;
+    let out = boxShape(ins, ins, bw, bh, corner, cr, ` stroke-width="${fmt(w)}" stroke-dasharray="4.2 2.4"`);
+    out += boxShape(inner, inner, CW2 - 2 * inner, CH - 2 * inner, corner, Math.max(0, cr - 2), ` stroke-width="${fmt(Math.max(0.5, w * 0.55))}" opacity=".75"`);
+    const d = 1.9;
+    const sw = fmt(Math.max(0.65, w * 0.72));
+    [[ins + 2.6, ins + 2.6], [CW2 - ins - 2.6, ins + 2.6], [ins + 2.6, CH - ins - 2.6], [CW2 - ins - 2.6, CH - ins - 2.6], [CW2 / 2, ins], [CW2 / 2, CH - ins], [ins, CH / 2], [CW2 - ins, CH / 2]].forEach(([tx, ty]) => {
+      out += `<path d="M${fmt(tx - d)} ${fmt(ty - d)}L${fmt(tx + d)} ${fmt(ty + d)}M${fmt(tx + d)} ${fmt(ty - d)}L${fmt(tx - d)} ${fmt(ty + d)}" stroke-width="${sw}" stroke-linecap="round"/>`;
+    });
+    return out;
+  }
+  function museumBevelMarkup(ins, w, CW2, CH, lg, corner, cr, da) {
+    const step1 = ins;
+    const step2 = ins + lg;
+    let out = boxShape(step1, step1, CW2 - 2 * step1, CH - 2 * step1, corner, cr, ` stroke-width="${fmt(w)}"${da}`);
+    out += boxShape(step2, step2, CW2 - 2 * step2, CH - 2 * step2, corner, Math.max(0, cr - lg), ` stroke-width="${fmt(Math.max(0.55, w * 0.72))}" opacity=".85"${da}`);
+    const swMitre = fmt(Math.max(0.5, w * 0.55));
+    [[step1, step1, 1, 1], [CW2 - step1, step1, -1, 1], [step1, CH - step1, 1, -1], [CW2 - step1, CH - step1, -1, -1]].forEach(([bx, by, dx, dy]) => {
+      out += `<path d="M${fmt(bx)} ${fmt(by)}L${fmt(bx + dx * lg)} ${fmt(by + dy * lg)}" stroke-width="${swMitre}" opacity=".78"/>`;
+    });
+    return out;
+  }
+  function sawtoothDeckleMarkup(ins, w, CW2, CH) {
+    const x0 = ins, y0 = ins, x1 = CW2 - ins, y1 = CH - ins;
+    const amp = 1.65;
+    const nx = Math.max(14, Math.round((x1 - x0) / 4.2));
+    const ny = Math.max(18, Math.round((y1 - y0) / 4.2));
+    const pts = [];
+    for (let i = 0; i <= nx; i++) {
+      const px = x0 + (x1 - x0) * i / nx;
+      const py = y0 + (i % 2 ? amp : 0);
+      pts.push(`${i === 0 ? "M" : "L"}${fmt(px)} ${fmt(py)}`);
+    }
+    for (let j = 1; j <= ny; j++) {
+      const px = x1 - (j % 2 ? amp : 0);
+      const py = y0 + (y1 - y0) * j / ny;
+      pts.push(`L${fmt(px)} ${fmt(py)}`);
+    }
+    for (let i = nx - 1; i >= 0; i--) {
+      const px = x0 + (x1 - x0) * i / nx;
+      const py = y1 - (i % 2 ? amp : 0);
+      pts.push(`L${fmt(px)} ${fmt(py)}`);
+    }
+    for (let j = ny - 1; j >= 1; j--) {
+      const px = x0 + (j % 2 ? amp : 0);
+      const py = y0 + (y1 - y0) * j / ny;
+      pts.push(`L${fmt(px)} ${fmt(py)}`);
+    }
+    const inner = ins + 2.8;
+    return `<path d="${pts.join("")}Z" stroke-width="${fmt(w)}" stroke-linejoin="miter"/><rect x="${fmt(inner)}" y="${fmt(inner)}" width="${fmt(CW2 - 2 * inner)}" height="${fmt(CH - 2 * inner)}" stroke-width="${fmt(Math.max(0.45, w * 0.5))}" opacity=".68"/>`;
+  }
   function inkFilterDef(id, seed, wear) {
     if (wear <= 0) return "";
     return `<filter id="${id}" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".06" numOctaves="2" seed="${seed}" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="1.5" xChannelSelector="R" yChannelSelector="G" result="r"/><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="${seed + 8}" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.4 0 0 0 -${(0.15 + wear / 100 * 1.1).toFixed(2)}" result="g"/><feComposite in="r" in2="g" operator="in"/></filter>`;
@@ -649,9 +815,9 @@
     return `<linearGradient id="${id}" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${s0}"/><stop offset="25%" stop-color="${s1}"/><stop offset="50%" stop-color="${s2}"/><stop offset="75%" stop-color="${s3}"/><stop offset="100%" stop-color="${s4}"/></linearGradient>`;
   }
   function innerSpanOffset(styleId, lineGap) {
-    if (styleId === 0 || styleId === 4 || styleId === 6 || styleId === 9) return lineGap;
+    if (styleId === 0 || styleId === 4 || styleId === 6 || styleId === 9 || styleId === 22) return lineGap;
     if (styleId === 5) return lineGap * 2;
-    if (styleId === 10) return 4;
+    if (styleId === 10 || styleId === 19) return 4;
     if (styleId === 11) return 2.2;
     return 0;
   }
@@ -770,6 +936,18 @@
       body += latticeKnotMarkup(ins, w, CW2, CH, col, da);
     } else if (bs === 17) {
       body += keyFretMarkup(ins, w, CW2, CH, col, da);
+    } else if (bs === 18) {
+      body += decoFanMarkup(ins, w, CW2, CH, da);
+    } else if (bs === 19) {
+      body += marqueeBulbsMarkup(ins, w, CW2, CH, col, corner, cr);
+    } else if (bs === 20) {
+      body += circuitTraceMarkup(ins, w, CW2, CH, col, da);
+    } else if (bs === 21) {
+      body += crossTackMarkup(ins, w, CW2, CH, corner, cr);
+    } else if (bs === 22) {
+      body += museumBevelMarkup(ins, w, CW2, CH, lg, corner, cr, da);
+    } else if (bs === 23) {
+      body += sawtoothDeckleMarkup(ins, w, CW2, CH);
     }
     if (b.inner && meta.supports.inner) {
       const span = innerSpanOffset(bs, lg);
@@ -799,7 +977,10 @@
     { id: "bolts", name: "Bolts" },
     { id: "pins", name: "Push pins" },
     { id: "staples", name: "Corner staples" },
-    { id: "rivets", name: "Eyelet rivets" }
+    { id: "rivets", name: "Eyelet rivets" },
+    { id: "photo_corners", name: "Album corner tabs" },
+    { id: "hex_nuts", name: "Hex fasteners" },
+    { id: "wax_drops", name: "Wax seal drops" }
   ];
   var VALID_HARDWARE = new Set(CORNER_HARDWARE_OPTIONS.map((o) => o.id));
   function normalizeCornerHardware(value, fallback = "bolts") {
@@ -849,6 +1030,40 @@
       ];
       staplePos.forEach(([bx, by, rot]) => {
         out2 += `<g transform="translate(${bx} ${by}) rotate(${rot})"><circle cx="-4.8" cy="0" r=".55" fill="${dk}" opacity=".65"/><circle cx="4.8" cy="0" r=".55" fill="${dk}" opacity=".65"/><path d="M-4.8 .35H4.8" stroke="#000" stroke-opacity=".28" stroke-width="1.35" stroke-linecap="round"/><path d="M-4.8 0H4.8" stroke="${mt}" stroke-width="1.05" stroke-linecap="round"/><path d="M-4.4 -.2H4.4" stroke="${hi}" stroke-opacity=".78" stroke-width=".4" stroke-linecap="round"/></g>`;
+      });
+      return out2;
+    }
+    if (kind === "photo_corners") {
+      let out2 = "";
+      const tabSize = 11;
+      const cornerPos = [
+        [5, 5, 1, 1],
+        [CW2 - 5, 5, -1, 1],
+        [5, CH - 5, 1, -1],
+        [CW2 - 5, CH - 5, -1, -1]
+      ];
+      cornerPos.forEach(([bx, by, dx, dy]) => {
+        out2 += `<g transform="translate(${bx} ${by})"><path d="M0 0L${dx * tabSize} 0L0 ${dy * tabSize}Z" fill="${dk}" stroke="${mt}" stroke-width=".45"/><path d="M${dx * 2} ${dy * 2}L${dx * (tabSize - 2.6)} ${dy * 2}L${dx * 2} ${dy * (tabSize - 2.6)}Z" fill="none" stroke="${hi}" stroke-opacity=".55" stroke-width=".35"/></g>`;
+      });
+      return out2;
+    }
+    if (kind === "hex_nuts") {
+      let out2 = "";
+      corners.forEach(([bx, by], k) => {
+        const rot = (i * 23 + k * 15) % 60;
+        const pts = [0, 1, 2, 3, 4, 5].map((n) => {
+          const a = Math.PI / 3 * n;
+          return `${(Math.cos(a) * 2.85).toFixed(2)},${(Math.sin(a) * 2.85).toFixed(2)}`;
+        }).join(" ");
+        out2 += `<g transform="translate(${bx} ${by}) rotate(${rot})"><polygon points="${pts}" fill="${mt}" stroke="${dk}" stroke-width=".4"/><circle r="1.45" fill="${dk}" stroke="${hi}" stroke-opacity=".65" stroke-width=".3"/></g>`;
+      });
+      return out2;
+    }
+    if (kind === "wax_drops") {
+      let out2 = "";
+      corners.forEach(([bx, by], k) => {
+        const c = k % 2 === 0 ? accent : dk;
+        out2 += `<g transform="translate(${bx} ${by})"><circle cx=".4" cy=".55" r="3.1" fill="#000" opacity=".28"/><path d="M-2.2-2.4C-.6-3.3 1.4-3.1 2.7-1.7C3.4-.2 3.1 1.9 1.6 2.9C-.2 3.6-2.4 2.9-3.1 1.2C-3.4-.5-3-1.8-2.2-2.4Z" fill="${c}" stroke="${dk}" stroke-width=".35"/><circle r="1.75" fill="none" stroke="${hi}" stroke-opacity=".55" stroke-width=".45"/></g>`;
       });
       return out2;
     }
@@ -1046,6 +1261,11 @@
     bubble: { grp: "Light", cat: "Light · Pastel & Pop", n: "Bubblegum", bg: "#ffe1ee", ink: "#3a1030", mute: "#6b2b58", ph: "#f6c3da", frame: "#3a1030", tape: "#b9f0e0", te: "#7fcfb6", mt: "#c68fb0", hi: "#fff", dk: "#4a1a3c", l: 0.5, bt: "#fff", bs: 4, bd: 1, pf: 1, tc: 1 },
     concrete: { grp: "Light", cat: "Light · Pastel & Pop", n: "Concrete", bg: "#b9b9b4", ink: "#111", mute: "#333", ph: "#a2a29c", frame: "#111", tape: "#e8d54a", te: "#b3a22c", mt: "#6d6d68", hi: "#e4e4de", dk: "#1a1a1a", l: 0.32, bt: "#fff", bs: 2, bd: 2 },
     hazard: { grp: "Light", cat: "Light · Pastel & Pop", n: "Hazard yellow", bg: "#ffd21f", ink: "#000", mute: "#2a2400", ph: "#e8b800", frame: "#000", tape: "#222", te: "#000", mt: "#5a4c00", hi: "#ffe97a", dk: "#000", fixed: "#000", bt: "#ffd21f", bs: 2, tt: 3, pf: 2 },
+    parchment: { grp: "Light", cat: "Light · Classic & Paper", n: "Aged parchment", bg: "#ede0c4", ink: "#2b1e10", mute: "#5c4730", ph: "#dac69c", frame: "#422d18", tape: "#d2b068", te: "#9f7f40", mt: "#8a704f", hi: "#f8f0dc", dk: "#211508", l: 0.38, bt: "#fff", bs: 8, tt: 2, tc: 1 },
+    nordic: { grp: "Light", cat: "Light · Classic & Paper", n: "Nordic ice", bg: "#e6f0f5", ink: "#122638", mute: "#3d5970", ph: "#cde0ea", frame: "#1b3a54", tape: "#b8d0dc", te: "#85a6b8", mt: "#6c899e", hi: "#f7fbfd", dk: "#0c1b29", l: 0.42, bt: "#fff", bs: 7, pf: 2 },
+    terracotta: { grp: "Light", cat: "Light · Pastel & Pop", n: "Terracotta clay", bg: "#e9bfb0", ink: "#2d140c", mute: "#633528", ph: "#d7a18e", frame: "#3b1b11", tape: "#f3dec6", te: "#c8ad8f", mt: "#915d4d", hi: "#fae4dc", dk: "#210d07", l: 0.4, bt: "#fff", bs: 1, tt: 2, pf: 1 },
+    sakura: { grp: "Light", cat: "Light · Pastel & Pop", n: "Sakura paper", bg: "#fce3ec", ink: "#331424", mute: "#6e3953", ph: "#f3c7d8", frame: "#59223d", tape: "#fff0c2", te: "#d9c27e", mt: "#ad728e", hi: "#fff7fa", dk: "#240b18", l: 0.46, bt: "#fff", bs: 4, bd: 1, tc: 1 },
+    sage: { grp: "Light", cat: "Light · Pastel & Paper", n: "Botanical sage", bg: "#dbe6d8", ink: "#16291b", mute: "#3e5945", ph: "#c2d4be", frame: "#1f3825", tape: "#ede2be", te: "#bfb084", mt: "#768f7c", hi: "#f2f7f0", dk: "#0f1c12", l: 0.36, bt: "#fff", bs: 5, pf: 2 },
     dark: { grp: "Dark", cat: "Dark · Moody & Ink", n: "Dark", bg: "#18181c", ink: "#fff", mute: "#cfcfd6", ph: "#2a2a30", frame: "#9a9aa2", tape: "#d8b46b", te: "#b8935a", mt: "#8c8c95", hi: "#d6d6dc", dk: "#0c0c0e" },
     mini: { grp: "Dark", cat: "Dark · Moody & Ink", n: "Minimal ink", min: 1, bg: "#0c0c0c", ink: "#f5f5f5", mute: "#8a8a8a", ph: "#1b1b1b", frame: "#3a3a3a", tape: "#444", te: "#222", mt: "#777", hi: "#fff", dk: "#000", fixed: "#f5f5f5", bt: "#0c0c0c", nc: "#f5f5f5", np: "#0c0c0c", tf: "Montserrat,Arial,sans-serif", tw: 800, tk: 0.7, ts: 15 },
     blue: { grp: "Dark", cat: "Dark · Moody & Ink", n: "Blueprint", bg: "#123f8c", ink: "#eaf3ff", mute: "#a9c8ff", ph: "#1d55b3", frame: "#eaf3ff", tape: "#e9e4cf", te: "#bfb89b", mt: "#9bb7e8", hi: "#fff", dk: "#071d45", fixed: "#eaf3ff", bt: "#123f8c", bs: 3, tt: 3, bd: 2, pf: 2 },
@@ -1054,6 +1274,11 @@
     rust: { grp: "Dark", cat: "Dark · Moody & Ink", n: "Rust", bg: "#3a1a0e", ink: "#ffe3c8", mute: "#e0a982", ph: "#52281a", frame: "#d9622b", tape: "#e8d3a5", te: "#bda877", mt: "#9a5a3a", hi: "#ffd6b5", dk: "#1e0c05", l: 0.55, sm: 0.7, bs: 1, tt: 2, pf: 1 },
     crimson: { grp: "Dark", cat: "Dark · Moody & Ink", n: "Crimson club", bg: "#1a0508", ink: "#fff", mute: "#f0b6bd", ph: "#2d0a10", frame: "#e0182d", tape: "#e8e0d0", te: "#b8ad96", mt: "#8a3a44", hi: "#ffd0d5", dk: "#0b0204", fixed: "#e0182d", bt: "#fff", bs: 1, tt: 3, pf: 2 },
     luxe: { grp: "Dark", cat: "Dark · Moody & Ink", n: "Luxe gold", bg: "#0d0d0d", ink: "#f4e3b2", mute: "#c9b27a", ph: "#1c1a14", frame: "#d4af37", tape: "#d4af37", te: "#8f741a", mt: "#8c7a42", hi: "#f7e7a8", dk: "#000", fixed: "#d4af37", bt: "#0d0d0d", tt: 3, bd: 2, pf: 2, tc: 1 },
+    obsidian: { grp: "Dark", cat: "Dark · Moody & Ink", n: "Obsidian brass", bg: "#0e0f13", ink: "#f5efe0", mute: "#b8aa8a", ph: "#1a1c22", frame: "#c9a252", tape: "#c9a252", te: "#876929", mt: "#78705e", hi: "#f7e7bc", dk: "#050608", fixed: "#c9a252", bt: "#0e0f13", bs: 22, tt: 3, pf: 2 },
+    jade: { grp: "Dark", cat: "Dark · Moody & Ink", n: "Emerald velvet", bg: "#0b241c", ink: "#eef7f1", mute: "#a3cbb7", ph: "#13362a", frame: "#d9b970", tape: "#e3cca0", te: "#ad935d", mt: "#5e8c75", hi: "#d9f5e6", dk: "#04120d", l: 0.58, sm: 0.55, bs: 18, tt: 2, pf: 2 },
+    indigo: { grp: "Dark", cat: "Dark · Moody & Ink", n: "Raw indigo", bg: "#141d38", ink: "#eef2ff", mute: "#a9b9e8", ph: "#1f2c52", frame: "#e08748", tape: "#e6c78c", te: "#b09052", mt: "#6d7fae", hi: "#dce5ff", dk: "#080d1c", l: 0.62, sm: 0.6, bs: 9, tt: 2, pf: 1 },
+    espresso: { grp: "Dark", cat: "Dark · Moody & Ink", n: "Espresso roast", bg: "#211510", ink: "#f7ece1", mute: "#cfb49c", ph: "#33221a", frame: "#c98b5b", tape: "#e8d5bc", te: "#b39d80", mt: "#856754", hi: "#fae6d4", dk: "#110906", l: 0.58, sm: 0.65, bs: 0, tt: 2, tc: 1 },
+    acid: { grp: "Dark", cat: "Dark · Neon & Retro", n: "Acid volt", bg: "#111310", ink: "#f5ffe6", mute: "#b8d694", ph: "#1e221b", frame: "#b7ff2a", tape: "#b7ff2a", te: "#79ad12", mt: "#6c8056", hi: "#d8ff8a", dk: "#070806", fixed: "#b7ff2a", bt: "#111310", bs: 20, tt: 3, pf: 1 },
     neon: { grp: "Dark", cat: "Dark · Neon & Retro", n: "Neon night", bg: "#0b0720", ink: "#fff", mute: "#c4b8ff", ph: "#1a1240", frame: "#ff5ec4", tape: "#37e8ff", te: "#0fb5cc", mt: "#6a5cc4", hi: "#cfc6ff", dk: "#05030f", l: 0.62, sm: 0.95, bs: 4, tt: 1, bd: 1, pf: 1 },
     vapor: { grp: "Dark", cat: "Dark · Neon & Retro", n: "Vaporwave", bg: "#2a0f4d", ink: "#fff", mute: "#ffb3ec", ph: "#3b1a69", frame: "#01cdfe", tape: "#05ffa1", te: "#03b574", mt: "#b967ff", hi: "#f1d9ff", dk: "#12052a", fixed: "#ff71ce", bt: "#2a0f4d", bs: 4, tt: 1, bd: 1, pf: 1, tc: 1 },
     sunset: { grp: "Dark", cat: "Dark · Neon & Retro", n: "Sunset", bg: "#2b0f2e", ink: "#ffe9d6", mute: "#f2b38a", ph: "#431847", frame: "#ff8a3d", tape: "#ffd166", te: "#d9a63a", mt: "#a8606a", hi: "#ffd9c2", dk: "#14061a", fixed: "#ff8a3d", bt: "#2b0f2e", bs: 2, tt: 3, bd: 1, pf: 1 },
@@ -1073,6 +1298,11 @@
     midnight: { grp: "Gradient", cat: "Gradient · Dark Presets", n: "Midnight chrome (Dark)", grad: 1, gradType: "triple", gradStops: ["#090c12", "#1e2638", "#3f4b63"], gs: "#090c12", gl: 0.34, bg: "#1e2638", ink: "#f4f7fb", mute: "#cdd7e6", ph: "rgba(255,255,255,.1)", frame: "rgba(244,247,251,.78)", tape: "#d2d8e4", te: "#929db0", mt: "#7f8ba1", hi: "#eef2f8", dk: "#06080d", l: 0.68, sm: 0 },
     synth: { grp: "Gradient", cat: "Gradient · Dark Presets", n: "Synthwave sunset (Dark)", grad: 1, gradType: "triple", gradStops: ["#120624", "#591254", "#9e2934"], gs: "#120624", gl: 0.35, bg: "#421048", ink: "#ffffff", mute: "#ffd6dc", ph: "rgba(255,255,255,.1)", frame: "rgba(255,255,255,.78)", tape: "#01cdfe", te: "#0195ba", mt: "#a46d96", hi: "#ffdff0", dk: "#0b0317", l: 0.64, sm: 0.6 },
     prismatic: { grp: "Gradient", cat: "Gradient · Dark Presets", n: "Prismatic stage (Dark)", grad: 1, gradType: "multi", gradStops: ["#0d0f2b", "#2f1454", "#681448", "#143d52"], gs: "#0d0f2b", gl: 0.32, bg: "#2f1454", ink: "#ffffff", mute: "#e4defc", ph: "rgba(255,255,255,.1)", frame: "rgba(255,255,255,.75)", tape: "#e6d8ff", te: "#a791cc", mt: "#8d82b0", hi: "#f0ebff", dk: "#070817", l: 0.64, sm: 0.55 },
+    lagoon: { grp: "Gradient", cat: "Gradient · Dark Presets", n: "Deep lagoon (Dark)", grad: 1, gradType: "triple", gradStops: ["#04121f", "#0b3b4c", "#146e66"], gs: "#04121f", gl: 0.32, bg: "#0b3b4c", ink: "#edfffe", mute: "#b8efe9", ph: "rgba(255,255,255,.1)", frame: "rgba(237,255,254,.76)", tape: "#a3f5e4", te: "#60b8a6", mt: "#669c99", hi: "#e0fffc", dk: "#030b14", l: 0.62, sm: 0.55 },
+    solar: { grp: "Gradient", cat: "Gradient · Dark Presets", n: "Solar flare (Dark)", grad: 1, gradType: "triple", gradStops: ["#120706", "#5e1c0e", "#b54912"], gs: "#120706", gl: 0.34, bg: "#5e1c0e", ink: "#fff8f0", mute: "#ffd8ba", ph: "rgba(255,255,255,.1)", frame: "rgba(255,248,240,.78)", tape: "#ffd166", te: "#c79a34", mt: "#ad745c", hi: "#ffe6d1", dk: "#0a0403", l: 0.62, sm: 0.62 },
+    cobalt: { grp: "Gradient", cat: "Gradient · Dark Presets", n: "Cobalt chrome (Dark)", grad: 1, gradType: "triple", gradStops: ["#070d24", "#122a6e", "#2d55a6"], gs: "#070d24", gl: 0.34, bg: "#122a6e", ink: "#f2f7ff", mute: "#c6dbff", ph: "rgba(255,255,255,.1)", frame: "rgba(242,247,255,.78)", tape: "#d6e2f5", te: "#8fa6cc", mt: "#768fc2", hi: "#e8f1ff", dk: "#040817", l: 0.65, sm: 0.55 },
+    velvet: { grp: "Gradient", cat: "Gradient · Radial", n: "Royal velvet halo (Dark)", grad: 1, gradType: "radial", gradStops: ["#54143c", "#260b2c", "#0a0512"], gs: "#54143c", gl: 0.34, bg: "#260b2c", ink: "#fff5fb", mute: "#ebc7de", ph: "rgba(255,255,255,.1)", frame: "rgba(255,245,251,.76)", tape: "#f2cc8f", te: "#ba9456", mt: "#9c6d91", hi: "#ffe8f5", dk: "#0a0512", l: 0.64, sm: 0.55 },
+    rosegold: { grp: "Gradient", cat: "Gradient · Light Presets", n: "Rose gold satin (Light)", grad: 1, gradType: "triple", gradStops: ["#fff2ec", "#f2cdc2", "#d9a296"], gs: "#fff2ec", gl: 0.8, bg: "#f2cdc2", ink: "#291410", mute: "#613a33", ph: "rgba(0,0,0,.06)", frame: "rgba(41,20,16,.76)", tape: "#f7e3d4", te: "#c7ad9b", mt: "#a37c75", hi: "#fff9f5", dk: "#24110d", l: 0.4, sm: 0.5, bt: "#fff" },
     tridawn: { grp: "Gradient", cat: "Gradient · Light Presets", n: "Triple pastel dawn (Light)", grad: 1, gradType: "triple", gradStops: ["#ffe6ee", "#ffdec2", "#d8f3dc"], gs: "#ffe6ee", gl: 0.82, bg: "#ffdec2", ink: "#1b1926", mute: "#474259", ph: "rgba(0,0,0,.06)", frame: "rgba(27,25,38,.75)", tape: "#b9f0e0", te: "#7ec4b0", mt: "#8d8499", hi: "#ffffff", dk: "#241f30", l: 0.4, sm: 0.5, bt: "#fff" },
     peach: { grp: "Gradient", cat: "Gradient · Light Presets", n: "Peach fuzz (Light)", grad: 1, gradType: "triple", gradStops: ["#fff5eb", "#ffd9c4", "#ffbfa6"], gs: "#fff5eb", gl: 0.84, bg: "#ffd9c4", ink: "#26140d", mute: "#5c3426", ph: "rgba(0,0,0,.06)", frame: "rgba(38,20,13,.75)", tape: "#e6b89c", te: "#b88467", mt: "#9e7767", hi: "#fffaf5", dk: "#2e1810", l: 0.38, sm: 0.55, bt: "#fff" },
     matcha: { grp: "Gradient", cat: "Gradient · Light Presets", n: "Matcha mist (Light)", grad: 1, gradType: "triple", gradStops: ["#f5faf2", "#dcefd1", "#b7dfb9"], gs: "#f5faf2", gl: 0.8, bg: "#dcefd1", ink: "#102818", mute: "#2c5439", ph: "rgba(0,0,0,.06)", frame: "rgba(16,40,24,.75)", tape: "#d8c49a", te: "#ab976b", mt: "#6c9178", hi: "#f9fcf7", dk: "#0d2114", l: 0.36, sm: 0.5, bt: "#fff" },
@@ -1345,6 +1575,54 @@
       '<path d="M-0.4 -4.5C-2.3 -4.8 -2.4 -7.8 0.3 -7.9C3.8 -8.0 5.1 -3.9 2.5 -1.1C-0.3 1.7 -5.8 -0.4 -5.6 -4.8C-5.4 -9.2 3.4 -11.5 3.1 -15.4C2.9 -18.0 0.3 -18.6 -0.5 -16.0L0.3 2.4C0.5 4.4 -2.6 4.7 -3.2 3.1" fill="none" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><circle cx="-3.1" cy="2.9" r=".95" fill="none" stroke-width="1.15"/>',
       '<path d="M-12.5 -7.5H-7.2M-12.5 -4.2H-7.2M7.2 -7.5H12.5M7.2 -4.2H12.5" stroke-width=".45" stroke-opacity=".5" stroke-linecap="round" stroke-dasharray="none"/>',
       { yr: 16.5, ys: 3.3, nm: 11.8, w: 22, openText: true }
+    ),
+    cassette: defStamp(
+      "Cassette",
+      '<rect x="-19" y="-12" width="38" height="24" rx="2" stroke-width="1"/><path d="M-13 12L-10 7H10L13 12" stroke-width=".75" stroke-linejoin="round"/>',
+      '<rect x="-13" y="-6.5" width="26" height="9" rx="1.5" stroke-width=".5"/><circle cx="-7.5" cy="-2" r="2.6" stroke-width=".6"/><circle cx="7.5" cy="-2" r="2.6" stroke-width=".6"/>',
+      { yr: -9, nm: 15.2, ys: 3.1, w: 22, openText: true }
+    ),
+    adapter45: defStamp(
+      "45 Adapter",
+      '<circle r="17.5" stroke-width="1"/><path d="M-4.5 -13.5L0 -6.5L4.5 -13.5M13.5 2.5L5.5 3L11.5 10.5M-13.5 2.5L-5.5 3L-11.5 10.5" stroke-width=".85" stroke-linejoin="round"/>',
+      '<circle r="4.8" stroke-width=".7"/><circle r="13.8" stroke-width=".45" stroke-dasharray="1.8 1.6"/>',
+      { yr: -10, ys: 3.2, nm: 12.2, w: 21, openText: true }
+    ),
+    crown: defStamp(
+      "Crown",
+      '<path d="M-17 10L-19 -6L-9 1L0 -13L9 1L19 -6L17 10Z" stroke-width="1" stroke-linejoin="round"/>',
+      '<rect x="-16" y="11.8" width="32" height="3.6" rx="1" stroke-width=".65"/>',
+      { yr: -1, nm: 6.5, w: 22 }
+    ),
+    wreath: defStamp(
+      "Laurel wreath",
+      '<path d="M-4 15C-13 13-18 5-17 -5C-16 -12-10 -16-4 -17M4 15C13 13 18 5 17 -5C16 -12 10 -16 4 -17" stroke-width="1.05" stroke-linecap="round"/>',
+      '<circle cx="-13" cy="-9" r="1.4" stroke-width=".6"/><circle cx="-16" cy="-1" r="1.4" stroke-width=".6"/><circle cx="-14" cy="7" r="1.4" stroke-width=".6"/><circle cx="13" cy="-9" r="1.4" stroke-width=".6"/><circle cx="16" cy="-1" r="1.4" stroke-width=".6"/><circle cx="14" cy="7" r="1.4" stroke-width=".6"/>',
+      { yr: -4.5, nm: 3, w: 21, r: "M-6 6.5h12" }
+    ),
+    waveform: defStamp(
+      "Waveform",
+      '<rect x="-19" y="-11.5" width="38" height="23" rx="3" stroke-width="1"/>',
+      '<path d="M-12 -1V-6M-8 -1V-9M-4 -1V-4M0 -1V-10M4 -1V-5M8 -1V-8M12 -1V-4" stroke-width="1.35" stroke-linecap="round" stroke-dasharray="none"/>',
+      { yr: 3.5, ys: 3.1, nm: 7.5, w: 26 }
+    ),
+    mic: defStamp(
+      "Stage mic",
+      '<rect x="-7.5" y="-17.5" width="15" height="21" rx="7.5" stroke-width="1"/><path d="M-11 -6A11 11 0 0 0 11 -6M0 5V14M-7 14H7" stroke-width=".95" stroke-linecap="round"/>',
+      '<path d="M-6.5 -10.5H6.5M-6.5 -6.5H6.5" stroke-width=".5" stroke-dasharray="none"/>',
+      { yr: 16.5, ys: 3.1, nm: 18.8, w: 22, openText: true }
+    ),
+    film: defStamp(
+      "Film frame",
+      '<rect x="-19" y="-13" width="38" height="26" rx="1" stroke-width="1"/>',
+      '<path d="M-19 -8.5H19M-19 8.5H19M-14 -12.5V-9M-7 -12.5V-9M0 -12.5V-9M7 -12.5V-9M14 -12.5V-9M-14 9V12.5M-7 9V12.5M0 9V12.5M7 9V12.5M14 9V12.5" stroke-width=".65"/>',
+      { yr: -2.2, nm: 4.5, w: 26 }
+    ),
+    ticketdiag: defStamp(
+      "Express stub",
+      '<path d="M-19 -12H15L19 -4L15 4L19 12H-19Z" stroke-width="1" stroke-linejoin="round"/>',
+      '<path d="M9 -12V12" stroke-width=".6" stroke-dasharray="2 1.8"/><rect x="-16" y="-8.5" width="22" height="17" rx="1" stroke-width=".45"/>',
+      { yr: -2.8, nm: 4.5, w: 20 }
     )
   };
   var SKINDS = Object.keys(STAMPS);
@@ -2044,7 +2322,13 @@
     { id: "linen", name: "Linen" },
     { id: "stripes", name: "Stripes" },
     { id: "grid", name: "Grid" },
-    { id: "herringbone", name: "Chevron" }
+    { id: "herringbone", name: "Chevron" },
+    { id: "grooves", name: "Vinyl grooves" },
+    { id: "stipple", name: "Paper stipple" },
+    { id: "checker", name: "Micro check" },
+    { id: "guilloche", name: "Security guilloche" },
+    { id: "diag_rib", name: "Diagonal twill" },
+    { id: "stars", name: "Starfield dots" }
   ]);
   function renderPaperPatternMarkup(patternId, id, strokeColor, strokeScale = 1) {
     const sw = (width) => (width * strokeScale).toFixed(2);
@@ -2065,6 +2349,18 @@
         return `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M8 0H0V8" stroke="${strokeColor}" stroke-width="${sw(0.35)}" fill="none"/></pattern>`;
       case "herringbone":
         return `<pattern id="${id}" width="10" height="8" patternUnits="userSpaceOnUse"><path d="M0 6L5 2L10 6" stroke="${strokeColor}" stroke-width="${sw(0.45)}" fill="none" stroke-linejoin="round"/></pattern>`;
+      case "grooves":
+        return `<pattern id="${id}" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="7" cy="7" r="2.8" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.32)}"/><circle cx="7" cy="7" r="5.6" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.32)}"/></pattern>`;
+      case "stipple":
+        return `<pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="2" cy="3" r="${sw(0.42)}" fill="${strokeColor}"/><circle cx="7.5" cy="2" r="${sw(0.35)}" fill="${strokeColor}"/><circle cx="5" cy="7" r="${sw(0.46)}" fill="${strokeColor}"/><circle cx="8.5" cy="8.2" r="${sw(0.32)}" fill="${strokeColor}"/></pattern>`;
+      case "checker":
+        return `<pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="3" fill="${strokeColor}" fill-opacity=".42"/><rect x="3" y="3" width="3" height="3" fill="${strokeColor}" fill-opacity=".42"/></pattern>`;
+      case "guilloche":
+        return `<pattern id="${id}" width="16" height="10" patternUnits="userSpaceOnUse"><path d="M0 5C4 1 12 9 16 5M0 5C4 9 12 1 16 5" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.38)}"/></pattern>`;
+      case "diag_rib":
+        return `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><path d="M0 2H8M0 6H8" stroke="${strokeColor}" stroke-width="${sw(0.5)}" stroke-dasharray="3 1" fill="none"/></pattern>`;
+      case "stars":
+        return `<pattern id="${id}" width="14" height="14" patternUnits="userSpaceOnUse"><path d="M4 1.5V6.5M1.5 4H6.5" stroke="${strokeColor}" stroke-width="${sw(0.42)}" stroke-linecap="round"/><circle cx="11" cy="10.5" r="${sw(0.55)}" fill="${strokeColor}"/></pattern>`;
       default:
         return "";
     }
@@ -2612,7 +2908,25 @@
     });
     const gradDef = renderGradDef(T, i, CH, resolved.gradientAngle, resolved.gradientSpread, c.h ?? 35, c.s ?? 0.75, resolved.gradEnd, Boolean(customAccent), resolved.gradMode, resolved.gradStops, resolved.gradStopOffsets);
     const waveMarkup = renderWaveOverlay(T, resolved.gradMode, CH, bl, A);
-    const grayDef = design.photoFilter ? `<filter id="np${i}" color-interpolation-filters="sRGB">${design.photoFilter === 2 ? `<feColorMatrix type="matrix" values="0.393 0.769 0.189 0 0 0.349 0.686 0.168 0 0 0.272 0.534 0.131 0 0 0 0 0 1 0"/>` : `<feColorMatrix type="saturate" values="0"/>`}<feComponentTransfer><feFuncR type="linear" slope="1.3" intercept="-.12"/><feFuncG type="linear" slope="1.3" intercept="-.12"/><feFuncB type="linear" slope="1.3" intercept="-.12"/></feComponentTransfer></filter>` : "";
+    let grayDef = "";
+    if (design.photoFilter) {
+      const fId = Number(design.photoFilter);
+      let innerFilter = `<feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="1.3" intercept="-.12"/><feFuncG type="linear" slope="1.3" intercept="-.12"/><feFuncB type="linear" slope="1.3" intercept="-.12"/></feComponentTransfer>`;
+      if (fId === 2) {
+        innerFilter = `<feColorMatrix type="matrix" values="0.393 0.769 0.189 0 0 0.349 0.686 0.168 0 0 0.272 0.534 0.131 0 0 0 0 0 1 0"/><feComponentTransfer><feFuncR type="linear" slope="1.25" intercept="-.10"/><feFuncG type="linear" slope="1.25" intercept="-.10"/><feFuncB type="linear" slope="1.25" intercept="-.10"/></feComponentTransfer>`;
+      } else if (fId === 3) {
+        innerFilter = `<feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="1.85" intercept="-.35"/><feFuncG type="linear" slope="1.85" intercept="-.35"/><feFuncB type="linear" slope="1.85" intercept="-.35"/></feComponentTransfer>`;
+      } else if (fId === 4) {
+        innerFilter = `<feColorMatrix type="saturate" values="0" result="bw"/><feColorMatrix in="bw" type="matrix" values="0.18 0 0 0 0.03 0.48 0 0 0 0.09 0.88 0 0 0 0.22 0 0 0 1 0"/>`;
+      } else if (fId === 5) {
+        const nHex = parseInt(String(A || "#ff5a36").replace("#", ""), 16) || 0;
+        const ar = (nHex >> 16 & 255) / 255;
+        const ag = (nHex >> 8 & 255) / 255;
+        const ab = (nHex & 255) / 255;
+        innerFilter = `<feColorMatrix type="saturate" values="0" result="bw"/><feComponentTransfer in="bw"><feFuncR type="table" tableValues="${(ar * 0.38).toFixed(2)} ${Math.min(1, ar * 0.75 + 0.25).toFixed(2)} 1"/><feFuncG type="table" tableValues="${(ag * 0.38).toFixed(2)} ${Math.min(1, ag * 0.75 + 0.25).toFixed(2)} 1"/><feFuncB type="table" tableValues="${(ab * 0.38).toFixed(2)} ${Math.min(1, ab * 0.75 + 0.25).toFixed(2)} 1"/></feComponentTransfer>`;
+      }
+      grayDef = `<filter id="np${i}" color-interpolation-filters="sRGB">${innerFilter}</filter>`;
+    }
     const halftoneDef = design.halftone ? `<pattern id="ht${i}" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="1.2" cy="1.2" r=".6" fill="#000" opacity=".3"/></pattern>` : "";
     const borderDefs = borderRendered.isLegacy ? inkFilter("bd" + i, i + 21, resolved.borderWear) : borderRendered.defs;
     if (isVisiting) {
@@ -2931,6 +3245,247 @@
     }
     return table;
   })();
+  function crc32(bytes) {
+    let crc = 4294967295;
+    for (let i = 0; i < bytes.length; i++) {
+      crc = CRC32_TABLE[(crc ^ bytes[i]) & 255] ^ crc >>> 8;
+    }
+    return (crc ^ 4294967295) >>> 0;
+  }
+  function toDosTimeDate(date = /* @__PURE__ */ new Date()) {
+    const year = Math.max(1980, Math.min(2107, date.getFullYear()));
+    const month = date.getMonth() + 1;
+    const day = date.getDate();
+    const hours = date.getHours();
+    const minutes = date.getMinutes();
+    const seconds = Math.floor(date.getSeconds() / 2);
+    const dosTime = (hours & 31) << 11 | (minutes & 63) << 5 | seconds & 31;
+    const dosDate = (year - 1980 & 127) << 9 | (month & 15) << 5 | day & 31;
+    return { dosTime, dosDate };
+  }
+  function toUint8Array(data) {
+    if (data instanceof Uint8Array) return data;
+    if (data instanceof ArrayBuffer) return new Uint8Array(data);
+    if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    if (typeof data === "string") return UTF8_ENCODER.encode(data);
+    throw new TypeError("ZIP entry data must be Uint8Array, ArrayBuffer, typed view, or string");
+  }
+  function buildZipUint8Array(entries = []) {
+    const normalized = [];
+    const seen = /* @__PURE__ */ new Set();
+    const now = /* @__PURE__ */ new Date();
+    for (const entry of entries) {
+      if (!entry || !entry.name) continue;
+      const cleanName = String(entry.name).replace(/^\/+/, "");
+      if (!cleanName || seen.has(cleanName)) continue;
+      seen.add(cleanName);
+      const nameBytes = UTF8_ENCODER.encode(cleanName);
+      const dataBytes = toUint8Array(entry.data ?? new Uint8Array(0));
+      const { dosTime, dosDate } = toDosTimeDate(entry.date instanceof Date ? entry.date : now);
+      normalized.push({
+        nameBytes,
+        dataBytes,
+        crc: crc32(dataBytes),
+        dosTime,
+        dosDate
+      });
+    }
+    let localTotal = 0;
+    let cdTotal = 0;
+    for (const item of normalized) {
+      item.offset = localTotal;
+      localTotal += 30 + item.nameBytes.length + item.dataBytes.length;
+      cdTotal += 46 + item.nameBytes.length;
+    }
+    const out = new Uint8Array(localTotal + cdTotal + 22);
+    const view = new DataView(out.buffer);
+    let ptr = 0;
+    for (const item of normalized) {
+      view.setUint32(ptr, 67324752, true);
+      view.setUint16(ptr + 4, 20, true);
+      view.setUint16(ptr + 6, 2048, true);
+      view.setUint16(ptr + 8, 0, true);
+      view.setUint16(ptr + 10, item.dosTime, true);
+      view.setUint16(ptr + 12, item.dosDate, true);
+      view.setUint32(ptr + 14, item.crc, true);
+      view.setUint32(ptr + 18, item.dataBytes.length, true);
+      view.setUint32(ptr + 22, item.dataBytes.length, true);
+      view.setUint16(ptr + 26, item.nameBytes.length, true);
+      view.setUint16(ptr + 28, 0, true);
+      out.set(item.nameBytes, ptr + 30);
+      out.set(item.dataBytes, ptr + 30 + item.nameBytes.length);
+      ptr += 30 + item.nameBytes.length + item.dataBytes.length;
+    }
+    const cdOffset = ptr;
+    for (const item of normalized) {
+      view.setUint32(ptr, 33639248, true);
+      view.setUint16(ptr + 4, 20, true);
+      view.setUint16(ptr + 6, 20, true);
+      view.setUint16(ptr + 8, 2048, true);
+      view.setUint16(ptr + 10, 0, true);
+      view.setUint16(ptr + 12, item.dosTime, true);
+      view.setUint16(ptr + 14, item.dosDate, true);
+      view.setUint32(ptr + 16, item.crc, true);
+      view.setUint32(ptr + 20, item.dataBytes.length, true);
+      view.setUint32(ptr + 24, item.dataBytes.length, true);
+      view.setUint16(ptr + 28, item.nameBytes.length, true);
+      view.setUint16(ptr + 30, 0, true);
+      view.setUint16(ptr + 32, 0, true);
+      view.setUint16(ptr + 34, 0, true);
+      view.setUint16(ptr + 36, 0, true);
+      view.setUint32(ptr + 38, 0, true);
+      view.setUint32(ptr + 42, item.offset, true);
+      out.set(item.nameBytes, ptr + 46);
+      ptr += 46 + item.nameBytes.length;
+    }
+    view.setUint32(ptr, 101010256, true);
+    view.setUint16(ptr + 4, 0, true);
+    view.setUint16(ptr + 6, 0, true);
+    view.setUint16(ptr + 8, normalized.length, true);
+    view.setUint16(ptr + 10, normalized.length, true);
+    view.setUint32(ptr + 12, cdTotal, true);
+    view.setUint32(ptr + 16, cdOffset, true);
+    view.setUint16(ptr + 20, 0, true);
+    return out;
+  }
+  function buildZipBlob(entries = []) {
+    return new Blob([buildZipUint8Array(entries)], { type: "application/zip" });
+  }
+  function sanitizeZipSegment(raw, fallback = "item") {
+    const cleaned = String(raw || "").trim().replace(/[\\/:*?"<>|\s]+/g, "_").replace(/_+/g, "_").replace(/^[_.-]+|[_.-]+$/g, "").slice(0, 48);
+    return cleaned || fallback;
+  }
+  function planCardZipEntries({
+    cards = [],
+    count = cards.length,
+    cfg = {},
+    layout,
+    cardSize = "ticket",
+    orientation = "portrait",
+    pageThemes = [],
+    themes = {},
+    bleedMm = 0,
+    includeBacks = true,
+    cardWidthUnits = 170,
+    fontCss = "",
+    renderFront,
+    renderBack
+  }) {
+    const baseSize = SIZES[cardSize] || SIZES.ticket;
+    const visiting = isVisitingSize(cardSize);
+    const physW = visiting ? orientation === "portrait" ? Math.min(baseSize[0], baseSize[1]) : Math.max(baseSize[0], baseSize[1]) : baseSize[0];
+    const physH = visiting ? orientation === "portrait" ? Math.max(baseSize[0], baseSize[1]) : Math.min(baseSize[0], baseSize[1]) : baseSize[1];
+    const safeBleedMm = Number.isFinite(Number(bleedMm)) ? Math.max(0, Math.min(6, Number(bleedMm))) : 0;
+    const totalMmW = physW + 2 * safeBleedMm;
+    const totalMmH = physH + 2 * safeBleedMm;
+    const pxW = Math.max(64, Math.round(totalMmW / 25.4 * 300));
+    const pxH = Math.max(64, Math.round(totalMmH / 25.4 * 300));
+    const bl = safeBleedMm > 0 ? safeBleedMm * 2.83465 / layout.K : 0;
+    const vbX = (-bl).toFixed(4);
+    const vbY = (-bl).toFixed(4);
+    const vbW = (cardWidthUnits + 2 * bl).toFixed(4);
+    const vbH = (layout.CH + 2 * bl).toFixed(4);
+    const wrapSvg = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${totalMmW.toFixed(2)}mm" height="${totalMmH.toFixed(2)}mm"><defs><style>${fontCss}</style></defs>${inner}</svg>`;
+    const safeCount = Math.max(0, Math.min(cards.length, Number(count) || 0));
+    const per = Math.max(1, layout.PER || 9);
+    const usedPaths = /* @__PURE__ */ new Set();
+    const reservePath = (folder, stem, ext = "png") => {
+      let candidate = `${folder}/${stem}.${ext}`;
+      let n = 2;
+      while (usedPaths.has(candidate)) {
+        candidate = `${folder}/${stem}_${n}.${ext}`;
+        n += 1;
+      }
+      usedPaths.add(candidate);
+      return candidate;
+    };
+    const emittedThemeBacks = /* @__PURE__ */ new Set();
+    const canonicalBackCache = /* @__PURE__ */ new Map();
+    const items = [];
+    for (let i = 0; i < safeCount; i++) {
+      const card = cards[i] || {};
+      const page = Math.floor(i / per);
+      const pageTheme = pageThemes[page] || "";
+      const themeKey = card.theme && themes[card.theme] ? card.theme : pageTheme && themes[pageTheme] ? pageTheme : cfg.style || "cream";
+      const themeFolder = sanitizeZipSegment(themes[themeKey]?.n || themeKey, "Theme");
+      const themeSlug = sanitizeZipSegment(themeKey, "theme").toLowerCase();
+      const titleSlug = sanitizeZipSegment(card.title || `card_${i + 1}`, `card_${i + 1}`);
+      const slotCfg = {
+        ...cfg,
+        lay: layout,
+        one: true,
+        interactive: false,
+        cropMarks: false,
+        bleed: safeBleedMm > 0,
+        bleedMm: safeBleedMm,
+        allowSingleBleed: safeBleedMm > 0,
+        ...pageTheme ? { style: pageTheme, themeForce: pageTheme } : {}
+      };
+      const hasExplicitCardOrPageTheme = Boolean(card.theme && themes[card.theme] || pageTheme && themes[pageTheme]);
+      const cacheKey = `${themeKey}|${hasExplicitCardOrPageTheme ? "explicit" : "global"}`;
+      if (!canonicalBackCache.has(cacheKey)) {
+        const themeCfg = {
+          ...cfg,
+          lay: layout,
+          one: true,
+          interactive: false,
+          cropMarks: false,
+          bleed: safeBleedMm > 0,
+          bleedMm: safeBleedMm,
+          allowSingleBleed: safeBleedMm > 0,
+          style: themeKey
+        };
+        delete themeCfg.themeForce;
+        if (pageTheme && themes[pageTheme] && !card.theme) themeCfg.themeForce = pageTheme;
+        const canonicalSample = hasExplicitCardOrPageTheme ? { theme: card.theme ? themeKey : void 0, h: 35, s: 0.72 } : { h: 35, s: 0.72 };
+        canonicalBackCache.set(cacheKey, renderBack(0, themeCfg, canonicalSample));
+      }
+      const canonicalBackMarkup = canonicalBackCache.get(cacheKey);
+      const actualBackMarkup = renderBack(0, slotCfg, card);
+      const isCustomBack = includeBacks && actualBackMarkup !== canonicalBackMarkup;
+      const frontMarkup = renderFront(card, i, slotCfg);
+      if (isCustomBack) {
+        items.push({
+          path: reservePath("Customs", `cust_${i + 1}_${titleSlug}`),
+          svg: wrapSvg(frontMarkup),
+          role: "custom-front",
+          cardIndex: i
+        });
+        items.push({
+          path: reservePath("Customs", `cust_${i + 1}_${titleSlug}_back`),
+          svg: wrapSvg(actualBackMarkup),
+          role: "custom-back",
+          cardIndex: i
+        });
+      } else {
+        items.push({
+          path: reservePath(themeFolder, `front_${i + 1}_${titleSlug}`),
+          svg: wrapSvg(frontMarkup),
+          role: "front",
+          cardIndex: i
+        });
+        if (includeBacks && !emittedThemeBacks.has(themeKey)) {
+          emittedThemeBacks.add(themeKey);
+          items.push({
+            path: reservePath(themeFolder, `${themeSlug}_common_back`),
+            svg: wrapSvg(canonicalBackMarkup),
+            role: "common-back",
+            themeKey
+          });
+        }
+      }
+    }
+    return {
+      items,
+      pxW,
+      pxH,
+      physW,
+      physH,
+      bleedMm: safeBleedMm,
+      totalMmW,
+      totalMmH
+    };
+  }
 
   // js/export.js
   function triggerDownload(blob, filename) {
@@ -3193,6 +3748,9 @@
   }));
 
   // js/card-styles.mjs
+  var VALID_CORNER_HARDWARE_IDS = new Set(CORNER_HARDWARE_OPTIONS.map((o) => o.id));
+  var VALID_PAPER_PATTERN_IDS = new Set(PAPER_PATTERNS.map((p) => p.id));
+  var MAX_CARDS_LIMIT = 300;
   var CARD_STYLE_OVERRIDE_KEYS = Object.freeze([
     "theme",
     "palette",
@@ -3412,14 +3970,14 @@
     if (raw.scuffRotation !== void 0 && Number.isFinite(Number(raw.scuffRotation))) {
       out.scuffRotation = clampInt(raw.scuffRotation, -180, 180, 0);
     }
-    if (typeof raw.paperPattern === "string" && ["none", "wave", "halftone", "hatching", "crosshatch", "linen", "stripes", "grid", "herringbone"].includes(raw.paperPattern)) {
+    if (typeof raw.paperPattern === "string" && VALID_PAPER_PATTERN_IDS.has(raw.paperPattern)) {
       out.paperPattern = raw.paperPattern;
     }
     if (raw.paperPatternOpacity !== void 0 && Number.isFinite(Number(raw.paperPatternOpacity))) {
       out.paperPatternOpacity = clampInt(raw.paperPatternOpacity, 0, 100, 24);
     }
     if (raw.photoFilter !== void 0 && Number.isFinite(Number(raw.photoFilter))) {
-      out.photoFilter = clampInt(raw.photoFilter, 0, 2, 0);
+      out.photoFilter = clampInt(raw.photoFilter, 0, 5, 0);
     }
     if (raw.halftone !== void 0) out.halftone = Boolean(raw.halftone);
     if (typeof raw.gradMode === "string" && ["linear", "radial", "diagonal", "wave", "top", "bottom"].includes(raw.gradMode)) {
@@ -3439,7 +3997,7 @@
     if (raw.gradientSpread !== void 0 && Number.isFinite(Number(raw.gradientSpread))) {
       out.gradientSpread = clampInt(raw.gradientSpread, 10, 100, 32);
     }
-    if (typeof raw.cornerHardware === "string" && ["bolts", "pins", "staples", "rivets", "none"].includes(raw.cornerHardware.trim().toLowerCase())) {
+    if (typeof raw.cornerHardware === "string" && VALID_CORNER_HARDWARE_IDS.has(raw.cornerHardware.trim().toLowerCase())) {
       out.cornerHardware = raw.cornerHardware.trim().toLowerCase();
     }
     if (raw.doors !== void 0) out.doors = String(raw.doors).slice(0, 48);
@@ -3469,8 +4027,156 @@
     return out;
   }
 
+  // js/history.mjs
+  var History = class {
+    constructor({ limit = 100, onChange = () => {
+    } } = {}) {
+      if (!Number.isInteger(limit) || limit < 1) throw new RangeError("History limit must be a positive integer.");
+      this.limit = limit;
+      this.onChange = onChange;
+      this.listeners = /* @__PURE__ */ new Set();
+      this.undoStack = [];
+      this.redoStack = [];
+      this.present = null;
+      this.activeCoalesceKey = null;
+    }
+    get canUndo() {
+      return this.undoStack.length > 0;
+    }
+    get canRedo() {
+      return this.redoStack.length > 0;
+    }
+    get undoLabel() {
+      const entry = this.undoStack.at(-1);
+      return entry ? `Undo: ${entry.label}` : "Undo";
+    }
+    get redoLabel() {
+      const entry = this.redoStack.at(-1);
+      return entry ? `Redo: ${entry.label}` : "Redo";
+    }
+    isCoalescing(coalesceKey) {
+      return this.activeCoalesceKey === coalesceKey;
+    }
+    notify() {
+      this.onChange(this);
+      for (const listener of this.listeners) listener(this);
+    }
+    initialize(snapshot) {
+      this.present = snapshot;
+      this.undoStack = [];
+      this.redoStack = [];
+      this.activeCoalesceKey = null;
+      this.notify();
+    }
+    refresh(snapshot) {
+      if (this.present !== null) this.present = snapshot;
+    }
+    record(snapshot, label, coalesceKey = null) {
+      if (this.present === null) {
+        this.initialize(snapshot);
+        return;
+      }
+      const coalescing = coalesceKey !== null && this.activeCoalesceKey === coalesceKey && this.undoStack.at(-1)?.coalesceKey === coalesceKey;
+      if (!coalescing) {
+        this.undoStack.push({ snapshot: this.present, label, coalesceKey });
+        if (this.undoStack.length > this.limit) this.undoStack.shift();
+      }
+      this.present = snapshot;
+      this.redoStack = [];
+      this.activeCoalesceKey = coalesceKey;
+      this.notify();
+    }
+    endCoalescing(coalesceKey = null) {
+      if (coalesceKey === null || this.activeCoalesceKey === coalesceKey) {
+        this.activeCoalesceKey = null;
+      }
+    }
+    undo() {
+      if (!this.canUndo) return null;
+      this.activeCoalesceKey = null;
+      const entry = this.undoStack.pop();
+      this.redoStack.push({ snapshot: this.present, label: entry.label });
+      this.present = entry.snapshot;
+      this.notify();
+      return { snapshot: this.present, label: entry.label };
+    }
+    redo() {
+      if (!this.canRedo) return null;
+      this.activeCoalesceKey = null;
+      const entry = this.redoStack.pop();
+      this.undoStack.push({ snapshot: this.present, label: entry.label, coalesceKey: null });
+      if (this.undoStack.length > this.limit) this.undoStack.shift();
+      this.present = entry.snapshot;
+      this.notify();
+      return { snapshot: this.present, label: entry.label };
+    }
+    subscribe(listener) {
+      this.listeners.add(listener);
+      return () => this.listeners.delete(listener);
+    }
+  };
+
   // js/companion-utils.mjs
   var CARD_WIDTH_UNITS = 170;
+  var FORBIDDEN_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+  var KNOWN_ROOT_KEYS = /* @__PURE__ */ new Set(["version", "name", "savedAt", "count", "settings", "cards"]);
+  var KNOWN_CARD_KEYS = /* @__PURE__ */ new Set([
+    "name",
+    "title",
+    "genre",
+    "place",
+    "location",
+    "loc",
+    "year",
+    "abbreviation",
+    "abbr",
+    "code",
+    "h",
+    "s",
+    "accent",
+    "img",
+    "photo",
+    "imgUrl",
+    "photoUrl",
+    "image",
+    "iw",
+    "ih",
+    "zm",
+    "photoZoom",
+    "px",
+    "photoX",
+    "py",
+    "photoY",
+    "corsLimited",
+    "kind",
+    "role",
+    "company",
+    "phone",
+    "email",
+    "website",
+    "address",
+    "qrText",
+    "stampText",
+    "stx",
+    "stampShape",
+    "sk",
+    "borderStyle",
+    "locked",
+    ...Object.keys(blankCard()),
+    ...CARD_STYLE_OVERRIDE_KEYS
+  ]);
+  function extractExtraKeys(obj, knownSet) {
+    const extras = {};
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return extras;
+    for (const [k, v] of Object.entries(obj)) {
+      if (FORBIDDEN_KEYS.has(k) || knownSet.has(k) || v === void 0) continue;
+      try {
+        extras[k] = typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v));
+      } catch {
+      }
+    }
+    return extras;
+  }
   function hexToHslComponents(raw) {
     const clean = normalizeHex(raw, "");
     const rgb = hexToRgb(clean);
@@ -3543,7 +4249,9 @@
     const ih = Number(base.ih);
     const hasDims = Number.isFinite(iw) && iw > 0 && Number.isFinite(ih) && ih > 0;
     const borderStyleRaw = !styleOverrides.border && base.borderStyle !== void 0 ? Number(base.borderStyle) : void 0;
+    const unknownCardProps = extractExtraKeys(base, KNOWN_CARD_KEYS);
     return {
+      ...unknownCardProps,
       ...blankCard(),
       title,
       genre,
@@ -3573,39 +4281,75 @@
       ...parsedAccent?.accent ? { accent: parsedAccent.accent } : {}
     };
   }
-  function parseCompanionProject(rawInput, fallbackName = "Imported Deck") {
-    const data = typeof rawInput === "string" ? JSON.parse(rawInput) : rawInput;
-    if (Array.isArray(data)) {
-      const cards = data.map((c, i) => normalizeCompanionCard(c, i));
-      if (!cards.length) {
-        throw new Error("JSON array does not contain any cards.");
+  function validateCompanionProjectInput(rawInput, fallbackName = "Imported Deck") {
+    const warnings = [];
+    let data;
+    if (typeof rawInput === "string") {
+      const trimmed = rawInput.trim();
+      if (!trimmed) {
+        return { ok: false, error: "File is empty." };
       }
+      try {
+        data = JSON.parse(trimmed);
+      } catch (err) {
+        return { ok: false, error: `Invalid JSON syntax: ${err.message || err}` };
+      }
+    } else {
+      data = rawInput;
+    }
+    if (Array.isArray(data)) {
+      const validRaw2 = data.filter((item) => item && typeof item === "object" && !Array.isArray(item));
+      const skipped2 = data.length - validRaw2.length;
+      if (skipped2 > 0) warnings.push(`Skipped ${skipped2} invalid card entr${skipped2 === 1 ? "y" : "ies"}.`);
+      if (!validRaw2.length) {
+        return { ok: false, error: "JSON array does not contain any valid card objects." };
+      }
+      const cards = validRaw2.map((c, i) => normalizeCompanionCard(c, i));
       return {
-        version: 1,
-        name: String(fallbackName || "Imported Deck").replace(/\.json$/i, "") || "Imported Deck",
-        savedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        count: cards.length,
-        settings: { ...SET0 },
-        cards
+        ok: true,
+        warnings,
+        project: {
+          version: 1,
+          name: String(fallbackName || "Imported Deck").replace(/\.json$/i, "") || "Imported Deck",
+          savedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          count: cards.length,
+          settings: { ...SET0 },
+          cards
+        }
       };
     }
     if (!data || typeof data !== "object") {
-      throw new Error("Expected a Ticket Card Studio JSON object or array.");
+      return { ok: false, error: "Expected a Ticket Card Studio JSON object or card array." };
     }
-    const rawCards = Array.isArray(data.cards) ? data.cards : [];
-    if (!rawCards.length) {
-      throw new Error("JSON file does not contain any cards.");
+    if (data.cards !== void 0 && !Array.isArray(data.cards)) {
+      return { ok: false, error: 'Invalid deck format: "cards" must be an array.' };
     }
-    const rawSettings = data.settings && typeof data.settings === "object" ? data.settings : {};
+    const rawList = Array.isArray(data.cards) ? data.cards : [];
+    const validRaw = rawList.filter((item) => item && typeof item === "object" && !Array.isArray(item));
+    const skipped = rawList.length - validRaw.length;
+    if (skipped > 0) warnings.push(`Skipped ${skipped} invalid card entr${skipped === 1 ? "y" : "ies"}.`);
+    if (!validRaw.length) {
+      return { ok: false, error: "JSON file does not contain any valid cards." };
+    }
+    if (data.settings !== void 0 && (!data.settings || typeof data.settings !== "object" || Array.isArray(data.settings))) {
+      warnings.push("Ignored invalid deck settings block; restored defaults.");
+    }
+    const rawSettings = data.settings && typeof data.settings === "object" && !Array.isArray(data.settings) ? data.settings : {};
     const settings = { ...SET0, ...rawSettings };
-    const safeCount = Number.isFinite(Number(data.count)) && Number(data.count) > 0 ? Math.min(rawCards.length, Math.round(Number(data.count))) : rawCards.length;
+    const safeCount = Number.isFinite(Number(data.count)) && Number(data.count) > 0 ? Math.min(validRaw.length, Math.round(Number(data.count))) : validRaw.length;
+    const unknownRootProps = extractExtraKeys(data, KNOWN_ROOT_KEYS);
     return {
-      version: Number(data.version) || 1,
-      name: String(data.name || settings.sheetTitle || fallbackName || "Ticket Card Deck").trim().replace(/\.json$/i, "") || "Ticket Card Deck",
-      savedAt: String(data.savedAt || (/* @__PURE__ */ new Date()).toISOString()),
-      count: safeCount,
-      settings,
-      cards: rawCards.map((c, i) => normalizeCompanionCard(c, i))
+      ok: true,
+      warnings,
+      project: {
+        ...unknownRootProps,
+        version: Number(data.version) || 1,
+        name: String(data.name || settings.sheetTitle || fallbackName || "Ticket Card Deck").trim().replace(/\.json$/i, "") || "Ticket Card Deck",
+        savedAt: String(data.savedAt || (/* @__PURE__ */ new Date()).toISOString()),
+        count: safeCount,
+        settings,
+        cards: validRaw.map((c, i) => normalizeCompanionCard(c, i))
+      }
     };
   }
   function serializeCompanionProject(project) {
@@ -3626,6 +4370,13 @@
     const payload = buildProjectPayload(settings, preparedCards, count, {
       name: String(safe.name || "Ticket Card Deck"),
       savedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    const unknownRootProps = extractExtraKeys(safe, KNOWN_ROOT_KEYS);
+    Object.assign(payload, unknownRootProps);
+    payload.cards = payload.cards.map((exportedCard, i) => {
+      const srcCard = preparedCards[i];
+      const extras = extractExtraKeys(srcCard, KNOWN_CARD_KEYS);
+      return Object.keys(extras).length ? { ...extras, ...exportedCard } : exportedCard;
     });
     payload.count = payload.cards.length;
     return JSON.stringify(payload, null, 2);
@@ -3747,9 +4498,298 @@
     activeIndex: 0,
     flipped: false,
     includeBleed: false,
-    activeTab: "info",
+    activeTab: "content",
+    viewMode: "showcase",
+    // "showcase" | "collection"
+    collectionSearch: "",
+    collectionFilter: "all",
+    collectionSort: "custom",
+    selectMode: false,
+    selectedIndices: [],
+    copiedStyle: null,
+    renderStamp: 0,
+    batchExportBusy: false,
+    isDirty: false,
+    sourceLabel: "Sample Preview",
     projectGeneration: 0
   };
+  var gridThumbCache = /* @__PURE__ */ new WeakMap();
+  var COPYABLE_STYLE_KEYS = Object.freeze([
+    .../* @__PURE__ */ new Set([...CARD_STYLE_OVERRIDE_KEYS, "h", "s", "accent", "stx", "borderStyle"])
+  ]);
+  var STYLE_RECIPES = Object.freeze({
+    obsidian: {
+      label: "Obsidian Brass",
+      theme: "obsidian",
+      accent: "#d4af37",
+      border: { style: 22, width: 1.4, inset: 2.8, lineGap: 3.8, ornament: "diamond", ornamentSize: 5 },
+      paperPattern: "guilloche",
+      paperPatternOpacity: 20,
+      sk: "crown",
+      cornerHardware: "hex_nuts"
+    },
+    jade: {
+      label: "Emerald Deco",
+      theme: "jade",
+      accent: "#d9b970",
+      border: { style: 18, width: 1.25, inset: 2.8, ornament: "spark", ornamentSize: 5 },
+      paperPattern: "stipple",
+      paperPatternOpacity: 24,
+      sk: "wreath",
+      cornerHardware: "photo_corners"
+    },
+    acid: {
+      label: "Acid Circuit",
+      theme: "acid",
+      accent: "#b7ff2a",
+      border: { style: 20, width: 1.3, inset: 2.8, corner: "chamfered", ornament: "crosshair", ornamentSize: 5 },
+      paperPattern: "diag_rib",
+      paperPatternOpacity: 22,
+      sk: "waveform",
+      cornerHardware: "hex_nuts"
+    },
+    parchment: {
+      label: "Wax Ledger",
+      theme: "parchment",
+      accent: "#9e4028",
+      border: { style: 21, width: 1.2, inset: 3, corner: "rounded", ornament: "clover", ornamentSize: 5 },
+      paperPattern: "stipple",
+      paperPatternOpacity: 28,
+      sk: "wax",
+      cornerHardware: "wax_drops"
+    },
+    solar: {
+      label: "Solar Stage",
+      theme: "solar",
+      accent: "#ff9e2c",
+      border: { style: 19, width: 1.35, inset: 2.6, corner: "rounded", ornament: "star", ornamentSize: 5 },
+      paperPattern: "grooves",
+      paperPatternOpacity: 26,
+      sk: "adapter45",
+      cornerHardware: "rivets"
+    },
+    sakura: {
+      label: "Sakura Foil",
+      theme: "sakura",
+      accent: "#c9386b",
+      border: { style: 23, width: 1.2, inset: 3, ornament: "spark", ornamentSize: 5 },
+      paperPattern: "stars",
+      paperPatternOpacity: 26,
+      sk: "film",
+      cornerHardware: "photo_corners"
+    }
+  });
+  function cloneSnapshotValue(value) {
+    try {
+      if (typeof structuredClone === "function") return structuredClone(value);
+    } catch {
+    }
+    return JSON.parse(JSON.stringify(value));
+  }
+  function captureHistorySnapshot() {
+    return {
+      project: cloneSnapshotValue(state.project),
+      activeIndex: state.activeIndex,
+      includeBleed: state.includeBleed,
+      isDirty: state.isDirty,
+      sourceLabel: state.sourceLabel
+    };
+  }
+  function syncHistoryButtons() {
+    const undoBtn = $("mc-undo-btn");
+    const redoBtn = $("mc-redo-btn");
+    if (undoBtn) {
+      undoBtn.disabled = !history.canUndo;
+      undoBtn.title = history.canUndo ? `${history.undoLabel} (Ctrl+Z)` : "Nothing to undo";
+    }
+    if (redoBtn) {
+      redoBtn.disabled = !history.canRedo;
+      redoBtn.title = history.canRedo ? `${history.redoLabel} (Ctrl+Y)` : "Nothing to redo";
+    }
+  }
+  var history = new History({ limit: 40, onChange: syncHistoryButtons });
+  var alertDismissTimer = null;
+  function showAlertBanner(message, level = "error", autoHideMs = 0) {
+    const banner = $("mc-alert-banner");
+    const text = $("mc-alert-text");
+    if (!banner || !text) return;
+    clearTimeout(alertDismissTimer);
+    banner.dataset.level = level;
+    text.textContent = String(message || "");
+    banner.hidden = false;
+    if (autoHideMs > 0) {
+      alertDismissTimer = setTimeout(() => {
+        banner.hidden = true;
+      }, autoHideMs);
+    }
+  }
+  function hideAlertBanner() {
+    clearTimeout(alertDismissTimer);
+    const banner = $("mc-alert-banner");
+    if (banner) banner.hidden = true;
+  }
+  var activeConfirmResolver = null;
+  function resolveConfirmModal(confirmed) {
+    const modal = $("mc-confirm-modal");
+    if (modal) modal.hidden = true;
+    const resolve = activeConfirmResolver;
+    activeConfirmResolver = null;
+    if (resolve) resolve(Boolean(confirmed));
+  }
+  function confirmAction({
+    title = "Confirm Action",
+    message = "Are you sure?",
+    confirmLabel = "Confirm",
+    danger = false
+  } = {}) {
+    const modal = $("mc-confirm-modal");
+    if (!modal) return Promise.resolve(true);
+    if (activeConfirmResolver) resolveConfirmModal(false);
+    if ($("mc-confirm-title")) $("mc-confirm-title").textContent = title;
+    if ($("mc-confirm-msg")) $("mc-confirm-msg").textContent = message;
+    const okBtn = $("mc-confirm-ok");
+    if (okBtn) {
+      okBtn.textContent = confirmLabel;
+      okBtn.className = danger ? "mc-btn mc-btn-danger" : "mc-btn mc-btn-accent";
+    }
+    modal.hidden = false;
+    return new Promise((resolve) => {
+      activeConfirmResolver = resolve;
+      okBtn?.focus();
+    });
+  }
+  function syncStyleClipboardButtons() {
+    const ready = Boolean(state.copiedStyle?.props);
+    const hint = ready ? `Paste copied style from "${state.copiedStyle.sourceTitle}" without changing text or photo` : "Copy a card's visual style first";
+    const btn = $("mc-paste-style-btn");
+    if (btn) {
+      btn.disabled = !ready;
+      btn.classList.toggle("is-ready", ready);
+      btn.title = hint;
+    }
+    const bulkBtn = $("mc-bulk-paste-style");
+    if (bulkBtn) {
+      bulkBtn.disabled = !ready || state.selectedIndices.length === 0;
+      bulkBtn.classList.toggle("is-ready", ready && state.selectedIndices.length > 0);
+      bulkBtn.title = hint;
+    }
+  }
+  var SECTION_OVERRIDE_KEYS = Object.freeze({
+    content: ["photoMounts", "photoFilter", "halftone", "doors", "side", "leftMargin", "admitText", "passText"],
+    appearance: ["theme", "palette", "accent", "gradMode", "gradStops", "gradStopOffsets", "gradientAngle", "gradientSpread", "titleFont", "titleScale", "subFont", "subScale", "centerTitle", "yearBadge", "yearBadgeWashed"],
+    decoration: ["border", "borderStyle", "cornerHardware", "paperPattern", "paperPatternOpacity", "grain", "edgeWear", "scuffs", "scuffRotation", "tearStyle", "tearNotches", "sk", "stx", "stampYear", "stampStyle", "stampColor", "stampAuto", "stampSize", "stampWear", "stampPos", "stamp2", "stamp2Pos", "extraStamps", "tape"],
+    production: ["nfc", "nfcStyle", "nfcWithYt", "nfcScale", "punchHole", "vcBadge"]
+  });
+  function hasCardFieldOverride(card, key) {
+    if (!card) return false;
+    if (key === "zm") return Number.isFinite(Number(card.zm)) && Math.abs(Number(card.zm) - 1) > 1e-3;
+    if (key === "px" || key === "py") return Math.abs(Number(card[key]) || 0) > 0;
+    const v = card[key];
+    if (v === void 0 || v === null || v === "") return false;
+    if (Array.isArray(v)) return v.length > 0;
+    return true;
+  }
+  function getSectionOverrideCount(card, section) {
+    if (!card) return 0;
+    const keys = SECTION_OVERRIDE_KEYS[section] || [];
+    let count = 0;
+    for (const key of keys) {
+      if (hasCardFieldOverride(card, key)) count += 1;
+    }
+    if (section === "content") {
+      if (hasCardFieldOverride(card, "zm")) count += 1;
+      if (hasCardFieldOverride(card, "px")) count += 1;
+      if (hasCardFieldOverride(card, "py")) count += 1;
+    }
+    return count;
+  }
+  function updateSectionOverrideIndicators() {
+    const { card } = getActiveCard();
+    let total = 0;
+    Object.keys(SECTION_OVERRIDE_KEYS).forEach((sec) => {
+      const count = getSectionOverrideCount(card, sec);
+      total += count;
+      const dot = document.querySelector(`[data-mc-tab-dot="${sec}"]`);
+      if (dot) dot.hidden = count === 0;
+      const badge = document.querySelector(`[data-mc-sec-badge="${sec}"]`);
+      if (badge) {
+        badge.hidden = count === 0;
+        if (count > 0) badge.textContent = count === 1 ? "1 Override" : `${count} Overrides`;
+      }
+      const resetBtn = document.querySelector(`[data-mc-reset-section="${sec}"]`);
+      if (resetBtn) resetBtn.disabled = count === 0;
+    });
+    const headerPill = $("mc-edit-override-pill");
+    if (headerPill) {
+      headerPill.hidden = total === 0;
+      if (total > 0) headerPill.textContent = total === 1 ? "1 Custom Override" : `${total} Overrides`;
+    }
+    document.querySelectorAll("[data-mc-override-key]").forEach((el) => {
+      const key = el.dataset.mcOverrideKey;
+      const active = hasCardFieldOverride(card, key);
+      el.dataset.mcOverridden = active ? "true" : "false";
+    });
+  }
+  function setActiveEditorTab(tabName) {
+    const aliases = {
+      info: "content",
+      theme: "appearance",
+      borders: "decoration",
+      stamps: "decoration",
+      back: "production"
+    };
+    const target = aliases[tabName] || (SECTION_OVERRIDE_KEYS[tabName] ? tabName : "content");
+    state.activeTab = target;
+    document.querySelectorAll("[data-mc-tab]").forEach((btn) => {
+      const active = btn.dataset.mcTab === target;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll("[data-mc-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.mcPanel !== target;
+    });
+  }
+  function setDirty(dirty) {
+    state.isDirty = Boolean(dirty);
+    if ($("mc-dirty-badge")) $("mc-dirty-badge").hidden = !state.isDirty;
+    if ($("mc-export-json")) $("mc-export-json").classList.toggle("is-dirty", state.isDirty);
+  }
+  function setExportMenuOpen(open) {
+    const menu = $("mc-export-menu");
+    const btn = $("mc-export-menu-btn");
+    if (!menu || !btn) return;
+    const isOpen = Boolean(open);
+    if (isOpen) {
+      const selCount = state.selectedIndices.length;
+      const totalCount = getActiveCards().length;
+      if ($("mc-batch-export-label")) {
+        $("mc-batch-export-label").textContent = selCount ? `Selection (${selCount})` : `Whole Deck (${totalCount})`;
+      }
+      if ($("mc-deck-zip-sub")) {
+        $("mc-deck-zip-sub").textContent = selCount ? `${selCount} selected card PNGs` : `All ${totalCount} cards at 300 DPI`;
+      }
+      if ($("mc-deck-pdf-sub")) {
+        $("mc-deck-pdf-sub").textContent = selCount ? `${selCount} selected card PDF` : `All ${totalCount} cards 300 DPI PDF`;
+      }
+    }
+    menu.hidden = !isOpen;
+    btn.setAttribute("aria-expanded", String(isOpen));
+    btn.classList.toggle("is-active", isOpen);
+  }
+  function setEditorOpen(open) {
+    const editor = $("mc-editor");
+    const btn = $("mc-edit-btn");
+    if (!editor) return;
+    editor.hidden = !open;
+    if (btn) {
+      btn.classList.toggle("is-active", open);
+      btn.setAttribute("aria-expanded", String(open));
+    }
+    if (open) {
+      setActiveEditorTab(state.activeTab);
+      syncEditorInputs();
+    }
+  }
   function isNativeCapacitor() {
     return Boolean(typeof window !== "undefined" && window.Capacitor?.isNativePlatform?.());
   }
@@ -3794,7 +4834,10 @@
     const payload = {
       project: state.project,
       activeIndex: state.activeIndex,
-      includeBleed: state.includeBleed
+      includeBleed: state.includeBleed,
+      isDirty: state.isDirty,
+      sourceLabel: state.sourceLabel,
+      savedAtMs: Date.now()
     };
     try {
       await companionIdbOp("readwrite", (st) => st.put(payload, COMPANION_STORAGE_KEY));
@@ -3826,9 +4869,19 @@
     }
     try {
       if (raw && typeof raw === "object" && raw.project) {
-        state.project = parseCompanionProject(raw.project, raw.project.name || "Saved Companion Deck");
+        const check = validateCompanionProjectInput(raw.project, raw.project.name || "Saved Companion Deck");
+        if (!check.ok) {
+          showAlertBanner(`Could not restore previous local session (${check.error}). Loaded sample deck instead.`, "warn");
+          return;
+        }
+        state.project = check.project;
         state.activeIndex = Math.max(0, Math.min(getActiveCards().length - 1, Number(raw.activeIndex) || 0));
         state.includeBleed = Boolean(raw.includeBleed);
+        state.sourceLabel = String(raw.sourceLabel || "Local Session");
+        setDirty(Boolean(raw.isDirty));
+        if (raw.isDirty) {
+          showAlertBanner(`Recovered unsaved local changes for "${state.project.name || "Deck"}".`, "info", 7e3);
+        }
       }
     } catch {
     }
@@ -4173,19 +5226,22 @@
     const themeName = THEMES[themeKey]?.n || themeKey;
     const accentHex = hslToHex(card);
     if ($("mc-stage-glow")) {
-      $("mc-stage-glow").style.setProperty("--mc-glow", `${accentHex}38`);
+      $("mc-stage-glow").style.setProperty("--mc-glow", `${accentHex}2a`);
     }
     if ($("mc-deck-name")) $("mc-deck-name").textContent = state.project.name || "Trading Card Binder";
-    if ($("mc-deck-meta")) $("mc-deck-meta").textContent = `${list.length} active card${list.length === 1 ? "" : "s"} · ${lay.cardSize}`;
+    if ($("mc-deck-count")) $("mc-deck-count").textContent = `${list.length} card${list.length === 1 ? "" : "s"}`;
+    if ($("mc-deck-meta")) $("mc-deck-meta").textContent = `${lay.cardSize} · ${state.sourceLabel}`;
     if ($("mc-index-pill")) $("mc-index-pill").textContent = `${index + 1} / ${list.length}`;
     if ($("mc-card-label")) $("mc-card-label").textContent = card.title || `Card #${index + 1}`;
     if ($("mc-card-subline")) $("mc-card-subline").textContent = `${themeName} · ${card.stx || settings.stamp || "Stamp"}`;
     if ($("mc-prev-card")) $("mc-prev-card").disabled = list.length <= 1;
     if ($("mc-next-card")) $("mc-next-card").disabled = list.length <= 1;
+    if ($("mc-del-card-btn")) $("mc-del-card-btn").disabled = list.length <= 1;
     if (structural || resetTrack) {
       const dots = $("mc-pager-dots");
       if (dots) {
         dots.replaceChildren();
+        dots.hidden = state.viewMode !== "showcase" || list.length > 24;
         list.forEach((cItem, i) => {
           const btn = document.createElement("button");
           btn.type = "button";
@@ -4197,10 +5253,300 @@
         });
       }
     }
+    if (state.viewMode === "collection") {
+      renderCollectionGrid();
+    }
+  }
+  function getCardCategory(card, settings = state.project.settings, lay = computeCompanionCardLayout(settings)) {
+    if (card?.kind === "visiting" || lay.isVisiting) return "visiting";
+    if (card?.kind === "album") return "album";
+    return "ticket";
+  }
+  function getFilteredSortedCards() {
+    const list = getActiveCards();
+    const settings = state.project.settings || {};
+    const lay = computeCompanionCardLayout(settings);
+    const tokens = String(state.collectionSearch || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const filterType = String(state.collectionFilter || "all");
+    const sortMode = String(state.collectionSort || "custom");
+    const matches = [];
+    list.forEach((card, idx) => {
+      const category = getCardCategory(card, settings, lay);
+      if (filterType !== "all" && category !== filterType) return;
+      if (tokens.length) {
+        const hay = [card.title, card.genre, card.loc, card.code, card.year, card.theme, card.role, card.company, card.stx].filter(Boolean).join(" ").toLowerCase();
+        if (!tokens.every((t) => hay.includes(t))) return;
+      }
+      matches.push({ card, idx, category });
+    });
+    if (sortMode === "title-asc") {
+      matches.sort((a, b) => String(a.card.title || "").localeCompare(String(b.card.title || "")) || a.idx - b.idx);
+    } else if (sortMode === "title-desc") {
+      matches.sort((a, b) => String(b.card.title || "").localeCompare(String(a.card.title || "")) || a.idx - b.idx);
+    } else if (sortMode === "type") {
+      matches.sort((a, b) => a.category.localeCompare(b.category) || String(a.card.title || "").localeCompare(String(b.card.title || "")) || a.idx - b.idx);
+    }
+    return { matches, total: list.length, hasFilter: Boolean(tokens.length || filterType !== "all") };
+  }
+  function syncCollectionBulkBar() {
+    const list = getActiveCards();
+    const validSet = /* @__PURE__ */ new Set();
+    state.selectedIndices.forEach((i) => {
+      if (Number.isInteger(i) && i >= 0 && i < list.length) validSet.add(i);
+    });
+    state.selectedIndices = [...validSet].sort((a, b) => a - b);
+    const count = state.selectedIndices.length;
+    const view = $("mc-collection-view");
+    if (view) view.dataset.selectMode = state.selectMode ? "true" : "false";
+    const toggleBtn = $("mc-select-mode-btn");
+    if (toggleBtn) {
+      toggleBtn.classList.toggle("is-active", state.selectMode);
+      toggleBtn.setAttribute("aria-pressed", String(state.selectMode));
+    }
+    const bulkBar = $("mc-bulk-bar");
+    if (bulkBar) bulkBar.hidden = !state.selectMode && count === 0;
+    if ($("mc-bulk-count")) $("mc-bulk-count").textContent = `${count} selected`;
+    if ($("mc-bulk-clear")) $("mc-bulk-clear").disabled = count === 0;
+    if ($("mc-bulk-dup")) $("mc-bulk-dup").disabled = count === 0;
+    if ($("mc-bulk-del")) $("mc-bulk-del").disabled = count === 0 || count >= list.length;
+    syncStyleClipboardButtons();
+  }
+  function syncGridSelectionDom() {
+    const selectedSet = new Set(state.selectedIndices);
+    document.querySelectorAll("#mc-collection-grid [data-mc-grid-idx]").forEach((tile) => {
+      const idx = Number(tile.dataset.mcGridIdx);
+      const isSelected = selectedSet.has(idx);
+      tile.classList.toggle("is-selected", isSelected);
+      const check = tile.querySelector("[data-mc-select-idx]");
+      if (check) check.setAttribute("aria-checked", String(isSelected));
+    });
+  }
+  function toggleCardSelection(idx) {
+    const list = getActiveCards();
+    if (!Number.isInteger(idx) || idx < 0 || idx >= list.length) return;
+    const set = new Set(state.selectedIndices);
+    if (set.has(idx)) set.delete(idx);
+    else set.add(idx);
+    state.selectedIndices = [...set].sort((a, b) => a - b);
+    syncCollectionBulkBar();
+    syncGridSelectionDom();
+  }
+  function renderCollectionGrid() {
+    const grid = $("mc-collection-grid");
+    if (!grid) return;
+    const settings = state.project.settings || {};
+    const lay = computeCompanionCardLayout(settings);
+    const { matches, total, hasFilter } = getFilteredSortedCards();
+    const selectedSet = new Set(state.selectedIndices);
+    syncCollectionBulkBar();
+    if ($("mc-collection-count")) {
+      $("mc-collection-count").textContent = hasFilter ? `${matches.length} / ${total} matching` : `${total} card${total === 1 ? "" : "s"}`;
+    }
+    grid.replaceChildren();
+    if (!matches.length) {
+      grid.innerHTML = `<div class="mc-collection-empty">No cards match the current search or filter.</div>`;
+      return;
+    }
+    matches.forEach(({ card, idx }) => {
+      const isSelected = selectedSet.has(idx);
+      const tile = document.createElement("div");
+      tile.className = `mc-grid-card${idx === state.activeIndex ? " is-active" : ""}${isSelected ? " is-selected" : ""}`;
+      tile.dataset.mcGridIdx = String(idx);
+      tile.setAttribute("role", "listitem");
+      tile.tabIndex = 0;
+      tile.style.setProperty("--mc-aspect", `${lay.CW} / ${lay.CH}`);
+      const cacheKey = `${idx}|${card.theme || settings.style || ""}|${settings.cardSize || ""}|${settings.bleedMm || 0}|${state.renderStamp}`;
+      const cached = gridThumbCache.get(card);
+      let frontSvg;
+      if (cached && cached.key === cacheKey) {
+        frontSvg = cached.svg;
+      } else {
+        frontSvg = buildSingleCardSvg({
+          card,
+          cardIndex: idx,
+          settings,
+          side: "front",
+          includeBleed: false,
+          fontCss: FONTCSS,
+          renderFront: renderCard,
+          renderBack: renderCardBack
+        }).svg;
+        gridThumbCache.set(card, { key: cacheKey, svg: frontSvg });
+      }
+      const themeKey = card.theme && THEMES[card.theme] ? card.theme : settings.style || "cream";
+      const themeLabel = THEMES[themeKey]?.n || themeKey;
+      const subParts = [card.genre || card.role, themeLabel].filter(Boolean).join(" · ");
+      tile.innerHTML = `
+      <span class="mc-grid-check" data-mc-select-idx="${idx}" role="checkbox" aria-checked="${isSelected ? "true" : "false"}" title="Select card #${idx + 1}">✓</span>
+      <div class="mc-grid-thumb">${frontSvg}</div>
+      <div class="mc-grid-meta">
+        <div class="mc-grid-meta-top">
+          <strong>${escapeHtml2(card.title || `Card #${idx + 1}`)}</strong>
+          <span class="mc-grid-num">#${idx + 1}</span>
+        </div>
+        <span class="mc-grid-sub">${escapeHtml2(subParts || "Trading Card")}</span>
+      </div>`;
+      grid.append(tile);
+    });
+  }
+  function undoLastChange() {
+    const res = history.undo();
+    if (!res?.snapshot) return;
+    const snap = res.snapshot;
+    state.project = cloneSnapshotValue(snap.project);
+    state.renderStamp += 1;
+    state.activeIndex = Math.max(0, Math.min(getActiveCards().length - 1, Number(snap.activeIndex) || 0));
+    state.includeBleed = Boolean(snap.includeBleed);
+    state.sourceLabel = String(snap.sourceLabel || state.sourceLabel);
+    state.selectedIndices = [];
+    setDirty(Boolean(snap.isDirty));
+    renderStage({ structural: true, resetTrack: true });
+    if (!$("mc-editor")?.hidden) syncEditorInputs();
+    persistLocalCompanionState();
+    setStatus(`Undid: ${res.label}`);
+  }
+  function redoLastChange() {
+    const res = history.redo();
+    if (!res?.snapshot) return;
+    const snap = res.snapshot;
+    state.project = cloneSnapshotValue(snap.project);
+    state.renderStamp += 1;
+    state.activeIndex = Math.max(0, Math.min(getActiveCards().length - 1, Number(snap.activeIndex) || 0));
+    state.includeBleed = Boolean(snap.includeBleed);
+    state.sourceLabel = String(snap.sourceLabel || state.sourceLabel);
+    state.selectedIndices = [];
+    setDirty(Boolean(snap.isDirty));
+    renderStage({ structural: true, resetTrack: true });
+    if (!$("mc-editor")?.hidden) syncEditorInputs();
+    persistLocalCompanionState();
+    setStatus(`Redid: ${res.label}`);
+  }
+  function copyActiveCardStyle() {
+    const { card, index } = getActiveCard();
+    if (!card) return;
+    const props = {};
+    COPYABLE_STYLE_KEYS.forEach((key) => {
+      if (card[key] !== void 0) props[key] = cloneSnapshotValue(card[key]);
+    });
+    const sourceTitle = card.title || `Card #${index + 1}`;
+    state.copiedStyle = { sourceTitle, props };
+    syncStyleClipboardButtons();
+    setStatus(`Copied style from "${sourceTitle}" (theme, colors, typography, borders, paper & stamps).`);
+  }
+  function applyCopiedStyleToIndices(indices, label = "Paste style") {
+    if (!state.copiedStyle?.props) {
+      setStatus("Copy a card style first before pasting.");
+      return;
+    }
+    const cards = getActiveCards();
+    const valid = indices.filter((i) => Number.isInteger(i) && i >= 0 && i < cards.length);
+    if (!valid.length) return;
+    history.endCoalescing();
+    state.renderStamp += 1;
+    valid.forEach((idx) => {
+      const target = cards[idx];
+      COPYABLE_STYLE_KEYS.forEach((key) => {
+        delete target[key];
+      });
+      Object.entries(state.copiedStyle.props).forEach(([key, val]) => {
+        target[key] = cloneSnapshotValue(val);
+      });
+    });
+    if (valid.length > 1 || valid[0] === state.activeIndex) {
+      renderStage({ structural: state.viewMode === "collection", refreshAllVisible: true });
+    } else {
+      renderStage({ structural: true, refreshAllVisible: true });
+    }
+    setDirty(true);
+    if (!$("mc-editor")?.hidden) syncEditorInputs();
+    history.record(captureHistorySnapshot(), label);
+    persistLocalCompanionState();
+    setStatus(`Applied "${state.copiedStyle.sourceTitle}" style to ${valid.length} card${valid.length === 1 ? "" : "s"} (kept original text & photos).`);
+  }
+  function duplicateCardsAtIndices(indices) {
+    const cards = Array.isArray(state.project.cards) ? state.project.cards : [];
+    const valid = [...new Set(indices)].filter((i) => Number.isInteger(i) && i >= 0 && i < cards.length).sort((a, b) => a - b);
+    if (!valid.length) return;
+    if (cards.length + valid.length > MAX_CARDS_LIMIT) {
+      showAlertBanner(`Deck limit is ${MAX_CARDS_LIMIT} cards — cannot duplicate ${valid.length} card(s).`, "warn");
+      return;
+    }
+    history.endCoalescing();
+    const clones = valid.map((i) => {
+      const copy = cloneSnapshotValue(cards[i]);
+      copy.title = copy.title ? `${copy.title} (Copy)` : `Card #${i + 1} (Copy)`;
+      return copy;
+    });
+    const insertPos = valid[valid.length - 1] + 1;
+    state.project.cards.splice(insertPos, 0, ...clones);
+    state.project.count = state.project.cards.length;
+    state.renderStamp += 1;
+    state.activeIndex = insertPos;
+    state.flipped = false;
+    state.selectedIndices = [];
+    setDirty(true);
+    renderStage({ structural: true, resetTrack: true });
+    if (!$("mc-editor")?.hidden) syncEditorInputs();
+    history.record(captureHistorySnapshot(), clones.length === 1 ? "Duplicate card" : `Duplicate ${clones.length} cards`);
+    persistLocalCompanionState();
+    setStatus(`Duplicated ${clones.length} card${clones.length === 1 ? "" : "s"} into deck (${state.project.cards.length} total).`);
+  }
+  async function deleteCardsAtIndices(indices) {
+    const cards = getActiveCards();
+    const valid = [...new Set(indices)].filter((i) => Number.isInteger(i) && i >= 0 && i < cards.length).sort((a, b) => a - b);
+    if (!valid.length) return;
+    if (valid.length >= cards.length) {
+      showAlertBanner("At least 1 card must remain in the deck.", "warn");
+      setStatus("Cannot delete all cards.");
+      return;
+    }
+    const label = valid.length === 1 ? `"${cards[valid[0]].title || `Card #${valid[0] + 1}`}"` : `${valid.length} selected cards`;
+    const confirmed = await confirmAction({
+      title: valid.length === 1 ? "Delete Card?" : "Delete Selected Cards?",
+      message: `Remove ${label} from this deck? You can still reverse this with Undo.`,
+      confirmLabel: "Delete",
+      danger: true
+    });
+    if (!confirmed) return;
+    history.endCoalescing();
+    const delSet = new Set(valid);
+    state.project.cards = state.project.cards.filter((_, i) => !delSet.has(i));
+    state.project.count = state.project.cards.length;
+    state.renderStamp += 1;
+    state.activeIndex = Math.max(0, Math.min(state.project.cards.length - 1, state.activeIndex));
+    state.flipped = false;
+    state.selectedIndices = [];
+    setDirty(true);
+    renderStage({ structural: true, resetTrack: true });
+    if (!$("mc-editor")?.hidden) syncEditorInputs();
+    history.record(captureHistorySnapshot(), valid.length === 1 ? "Delete card" : `Delete ${valid.length} cards`);
+    persistLocalCompanionState();
+    setStatus(`Removed ${label} (${state.project.cards.length} remaining).`);
+  }
+  function setViewMode(mode = "showcase") {
+    state.viewMode = mode === "collection" ? "collection" : "showcase";
+    const isCollection = state.viewMode === "collection";
+    if ($("mc-stage")) $("mc-stage").dataset.mcView = state.viewMode;
+    if ($("mc-showcase-view")) $("mc-showcase-view").hidden = isCollection;
+    if ($("mc-collection-view")) $("mc-collection-view").hidden = !isCollection;
+    if ($("mc-pager-dots")) {
+      $("mc-pager-dots").hidden = isCollection || getActiveCards().length > 24;
+    }
+    document.querySelectorAll("[data-mc-view-btn]").forEach((btn) => {
+      const active = btn.dataset.mcViewBtn === state.viewMode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    if (isCollection) {
+      renderCollectionGrid();
+    } else {
+      renderStage({ structural: true, refreshAllVisible: true });
+    }
   }
   function selectCard(idx, explicitDir = 0) {
     const list = getActiveCards();
     if (!list.length) return;
+    history.endCoalescing();
     const prevIdx = state.activeIndex;
     const wrapped = (idx % list.length + list.length) % list.length;
     let moveDir = explicitDir;
@@ -4276,8 +5622,8 @@
         <label class="mc-fld"><span>Text</span><input type="text" data-xs-field="text" data-xs-idx="${idx}" value="${escapeHtml2(xs.text || "")}"></label>
         <label class="mc-fld"><span>Shape</span><select data-xs-field="shape" data-xs-idx="${idx}">${shapeOpts}</select></label>
         <label class="mc-fld"><span>Year</span><input type="text" data-xs-field="year" data-xs-idx="${idx}" value="${escapeHtml2(xs.year || "")}"></label>
-        <label class="mc-fld"><span>Rotation (${Math.round(xs.r || 0)}°)</span><input type="range" min="-60" max="60" step="2" data-xs-field="r" data-xs-idx="${idx}" value="${Number(xs.r) || 0}"></label>
-        <label class="mc-fld"><span>Scale (${Math.round(xs.scale || 85)}%)</span><input type="range" min="40" max="180" step="5" data-xs-field="scale" data-xs-idx="${idx}" value="${Number(xs.scale) || 85}"></label>
+        <label class="mc-fld mc-slider-fld"><span class="mc-slider-top"><span>Rotation</span><strong class="mc-slider-val" data-xs-val="r">${Math.round(xs.r || 0)}°</strong></span><input type="range" min="-60" max="60" step="2" data-xs-field="r" data-xs-idx="${idx}" value="${Number(xs.r) || 0}"></label>
+        <label class="mc-fld mc-slider-fld"><span class="mc-slider-top"><span>Scale</span><strong class="mc-slider-val" data-xs-val="scale">${Math.round(xs.scale || 85)}%</strong></span><input type="range" min="40" max="180" step="5" data-xs-field="scale" data-xs-idx="${idx}" value="${Number(xs.scale) || 85}"></label>
         <label class="mc-fld"><span>Color</span><input type="color" data-xs-field="color" data-xs-idx="${idx}" value="${xs.color || "#d9322f"}"></label>
       </div>`;
       item.querySelector(`select[data-xs-idx="${idx}"]`).value = xs.shape || "rect";
@@ -4311,7 +5657,9 @@
       $("mc-in-photo-url").value = card.imgUrl || (String(card.img || "").startsWith("http") ? card.img : "");
     }
     $("mc-in-px").value = String(card.px || 0);
+    if ($("mc-val-px")) $("mc-val-px").textContent = String(Math.round(card.px || 0));
     $("mc-in-py").value = String(card.py || 0);
+    if ($("mc-val-py")) $("mc-val-py").textContent = String(Math.round(card.py || 0));
     $("mc-in-photo-filter").value = String(card.photoFilter ?? settings.photoFilter ?? 0);
     const mounts = Array.isArray(card.photoMounts) && card.photoMounts.length ? card.photoMounts : settings.photoMounts || [0];
     $("mc-in-mount").value = String(mounts[0] ?? 0);
@@ -4353,9 +5701,15 @@
     const ppOp = card.paperPatternOpacity ?? settings.paperPatternOpacity ?? 24;
     $("mc-in-paper-op").value = String(ppOp);
     $("mc-val-ppop").textContent = String(ppOp);
-    $("mc-in-grain").value = String(card.grain ?? settings.grain ?? 0);
-    $("mc-in-edge-wear").value = String(card.edgeWear ?? settings.edgeWear ?? 0);
-    $("mc-in-scuffs").value = String(card.scuffs ?? settings.scuffs ?? 0);
+    const grainVal = card.grain ?? settings.grain ?? 0;
+    $("mc-in-grain").value = String(grainVal);
+    if ($("mc-val-grain")) $("mc-val-grain").textContent = String(grainVal);
+    const edgeVal = card.edgeWear ?? settings.edgeWear ?? 0;
+    $("mc-in-edge-wear").value = String(edgeVal);
+    if ($("mc-val-edgewear")) $("mc-val-edgewear").textContent = String(edgeVal);
+    const scuffVal = card.scuffs ?? settings.scuffs ?? 0;
+    $("mc-in-scuffs").value = String(scuffVal);
+    if ($("mc-val-scuffs")) $("mc-val-scuffs").textContent = String(scuffVal);
     $("mc-in-tear").value = String(card.tearStyle ?? settings.tearStyle ?? 0);
     $("mc-in-stamp-shape").value = card.sk || settings.stampShape || "round";
     $("mc-in-stamp-text").value = card.stx ?? settings.stamp ?? "Soul Fuel";
@@ -4385,9 +5739,14 @@
     $("mc-in-card-size").value = settings.cardSize || "ticket";
     $("mc-in-bleed").checked = Boolean(state.includeBleed);
     $("mc-in-punch").checked = card.punchHole !== void 0 ? Boolean(card.punchHole) : Boolean(settings.punchHole);
+    updateSectionOverrideIndicators();
   }
-  function commitEdit() {
+  function commitEdit(label = "Edit card", coalesceKey = null) {
+    state.renderStamp += 1;
+    setDirty(true);
+    updateSectionOverrideIndicators();
     renderStage({ structural: false });
+    history.record(captureHistorySnapshot(), label, coalesceKey);
     persistLocalCompanionState();
   }
   async function exportSinglePng(mode = "save") {
@@ -4484,6 +5843,232 @@ ${doc.svg}`], { type: "image/svg+xml" });
     const slug = String(card.title || `card_${index + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `card_${index + 1}`;
     await deliverExportBlob(blob, `${slug}_card.pdf`, `${card.title || "Card"} PDF`);
   }
+  function getBatchTargetIndices() {
+    const list = getActiveCards();
+    if (state.selectedIndices.length) {
+      return state.selectedIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < list.length);
+    }
+    return list.map((_, i) => i);
+  }
+  function getPrintPlanItems(scope = "active", sidesMode = "both") {
+    const list = getActiveCards();
+    const settings = state.project.settings || {};
+    let indices = [state.activeIndex];
+    if (scope === "selected" && state.selectedIndices.length) {
+      indices = state.selectedIndices.filter((i) => i >= 0 && i < list.length);
+    } else if (scope === "deck") {
+      indices = list.map((_, i) => i);
+    }
+    const sides = sidesMode === "both" ? settings.cardBack ? ["front", "back"] : ["front"] : sidesMode === "back" ? ["back"] : ["front"];
+    const items = [];
+    indices.forEach((idx) => {
+      const card = list[idx];
+      if (!card) return;
+      sides.forEach((side) => {
+        const doc = buildSingleCardSvg({
+          card,
+          cardIndex: idx,
+          settings: { ...settings, cardBack: true },
+          side,
+          includeBleed: state.includeBleed,
+          fontCss: FONTCSS,
+          renderFront: renderCard,
+          renderBack: renderCardBack
+        });
+        items.push({
+          idx,
+          side,
+          title: card.title || `Card #${idx + 1}`,
+          doc
+        });
+      });
+    });
+    return items;
+  }
+  function renderPrintPreviewSheet() {
+    const previewEl = $("mc-print-preview-sheet");
+    const specEl = $("mc-print-spec");
+    if (!previewEl) return [];
+    const scope = $("mc-print-scope")?.value || "active";
+    const sides = $("mc-print-sides")?.value || "both";
+    const items = getPrintPlanItems(scope, sides);
+    previewEl.replaceChildren();
+    items.forEach(({ title, side, idx, doc }) => {
+      const tile = document.createElement("div");
+      tile.className = "mc-print-tile";
+      tile.innerHTML = `
+      <div class="mc-print-tile-frame" data-bleed="${state.includeBleed ? "true" : "false"}">${doc.svg}</div>
+      <span class="mc-print-tile-label">#${idx + 1} ${escapeHtml2(title)} (${side})</span>`;
+      previewEl.append(tile);
+    });
+    if (specEl) {
+      const first = items[0]?.doc;
+      const dims = first ? `${first.mmW.toFixed(1)} × ${first.mmH.toFixed(1)} mm` : "";
+      const bleedNote = state.includeBleed ? " (+3mm bleed)" : "";
+      specEl.textContent = `${dims}${bleedNote} · ${items.length} sheet slot${items.length === 1 ? "" : "s"}`;
+    }
+    return items;
+  }
+  function openPrintPreviewModal() {
+    const modal = $("mc-print-modal");
+    if (!modal) {
+      printSingleCard();
+      return;
+    }
+    const settings = state.project.settings || {};
+    const scopeSel = $("mc-print-scope");
+    if (scopeSel) {
+      const selOpt = scopeSel.querySelector('option[value="selected"]');
+      if (selOpt) {
+        selOpt.disabled = state.selectedIndices.length === 0;
+        selOpt.textContent = state.selectedIndices.length ? `Selected Cards (${state.selectedIndices.length})` : "Selected Cards (none)";
+      }
+      const deckOpt = scopeSel.querySelector('option[value="deck"]');
+      if (deckOpt) deckOpt.textContent = `Whole Deck (${getActiveCards().length})`;
+      if (state.selectedIndices.length > 0 && state.viewMode === "collection") {
+        scopeSel.value = "selected";
+      } else if (scopeSel.value === "selected" && state.selectedIndices.length === 0) {
+        scopeSel.value = "active";
+      }
+    }
+    const sidesSel = $("mc-print-sides");
+    if (sidesSel) {
+      const bothOpt = sidesSel.querySelector('option[value="both"]');
+      if (bothOpt) {
+        bothOpt.textContent = settings.cardBack ? "Front & Back" : "Front Only (Back disabled)";
+      }
+    }
+    if ($("mc-print-bleed")) $("mc-print-bleed").checked = Boolean(state.includeBleed);
+    renderPrintPreviewSheet();
+    modal.hidden = false;
+    $("mc-print-now")?.focus();
+  }
+  function closePrintPreviewModal() {
+    const modal = $("mc-print-modal");
+    if (modal) modal.hidden = true;
+    $("mc-print-btn")?.focus();
+  }
+  function printCurrentPreviewSheet() {
+    const sheet = $("mc-print-sheet");
+    if (!sheet) return;
+    const items = renderPrintPreviewSheet();
+    if (!items.length) return;
+    sheet.innerHTML = items.map((item) => item.doc.svg).join("");
+    window.print();
+  }
+  async function exportBatchPdf(indices = getBatchTargetIndices(), sidesMode = "auto") {
+    if (state.batchExportBusy) return;
+    const J = window.jspdf && window.jspdf.jsPDF;
+    if (!J) {
+      showAlertBanner("Offline jsPDF library is unavailable — use SVG or Batch ZIP PNG export.", "warn");
+      setStatus("Offline jsPDF missing.");
+      return;
+    }
+    const cards = getActiveCards();
+    const settings = state.project.settings || {};
+    const validIndices = indices.filter((i) => i >= 0 && i < cards.length);
+    if (!validIndices.length) return;
+    const sides = sidesMode === "auto" ? settings.cardBack ? ["front", "back"] : ["front"] : sidesMode === "both" ? settings.cardBack ? ["front", "back"] : ["front"] : [sidesMode];
+    const docs = [];
+    validIndices.forEach((idx) => {
+      const card = cards[idx];
+      sides.forEach((side) => {
+        docs.push(buildSingleCardSvg({
+          card,
+          cardIndex: idx,
+          settings: { ...settings, cardBack: true },
+          side,
+          includeBleed: state.includeBleed,
+          fontCss: FONTCSS,
+          renderFront: renderCard,
+          renderBack: renderCardBack
+        }));
+      });
+    });
+    if (!docs.length) return;
+    state.batchExportBusy = true;
+    $("mc-stage")?.setAttribute("aria-busy", "true");
+    try {
+      const firstDoc = docs[0];
+      const pdf = new J({
+        unit: "pt",
+        format: [firstDoc.ptW, firstDoc.ptH],
+        orientation: firstDoc.ptW > firstDoc.ptH ? "landscape" : "portrait"
+      });
+      for (let i = 0; i < docs.length; i++) {
+        setStatus(`Rendering PDF page ${i + 1}/${docs.length}…`);
+        const d = docs[i];
+        const canvas = await rasterizeSvg(d.svg, d.pxW, d.pxH);
+        if (i > 0) pdf.addPage([d.ptW, d.ptH], d.ptW > d.ptH ? "landscape" : "portrait");
+        pdf.addImage(canvas.toDataURL("image/jpeg", 0.93), "JPEG", 0, 0, d.ptW, d.ptH);
+      }
+      const slug = String(state.project.name || "ticket-deck").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ticket-deck";
+      const suffix = validIndices.length === 1 ? `card_${validIndices[0] + 1}` : `${validIndices.length}cards`;
+      await deliverExportBlob(pdf.output("blob"), `${slug}_${suffix}.pdf`, `${state.project.name || "Deck"} Print PDF`);
+    } catch (err) {
+      showAlertBanner(`Batch PDF export failed: ${err?.message || err}`, "error");
+      setStatus(`Batch PDF failed: ${err?.message || err}`);
+    } finally {
+      state.batchExportBusy = false;
+      $("mc-stage")?.removeAttribute("aria-busy");
+    }
+  }
+  async function exportBatchZip(indices = getBatchTargetIndices()) {
+    if (state.batchExportBusy) return;
+    const list = getActiveCards();
+    const validIndices = indices.filter((i) => i >= 0 && i < list.length);
+    if (!validIndices.length) return;
+    const batchCards = validIndices.map((i) => list[i]);
+    const settings = state.project.settings || {};
+    const lay = computeCompanionCardLayout(settings);
+    const bleedMm = state.includeBleed ? Number(settings.bleedMm ?? 3) || 3 : 0;
+    const plan = planCardZipEntries({
+      cards: batchCards,
+      count: batchCards.length,
+      cfg: settings,
+      layout: lay,
+      cardSize: lay.cardSize,
+      orientation: lay.orientation,
+      themes: THEMES,
+      bleedMm,
+      includeBacks: Boolean(settings.cardBack),
+      cardWidthUnits: lay.CW,
+      fontCss: FONTCSS,
+      renderFront: renderCard,
+      renderBack: renderCardBack
+    });
+    if (!plan.items.length) {
+      setStatus("No cards to package into ZIP.");
+      return;
+    }
+    state.batchExportBusy = true;
+    $("mc-stage")?.setAttribute("aria-busy", "true");
+    try {
+      const zipEntries = [];
+      for (let i = 0; i < plan.items.length; i++) {
+        const item = plan.items[i];
+        setStatus(`Rendering ZIP ${i + 1}/${plan.items.length}: ${item.path}…`);
+        const canvas = await rasterizeSvg(item.svg, plan.pxW, plan.pxH);
+        const pngBytes = await new Promise((res, rej) => {
+          canvas.toBlob(async (blob) => {
+            if (!blob) return rej(new Error("Canvas tainted by external CORS image"));
+            res(new Uint8Array(await blob.arrayBuffer()));
+          }, "image/png");
+        });
+        zipEntries.push({ name: item.path, data: pngBytes });
+      }
+      const zipBlob = buildZipBlob(zipEntries);
+      const slug = String(state.project.name || "ticket-deck").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ticket-deck";
+      await deliverExportBlob(zipBlob, `${slug}_cards_300dpi.zip`, `${state.project.name || "Deck"} PNG Archive`);
+      setStatus(`Saved ${zipEntries.length} card PNGs (${plan.pxW}×${plan.pxH}px) to ZIP.`);
+    } catch (err) {
+      showAlertBanner(`ZIP export failed: ${err?.message || err}`, "error");
+      setStatus(`ZIP export failed: ${err?.message || err}`);
+    } finally {
+      state.batchExportBusy = false;
+      $("mc-stage")?.removeAttribute("aria-busy");
+    }
+  }
   function printSingleCard() {
     const { card, index } = getActiveCard();
     if (!card) return;
@@ -4513,13 +6098,152 @@ ${doc.svg}`], { type: "image/svg+xml" });
     if ($("mc-share-btn")) {
       $("mc-share-btn").hidden = !shareSupported;
     }
+    document.querySelectorAll("[data-mc-view-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => setViewMode(btn.dataset.mcViewBtn));
+    });
+    $("mc-alert-close")?.addEventListener("click", hideAlertBanner);
+    $("mc-confirm-cancel")?.addEventListener("click", () => resolveConfirmModal(false));
+    $("mc-confirm-ok")?.addEventListener("click", () => resolveConfirmModal(true));
+    $("mc-confirm-modal")?.addEventListener("click", (e) => {
+      if (e.target === $("mc-confirm-modal")) resolveConfirmModal(false);
+    });
+    $("mc-print-close")?.addEventListener("click", closePrintPreviewModal);
+    $("mc-print-modal")?.addEventListener("click", (e) => {
+      if (e.target === $("mc-print-modal")) closePrintPreviewModal();
+    });
+    $("mc-print-scope")?.addEventListener("change", renderPrintPreviewSheet);
+    $("mc-print-sides")?.addEventListener("change", renderPrintPreviewSheet);
+    $("mc-print-bleed")?.addEventListener("change", (e) => {
+      state.includeBleed = Boolean(e.target.checked);
+      if ($("mc-in-bleed")) $("mc-in-bleed").checked = state.includeBleed;
+      setDirty(true);
+      renderPrintPreviewSheet();
+      persistLocalCompanionState();
+    });
+    $("mc-print-now")?.addEventListener("click", printCurrentPreviewSheet);
+    $("mc-print-save-pdf")?.addEventListener("click", () => {
+      const scope = $("mc-print-scope")?.value || "active";
+      const sides = $("mc-print-sides")?.value || "both";
+      const list = getActiveCards();
+      const indices = scope === "selected" && state.selectedIndices.length ? state.selectedIndices : scope === "deck" ? list.map((_, i) => i) : [state.activeIndex];
+      exportBatchPdf(indices, sides);
+    });
+    $("mc-undo-btn")?.addEventListener("click", undoLastChange);
+    $("mc-redo-btn")?.addEventListener("click", redoLastChange);
+    $("mc-copy-style-btn")?.addEventListener("click", copyActiveCardStyle);
+    $("mc-paste-style-btn")?.addEventListener("click", () => applyCopiedStyleToIndices([state.activeIndex], "Paste style to card"));
+    $("mc-dup-card-btn")?.addEventListener("click", () => duplicateCardsAtIndices([state.activeIndex]));
+    $("mc-del-card-btn")?.addEventListener("click", () => deleteCardsAtIndices([state.activeIndex]));
+    $("mc-collection-search")?.addEventListener("input", (e) => {
+      state.collectionSearch = String(e.target.value || "");
+      renderCollectionGrid();
+    });
+    $("mc-collection-filter")?.addEventListener("change", (e) => {
+      state.collectionFilter = String(e.target.value || "all");
+      renderCollectionGrid();
+    });
+    $("mc-collection-sort")?.addEventListener("change", (e) => {
+      state.collectionSort = String(e.target.value || "custom");
+      renderCollectionGrid();
+    });
+    $("mc-select-mode-btn")?.addEventListener("click", () => {
+      state.selectMode = !state.selectMode;
+      syncCollectionBulkBar();
+    });
+    $("mc-bulk-all")?.addEventListener("click", () => {
+      const { matches } = getFilteredSortedCards();
+      state.selectedIndices = matches.map((m) => m.idx);
+      syncCollectionBulkBar();
+      syncGridSelectionDom();
+    });
+    $("mc-bulk-clear")?.addEventListener("click", () => {
+      state.selectedIndices = [];
+      state.selectMode = false;
+      syncCollectionBulkBar();
+      syncGridSelectionDom();
+    });
+    $("mc-bulk-paste-style")?.addEventListener("click", () => {
+      applyCopiedStyleToIndices(state.selectedIndices, `Paste style to ${state.selectedIndices.length} cards`);
+    });
+    $("mc-bulk-dup")?.addEventListener("click", () => {
+      duplicateCardsAtIndices(state.selectedIndices);
+    });
+    $("mc-bulk-del")?.addEventListener("click", () => {
+      deleteCardsAtIndices(state.selectedIndices);
+    });
+    const handleGridActivate = (target, forceSelectToggle = false) => {
+      const check = target.closest("[data-mc-select-idx]");
+      if (check) {
+        const idx2 = Number(check.dataset.mcSelectIdx);
+        toggleCardSelection(idx2);
+        return;
+      }
+      const tile = target.closest("[data-mc-grid-idx]");
+      if (!tile) return;
+      const idx = Number(tile.dataset.mcGridIdx);
+      if (!Number.isInteger(idx)) return;
+      if (forceSelectToggle || state.selectMode) {
+        toggleCardSelection(idx);
+        return;
+      }
+      selectCard(idx);
+      setViewMode("showcase");
+    };
+    $("mc-collection-grid")?.addEventListener("click", (e) => {
+      handleGridActivate(e.target, e.ctrlKey || e.metaKey);
+    });
+    $("mc-collection-grid")?.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const tile = e.target.closest("[data-mc-grid-idx]");
+      if (!tile) return;
+      e.preventDefault();
+      handleGridActivate(tile, e.key === " " || state.selectMode);
+    });
+    $("mc-export-menu-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const menu = $("mc-export-menu");
+      setExportMenuOpen(Boolean(menu?.hidden));
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".mc-export-anchor")) {
+        setExportMenuOpen(false);
+      }
+    });
     $("mc-prev-card")?.addEventListener("click", () => selectCard(state.activeIndex - 1, -1));
     $("mc-next-card")?.addEventListener("click", () => selectCard(state.activeIndex + 1, 1));
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (activeConfirmResolver) {
+          resolveConfirmModal(false);
+          return;
+        }
+        if ($("mc-print-modal") && !$("mc-print-modal").hidden) {
+          closePrintPreviewModal();
+          return;
+        }
+        setExportMenuOpen(false);
+      }
+      const mod = e.ctrlKey || e.metaKey;
       const tag = e.target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.key === "ArrowLeft") selectCard(state.activeIndex - 1, -1);
-      else if (e.key === "ArrowRight") selectCard(state.activeIndex + 1, 1);
+      const editingField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      if (mod && !editingField) {
+        const k = e.key.toLowerCase();
+        if (k === "z" && !e.shiftKey) {
+          e.preventDefault();
+          undoLastChange();
+          return;
+        }
+        if (k === "y" || k === "z" && e.shiftKey) {
+          e.preventDefault();
+          redoLastChange();
+          return;
+        }
+      }
+      if (editingField) return;
+      if (state.viewMode === "showcase") {
+        if (e.key === "ArrowLeft") selectCard(state.activeIndex - 1, -1);
+        else if (e.key === "ArrowRight") selectCard(state.activeIndex + 1, 1);
+      }
     });
     $("mc-flip-btn")?.addEventListener("click", () => {
       state.flipped = !state.flipped;
@@ -4528,24 +6252,55 @@ ${doc.svg}`], { type: "image/svg+xml" });
     $("mc-edit-btn")?.addEventListener("click", () => {
       const editor = $("mc-editor");
       if (!editor) return;
-      editor.hidden = !editor.hidden;
-      if (!editor.hidden) syncEditorInputs();
+      setEditorOpen(Boolean(editor.hidden));
     });
-    $("mc-close-editor")?.addEventListener("click", () => {
-      if ($("mc-editor")) $("mc-editor").hidden = true;
-    });
+    $("mc-close-editor")?.addEventListener("click", () => setEditorOpen(false));
     document.querySelectorAll("[data-mc-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const target = btn.dataset.mcTab;
-        state.activeTab = target;
-        document.querySelectorAll("[data-mc-tab]").forEach((b) => {
-          const active = b.dataset.mcTab === target;
-          b.classList.toggle("is-active", active);
-          b.setAttribute("aria-selected", String(active));
+        setActiveEditorTab(btn.dataset.mcTab);
+      });
+    });
+    document.querySelectorAll("[data-mc-reset-section]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const section = btn.dataset.mcResetSection;
+        const keys = SECTION_OVERRIDE_KEYS[section];
+        const { card } = getActiveCard();
+        if (!card || !keys) return;
+        history.endCoalescing();
+        keys.forEach((k) => {
+          delete card[k];
         });
-        document.querySelectorAll("[data-mc-panel]").forEach((p) => {
-          p.hidden = p.dataset.mcPanel !== target;
-        });
+        if (section === "content") {
+          delete card.zm;
+          delete card.px;
+          delete card.py;
+        }
+        syncEditorInputs();
+        const label = section.charAt(0).toUpperCase() + section.slice(1);
+        commitEdit(`Reset ${label} overrides`);
+        setStatus(`Reset ${label} overrides for this card.`);
+      });
+    });
+    document.querySelectorAll("[data-mc-recipe]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const recipe = STYLE_RECIPES[btn.dataset.mcRecipe];
+        const { card } = getActiveCard();
+        if (!card || !recipe) return;
+        history.endCoalescing();
+        card.theme = recipe.theme;
+        const hs = hexToHS(recipe.accent);
+        card.accent = hs.accent || recipe.accent;
+        card.h = hs.h;
+        card.s = hs.s;
+        card.border = ensureCardBorderObject({ ...card, border: { ...recipe.border } }, state.project.settings);
+        card.borderStyle = recipe.border.style;
+        card.paperPattern = recipe.paperPattern;
+        card.paperPatternOpacity = recipe.paperPatternOpacity;
+        card.sk = recipe.sk;
+        card.cornerHardware = recipe.cornerHardware;
+        syncEditorInputs();
+        commitEdit(`Apply ${recipe.label} recipe`);
+        setStatus(`Applied ${recipe.label} recipe to card.`);
       });
     });
     const touchZone = $("mc-card-touch-zone");
@@ -4634,29 +6389,57 @@ ${doc.svg}`], { type: "image/svg+xml" });
         selectCard(idx, rel > 0 ? 1 : -1);
       }
     });
-    $("mc-import-btn")?.addEventListener("click", () => $("mc-import-file")?.click());
+    $("mc-import-btn")?.addEventListener("click", async () => {
+      if (state.isDirty) {
+        const ok = await confirmAction({
+          title: "Replace Unsaved Deck?",
+          message: `You have unsaved changes in "${state.project.name || "this deck"}". Opening another JSON file will discard those changes unless you save JSON first.`,
+          confirmLabel: "Open JSON",
+          danger: true
+        });
+        if (!ok) return;
+      }
+      $("mc-import-file")?.click();
+    });
     $("mc-import-file")?.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      hideAlertBanner();
       try {
         const text = await file.text();
+        const validation = validateCompanionProjectInput(text, file.name);
+        if (!validation.ok) {
+          showAlertBanner(`Could not open "${file.name}": ${validation.error}`, "error");
+          setStatus(`Invalid JSON: ${validation.error}`);
+          return;
+        }
         state.projectGeneration += 1;
         const gen = state.projectGeneration;
-        state.project = parseCompanionProject(text, file.name);
+        state.project = validation.project;
         state.activeIndex = 0;
         state.flipped = false;
+        state.selectedIndices = [];
+        state.selectMode = false;
+        state.sourceLabel = file.name;
+        setDirty(false);
         renderStage({ structural: true, resetTrack: true });
         if (!$("mc-editor")?.hidden) syncEditorInputs();
+        history.initialize(captureHistorySnapshot());
         persistLocalCompanionState();
         const activeCount = getActiveCards().length;
         const withPhotos = getActiveCards().filter((c) => c.img || c.imgUrl).length;
         setStatus(`Loaded ${activeCount} cards${withPhotos ? ` (${withPhotos} with photos)` : ""} from ${file.name}`);
+        if (validation.warnings?.length) {
+          showAlertBanner(`Loaded "${file.name}" with notes: ${validation.warnings.join(" ")}`, "warn", 8e3);
+        }
         const { remoteFailed } = await hydrateProjectImages(gen);
         if (remoteFailed > 0 && state.projectGeneration === gen) {
           setStatus(`Loaded ${activeCount} cards (${remoteFailed} remote URL photo${remoteFailed === 1 ? "" : "s"} could not load — try embedded JSON).`);
         }
       } catch (err) {
-        setStatus(`Could not load JSON: ${err.message || err}`);
+        const msg = err?.message || String(err);
+        showAlertBanner(`Failed reading "${file.name}": ${msg}`, "error");
+        setStatus(`Could not load JSON: ${msg}`);
       } finally {
         e.target.value = "";
       }
@@ -4664,24 +6447,49 @@ ${doc.svg}`], { type: "image/svg+xml" });
     $("mc-export-json")?.addEventListener("click", () => {
       const jsonText = serializeCompanionProject(state.project);
       const slug = String(state.project.name || "ticket-deck").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ticket-deck";
-      deliverExportBlob(new Blob([jsonText], { type: "application/json" }), `${slug}.json`, state.project.name || "Ticket Card Deck JSON", { mode: "save" }).catch((err) => setStatus(`Save JSON failed: ${err.message || err}`));
+      deliverExportBlob(new Blob([jsonText], { type: "application/json" }), `${slug}.json`, state.project.name || "Ticket Card Deck JSON", { mode: "save" }).then(() => {
+        setDirty(false);
+      }).catch((err) => setStatus(`Save JSON failed: ${err.message || err}`));
     });
-    $("mc-png-btn")?.addEventListener("click", () => exportSinglePng("save").catch((err) => setStatus(`PNG failed: ${err.message || err}`)));
-    $("mc-svg-btn")?.addEventListener("click", () => exportSingleSvg().catch((err) => setStatus(`SVG failed: ${err.message || err}`)));
-    $("mc-pdf-btn")?.addEventListener("click", () => exportSinglePdf().catch((err) => setStatus(`PDF failed: ${err.message || err}`)));
+    $("mc-png-btn")?.addEventListener("click", () => {
+      setExportMenuOpen(false);
+      exportSinglePng("save").catch((err) => setStatus(`PNG failed: ${err.message || err}`));
+    });
+    $("mc-svg-btn")?.addEventListener("click", () => {
+      setExportMenuOpen(false);
+      exportSingleSvg().catch((err) => setStatus(`SVG failed: ${err.message || err}`));
+    });
+    $("mc-pdf-btn")?.addEventListener("click", () => {
+      setExportMenuOpen(false);
+      exportSinglePdf().catch((err) => setStatus(`PDF failed: ${err.message || err}`));
+    });
+    $("mc-deck-zip-btn")?.addEventListener("click", () => {
+      setExportMenuOpen(false);
+      exportBatchZip().catch((err) => setStatus(`ZIP failed: ${err?.message || err}`));
+    });
+    $("mc-deck-pdf-btn")?.addEventListener("click", () => {
+      setExportMenuOpen(false);
+      exportBatchPdf().catch((err) => setStatus(`Batch PDF failed: ${err?.message || err}`));
+    });
     $("mc-share-btn")?.addEventListener("click", () => exportSinglePng("share").catch((err) => setStatus(`Share failed: ${err.message || err}`)));
-    $("mc-print-btn")?.addEventListener("click", printSingleCard);
-    const bindVal = (id, fn) => $(id)?.addEventListener("input", (e) => {
-      const { card } = getActiveCard();
-      if (!card) return;
-      fn(card, e.target);
-      commitEdit();
-    });
+    $("mc-print-btn")?.addEventListener("click", openPrintPreviewModal);
+    const bindVal = (id, fn) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener("input", (e) => {
+        const { card } = getActiveCard();
+        if (!card) return;
+        fn(card, e.target);
+        commitEdit("Edit card field", `input:${id}:${state.activeIndex}`);
+      });
+      el.addEventListener("change", () => history.endCoalescing(`input:${id}:${state.activeIndex}`));
+    };
     const bindChange = (id, fn) => $(id)?.addEventListener("change", (e) => {
       const { card } = getActiveCard();
       if (!card) return;
+      history.endCoalescing();
       fn(card, e.target);
-      commitEdit();
+      commitEdit("Update card option");
     });
     bindVal("mc-in-title", (c, el) => {
       c.title = el.value;
@@ -4717,9 +6525,11 @@ ${doc.svg}`], { type: "image/svg+xml" });
     });
     bindVal("mc-in-px", (c, el) => {
       c.px = Number(el.value) || 0;
+      if ($("mc-val-px")) $("mc-val-px").textContent = String(Math.round(c.px));
     });
     bindVal("mc-in-py", (c, el) => {
       c.py = Number(el.value) || 0;
+      if ($("mc-val-py")) $("mc-val-py").textContent = String(Math.round(c.py));
     });
     bindChange("mc-in-photo-filter", (c, el) => {
       c.photoFilter = Number(el.value) || 0;
@@ -4904,12 +6714,15 @@ ${doc.svg}`], { type: "image/svg+xml" });
     });
     bindVal("mc-in-grain", (c, el) => {
       c.grain = Number(el.value);
+      if ($("mc-val-grain")) $("mc-val-grain").textContent = el.value;
     });
     bindVal("mc-in-edge-wear", (c, el) => {
       c.edgeWear = Number(el.value);
+      if ($("mc-val-edgewear")) $("mc-val-edgewear").textContent = el.value;
     });
     bindVal("mc-in-scuffs", (c, el) => {
       c.scuffs = Number(el.value);
+      if ($("mc-val-scuffs")) $("mc-val-scuffs").textContent = el.value;
     });
     bindChange("mc-in-tear", (c, el) => {
       c.tearStyle = Number(el.value) || 0;
@@ -4984,8 +6797,11 @@ ${doc.svg}`], { type: "image/svg+xml" });
       const list = ensureCardExtraStamps(card, state.project.settings);
       const entry = list[idx];
       if (!entry) return;
-      if (field === "r" || field === "scale") entry[field] = Number(e.target.value);
-      else if (field === "color") {
+      if (field === "r" || field === "scale") {
+        entry[field] = Number(e.target.value);
+        const valEl = e.target.closest(".mc-slider-fld")?.querySelector(`[data-xs-val="${field}"]`);
+        if (valEl) valEl.textContent = `${Math.round(entry[field])}${field === "r" ? "°" : "%"}`;
+      } else if (field === "color") {
         entry.color = e.target.value;
         entry.autoColor = false;
       } else entry[field] = e.target.value;
@@ -5015,12 +6831,18 @@ ${doc.svg}`], { type: "image/svg+xml" });
       c.nfcStyle = el.value;
     });
     $("mc-in-card-size")?.addEventListener("change", (e) => {
+      history.endCoalescing();
       state.project.settings.cardSize = e.target.value;
+      setDirty(true);
       renderStage({ structural: true, resetTrack: true });
+      history.record(captureHistorySnapshot(), "Change card format");
       persistLocalCompanionState();
     });
     $("mc-in-bleed")?.addEventListener("change", (e) => {
+      history.endCoalescing();
       state.includeBleed = Boolean(e.target.checked);
+      setDirty(true);
+      history.record(captureHistorySnapshot(), "Toggle print bleed");
       persistLocalCompanionState();
     });
     bindChange("mc-in-punch", (c, el) => {
@@ -5029,13 +6851,18 @@ ${doc.svg}`], { type: "image/svg+xml" });
     $("mc-reset-card")?.addEventListener("click", () => {
       const { card } = getActiveCard();
       if (!card) return;
+      history.endCoalescing();
       CARD_STYLE_OVERRIDE_KEYS.forEach((k) => {
         delete card[k];
       });
+      delete card.accent;
       delete card.stx;
       delete card.borderStyle;
+      delete card.zm;
+      delete card.px;
+      delete card.py;
       syncEditorInputs();
-      commitEdit();
+      commitEdit("Reset card style overrides");
       setStatus("Reset card style overrides to deck defaults.");
     });
   }
@@ -5045,6 +6872,9 @@ ${doc.svg}`], { type: "image/svg+xml" });
     populateEditorSelects();
     bindEvents();
     await loadLocalCompanionState();
+    history.initialize(captureHistorySnapshot());
+    syncHistoryButtons();
+    syncStyleClipboardButtons();
     state.projectGeneration += 1;
     renderStage({ structural: true, resetTrack: true });
     if (!$("mc-editor")?.hidden) syncEditorInputs();

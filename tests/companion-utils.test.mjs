@@ -5,7 +5,8 @@ import {
   ensureCardBorderObject,
   ensureCardExtraStamps,
   parseCompanionProject,
-  serializeCompanionProject
+  serializeCompanionProject,
+  validateCompanionProjectInput
 } from "../js/companion-utils.mjs";
 import { buildProjectPayload } from "../js/export.js";
 import { renderCard, renderCardBack } from "../js/svg-engine.js";
@@ -139,5 +140,70 @@ const reparsed = parseCompanionProject(jsonOut);
 assert.equal(reparsed.cards[0].title, "Deftones");
 assert.equal(reparsed.cards[0].stx, "WHITE PONY");
 assert.equal(reparsed.cards[0].img, SAMPLE_DATA_PNG);
+
+// Unsupported/custom root and card properties survive parse -> serialize round-trips intact
+const withExtras = {
+  ...studioPayload,
+  companionAuthor: "Omkar",
+  cards: [
+    { ...studioPayload.cards[0], customTag: "signed-first-press", playCount: 42 },
+    studioPayload.cards[1]
+  ]
+};
+const extrasRes = validateCompanionProjectInput(JSON.stringify(withExtras));
+assert.equal(extrasRes.ok, true);
+assert.equal(extrasRes.project.companionAuthor, "Omkar");
+assert.equal(extrasRes.project.cards[0].customTag, "signed-first-press");
+assert.equal(extrasRes.project.cards[0].playCount, 42);
+const extrasOut = JSON.parse(serializeCompanionProject(extrasRes.project));
+assert.equal(extrasOut.companionAuthor, "Omkar");
+assert.equal(extrasOut.cards[0].customTag, "signed-first-press");
+assert.equal(extrasOut.cards[0].playCount, 42);
+
+// Validation errors & partial warnings
+assert.equal(validateCompanionProjectInput("{bad json").ok, false);
+assert.equal(validateCompanionProjectInput(JSON.stringify({ cards: [] })).ok, false);
+const partialRes = validateCompanionProjectInput(JSON.stringify({ cards: ["invalid", { name: "Paramore" }] }));
+assert.equal(partialRes.ok, true);
+assert.equal(partialRes.project.cards.length, 1);
+assert.ok(partialRes.warnings.length >= 1);
+
+// New preset themes, stamps, paper patterns, corner hardware, border styles & photo filters render cleanly
+const curatedRes = parseCompanionProject(JSON.stringify({
+  settings: { ...SET0, cardBack: true },
+  cards: [
+    {
+      name: "Museum Edition",
+      theme: "obsidian",
+      border: { style: 22, ornament: "spark" },
+      sk: "crown",
+      stx: "LIMITED",
+      paperPattern: "guilloche",
+      cornerHardware: "hex_nuts",
+      photoFilter: 5,
+      photo: SAMPLE_DATA_PNG
+    },
+    {
+      name: "Stage Night",
+      theme: "solar",
+      border: { style: 19, ornament: "crosshair" },
+      sk: "cassette",
+      stx: "TAPE",
+      paperPattern: "grooves",
+      cornerHardware: "photo_corners",
+      photoFilter: 4,
+      photo: SAMPLE_DATA_PNG
+    }
+  ]
+}));
+assert.equal(curatedRes.cards[0].theme, "obsidian");
+assert.equal(curatedRes.cards[0].paperPattern, "guilloche");
+assert.equal(curatedRes.cards[0].photoFilter, 5);
+assert.equal(curatedRes.cards[1].sk, "cassette");
+assert.equal(curatedRes.cards[1].cornerHardware, "photo_corners");
+const svg0 = buildSingleCardSvg({ card: curatedRes.cards[0], cardIndex: 0, settings: curatedRes.settings, side: "front", fontCss: FONTCSS, renderFront: renderCard, renderBack: renderCardBack });
+const svg1 = buildSingleCardSvg({ card: curatedRes.cards[1], cardIndex: 1, settings: curatedRes.settings, side: "front", fontCss: FONTCSS, renderFront: renderCard, renderBack: renderCardBack });
+assert.ok(!svg0.svg.includes("NaN") && svg0.svg.includes("LIMITED"));
+assert.ok(!svg1.svg.includes("NaN") && svg1.svg.includes("TAPE"));
 
 console.log("companion-utils tests passed.");

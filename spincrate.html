@@ -202,6 +202,20 @@
         </div>
       </div>
 
+      <div class="sc-album-drawer" id="sc-album-drawer" hidden>
+        <div class="sc-album-drawer-head">
+          <div class="sc-album-drawer-meta">
+            <span class="sc-album-badge">ALBUM LP</span>
+            <strong id="sc-album-drawer-label">Side A Tracklist</strong>
+          </div>
+          <div class="sc-album-drawer-nav">
+            <button class="g xs" type="button" id="sc-lp-prev-btn" title="Switch to previous vinyl LP in crate">Prev LP</button>
+            <button class="g xs" type="button" id="sc-lp-next-btn" title="Switch to next vinyl LP in crate">Next LP</button>
+          </div>
+        </div>
+        <div class="sc-album-tracks" id="sc-album-tracks" role="list" aria-label="Album tracks"></div>
+      </div>
+
       <div class="sc-transport" id="sc-transport" data-state="idle">
         <div class="sc-transport-btns">
           <button class="g xs sc-icon-only" type="button" id="sc-prev-btn" disabled title="Previous track (Left arrow)" aria-label="Previous track"><span data-icon="previous"></span></button>
@@ -287,8 +301,8 @@
           <input type="hidden" id="sc-edit-id" value="">
           <div class="sc-form-url-row">
             <label class="sc-field sc-grow">
-              <span>YouTube Music / YouTube Link *</span>
-              <input type="url" id="sc-in-url" required placeholder="https://music.youtube.com/watch?v=...">
+              <span>YouTube Music Track or Album/Playlist Link *</span>
+              <input type="url" id="sc-in-url" required placeholder="https://music.youtube.com/watch?v=... or .../playlist?list=OLAK5uy_...">
             </label>
             <button class="g sm" type="button" id="sc-fetch-yt">Auto-fill</button>
             <button class="g sm" type="button" id="sc-check-embed" title="Verify if YouTube allows inline embed playback">Test Embed</button>
@@ -345,6 +359,7 @@
               <button class="btn accent sm" type="submit" id="sc-submit-btn">Add to Crate</button>
             </div>
           </div>
+          <div class="sc-form-playlist-preview" id="sc-form-playlist-preview" hidden></div>
           <div class="sc-form-status" id="sc-form-status" aria-live="polite"></div>
         </form>
       </div>

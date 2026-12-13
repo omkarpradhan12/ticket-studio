@@ -3,11 +3,38 @@ import { SAMPLE_CARDS, SET0, blankCard } from "./storage.js?v=phase12c-fix3";
 import { BORDER_STYLES } from "./borders.mjs?v=phase12c-fix3";
 import { STAMPS, sanitizeExtraStamps } from "./stamps.mjs?v=phase12c-fix3";
 import { THEMES } from "./themes.js?v=phase12c-fix3";
-import { hexToRgb, hslObjectToHex, normalizeHex as normalizeStyleHex, sanitizeCardStyleOverrides } from "./card-styles.mjs?v=phase12c-fix3";
+import { CARD_STYLE_OVERRIDE_KEYS, hexToRgb, hslObjectToHex, normalizeHex as normalizeStyleHex, sanitizeCardStyleOverrides } from "./card-styles.mjs?v=phase12c-fix3";
 import { abbr, hueOf } from "./svg-engine.js?v=phase12c-fix3";
 import { buildProjectPayload } from "./export.js?v=phase12c-fix3";
 
 export const CARD_WIDTH_UNITS = 170;
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const KNOWN_ROOT_KEYS = new Set(["version", "name", "savedAt", "count", "settings", "cards"]);
+const KNOWN_CARD_KEYS = new Set([
+  "name", "title", "genre", "place", "location", "loc", "year",
+  "abbreviation", "abbr", "code", "h", "s", "accent",
+  "img", "photo", "imgUrl", "photoUrl", "image", "iw", "ih",
+  "zm", "photoZoom", "px", "photoX", "py", "photoY", "corsLimited",
+  "kind", "role", "company", "phone", "email", "website", "address", "qrText",
+  "stampText", "stx", "stampShape", "sk", "borderStyle", "locked",
+  ...Object.keys(blankCard()),
+  ...CARD_STYLE_OVERRIDE_KEYS
+]);
+
+function extractExtraKeys(obj, knownSet) {
+  const extras = {};
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return extras;
+  for (const [k, v] of Object.entries(obj)) {
+    if (FORBIDDEN_KEYS.has(k) || knownSet.has(k) || v === undefined) continue;
+    try {
+      extras[k] = typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v));
+    } catch {
+      // Skip non-serializable values
+    }
+  }
+  return extras;
+}
 
 export function normalizeHex(raw, fallback = "#ff5a36") {
   return normalizeStyleHex(raw, fallback);
@@ -108,8 +135,10 @@ export function normalizeCompanionCard(rawCard, idx = 0, { fallbackSample = fals
   const ih = Number(base.ih);
   const hasDims = Number.isFinite(iw) && iw > 0 && Number.isFinite(ih) && ih > 0;
   const borderStyleRaw = !styleOverrides.border && base.borderStyle !== undefined ? Number(base.borderStyle) : undefined;
+  const unknownCardProps = extractExtraKeys(base, KNOWN_CARD_KEYS);
 
   return {
+    ...unknownCardProps,
     ...blankCard(),
     title,
     genre,
@@ -140,48 +169,94 @@ export function normalizeCompanionCard(rawCard, idx = 0, { fallbackSample = fals
   };
 }
 
-export function parseCompanionProject(rawInput, fallbackName = "Imported Deck") {
-  const data = typeof rawInput === "string" ? JSON.parse(rawInput) : rawInput;
-  if (Array.isArray(data)) {
-    const cards = data.map((c, i) => normalizeCompanionCard(c, i));
-    if (!cards.length) {
-      throw new Error("JSON array does not contain any cards.");
+export function validateCompanionProjectInput(rawInput, fallbackName = "Imported Deck") {
+  const warnings = [];
+  let data;
+  if (typeof rawInput === "string") {
+    const trimmed = rawInput.trim();
+    if (!trimmed) {
+      return { ok: false, error: "File is empty." };
     }
+    try {
+      data = JSON.parse(trimmed);
+    } catch (err) {
+      return { ok: false, error: `Invalid JSON syntax: ${err.message || err}` };
+    }
+  } else {
+    data = rawInput;
+  }
+
+  if (Array.isArray(data)) {
+    const validRaw = data.filter(item => item && typeof item === "object" && !Array.isArray(item));
+    const skipped = data.length - validRaw.length;
+    if (skipped > 0) warnings.push(`Skipped ${skipped} invalid card entr${skipped === 1 ? "y" : "ies"}.`);
+    if (!validRaw.length) {
+      return { ok: false, error: "JSON array does not contain any valid card objects." };
+    }
+    const cards = validRaw.map((c, i) => normalizeCompanionCard(c, i));
     return {
-      version: 1,
-      name: String(fallbackName || "Imported Deck").replace(/\.json$/i, "") || "Imported Deck",
-      savedAt: new Date().toISOString(),
-      count: cards.length,
-      settings: { ...SET0 },
-      cards
+      ok: true,
+      warnings,
+      project: {
+        version: 1,
+        name: String(fallbackName || "Imported Deck").replace(/\.json$/i, "") || "Imported Deck",
+        savedAt: new Date().toISOString(),
+        count: cards.length,
+        settings: { ...SET0 },
+        cards
+      }
     };
   }
+
   if (!data || typeof data !== "object") {
-    throw new Error("Expected a Ticket Card Studio JSON object or array.");
+    return { ok: false, error: "Expected a Ticket Card Studio JSON object or card array." };
   }
-  const rawCards = Array.isArray(data.cards) ? data.cards : [];
-  if (!rawCards.length) {
-    throw new Error("JSON file does not contain any cards.");
+  if (data.cards !== undefined && !Array.isArray(data.cards)) {
+    return { ok: false, error: "Invalid deck format: \"cards\" must be an array." };
   }
-  const rawSettings = data.settings && typeof data.settings === "object" ? data.settings : {};
+  const rawList = Array.isArray(data.cards) ? data.cards : [];
+  const validRaw = rawList.filter(item => item && typeof item === "object" && !Array.isArray(item));
+  const skipped = rawList.length - validRaw.length;
+  if (skipped > 0) warnings.push(`Skipped ${skipped} invalid card entr${skipped === 1 ? "y" : "ies"}.`);
+  if (!validRaw.length) {
+    return { ok: false, error: "JSON file does not contain any valid cards." };
+  }
+  if (data.settings !== undefined && (!data.settings || typeof data.settings !== "object" || Array.isArray(data.settings))) {
+    warnings.push("Ignored invalid deck settings block; restored defaults.");
+  }
+  const rawSettings = data.settings && typeof data.settings === "object" && !Array.isArray(data.settings) ? data.settings : {};
   const settings = { ...SET0, ...rawSettings };
   const safeCount = Number.isFinite(Number(data.count)) && Number(data.count) > 0
-    ? Math.min(rawCards.length, Math.round(Number(data.count)))
-    : rawCards.length;
+    ? Math.min(validRaw.length, Math.round(Number(data.count)))
+    : validRaw.length;
+  const unknownRootProps = extractExtraKeys(data, KNOWN_ROOT_KEYS);
 
   return {
-    version: Number(data.version) || 1,
-    name: String(data.name || settings.sheetTitle || fallbackName || "Ticket Card Deck").trim().replace(/\.json$/i, "") || "Ticket Card Deck",
-    savedAt: String(data.savedAt || new Date().toISOString()),
-    count: safeCount,
-    settings,
-    cards: rawCards.map((c, i) => normalizeCompanionCard(c, i))
+    ok: true,
+    warnings,
+    project: {
+      ...unknownRootProps,
+      version: Number(data.version) || 1,
+      name: String(data.name || settings.sheetTitle || fallbackName || "Ticket Card Deck").trim().replace(/\.json$/i, "") || "Ticket Card Deck",
+      savedAt: String(data.savedAt || new Date().toISOString()),
+      count: safeCount,
+      settings,
+      cards: validRaw.map((c, i) => normalizeCompanionCard(c, i))
+    }
   };
+}
+
+export function parseCompanionProject(rawInput, fallbackName = "Imported Deck") {
+  const res = validateCompanionProjectInput(rawInput, fallbackName);
+  if (!res.ok) {
+    throw new Error(res.error);
+  }
+  return res.project;
 }
 
 /**
  * Serializes companion deck state using Ticket Card Studio's canonical `buildProjectPayload()`
- * format so saved JSONs round-trip seamlessly back into Desktop/Browser Studio AND Companion.
+ * format while preserving any custom/unsupported card or root properties across round-trips.
  */
 export function serializeCompanionProject(project) {
   const safe = project && typeof project === "object" ? project : {};
@@ -207,6 +282,14 @@ export function serializeCompanionProject(project) {
   const payload = buildProjectPayload(settings, preparedCards, count, {
     name: String(safe.name || "Ticket Card Deck"),
     savedAt: new Date().toISOString()
+  });
+
+  const unknownRootProps = extractExtraKeys(safe, KNOWN_ROOT_KEYS);
+  Object.assign(payload, unknownRootProps);
+  payload.cards = payload.cards.map((exportedCard, i) => {
+    const srcCard = preparedCards[i];
+    const extras = extractExtraKeys(srcCard, KNOWN_CARD_KEYS);
+    return Object.keys(extras).length ? { ...extras, ...exportedCard } : exportedCard;
   });
   payload.count = payload.cards.length;
   return JSON.stringify(payload, null, 2);

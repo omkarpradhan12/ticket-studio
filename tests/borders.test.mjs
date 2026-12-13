@@ -11,8 +11,8 @@ import {
   uniquePresetName
 } from "../js/borders.mjs";
 
-// 1. Style catalog continuity: 0..4 preserved, 5..17 appended (15 remains "none")
-assert.equal(BORDER_STYLES.length, 18);
+// 1. Style catalog continuity: 0..4 preserved, 5..23 appended (15 remains "none")
+assert.equal(BORDER_STYLES.length, 24);
 assert.deepEqual(
   BORDER_STYLES.slice(0, 5).map(s => s.key),
   ["double", "thick", "brackets", "dashed", "rounded"]
@@ -20,7 +20,7 @@ assert.deepEqual(
 assert.equal(BORDER_STYLES[15].key, "none");
 assert.deepEqual(
   BORDER_STYLES.slice(16).map(s => s.key),
-  ["lattice", "keyfret"]
+  ["lattice", "keyfret", "deco", "marquee", "circuit", "passport", "bevel", "sawtooth"]
 );
 
 // 2. Exact legacy output for styles 0..4 when unmodified

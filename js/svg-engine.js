@@ -749,7 +749,25 @@ export function renderCard(c0, i, cfg) {
 
   const gradDef = renderGradDef(T, i, CH, resolved.gradientAngle, resolved.gradientSpread, c.h ?? 35, c.s ?? 0.75, resolved.gradEnd, Boolean(customAccent), resolved.gradMode, resolved.gradStops, resolved.gradStopOffsets);
   const waveMarkup = renderWaveOverlay(T, resolved.gradMode, CH, bl, A);
-  const grayDef = design.photoFilter ? `<filter id="np${i}" color-interpolation-filters="sRGB">${design.photoFilter === 2 ? `<feColorMatrix type="matrix" values="0.393 0.769 0.189 0 0 0.349 0.686 0.168 0 0 0.272 0.534 0.131 0 0 0 0 0 1 0"/>` : `<feColorMatrix type="saturate" values="0"/>`}<feComponentTransfer><feFuncR type="linear" slope="1.3" intercept="-.12"/><feFuncG type="linear" slope="1.3" intercept="-.12"/><feFuncB type="linear" slope="1.3" intercept="-.12"/></feComponentTransfer></filter>` : "";
+  let grayDef = "";
+  if (design.photoFilter) {
+    const fId = Number(design.photoFilter);
+    let innerFilter = `<feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="1.3" intercept="-.12"/><feFuncG type="linear" slope="1.3" intercept="-.12"/><feFuncB type="linear" slope="1.3" intercept="-.12"/></feComponentTransfer>`;
+    if (fId === 2) {
+      innerFilter = `<feColorMatrix type="matrix" values="0.393 0.769 0.189 0 0 0.349 0.686 0.168 0 0 0.272 0.534 0.131 0 0 0 0 0 1 0"/><feComponentTransfer><feFuncR type="linear" slope="1.25" intercept="-.10"/><feFuncG type="linear" slope="1.25" intercept="-.10"/><feFuncB type="linear" slope="1.25" intercept="-.10"/></feComponentTransfer>`;
+    } else if (fId === 3) {
+      innerFilter = `<feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="1.85" intercept="-.35"/><feFuncG type="linear" slope="1.85" intercept="-.35"/><feFuncB type="linear" slope="1.85" intercept="-.35"/></feComponentTransfer>`;
+    } else if (fId === 4) {
+      innerFilter = `<feColorMatrix type="saturate" values="0" result="bw"/><feColorMatrix in="bw" type="matrix" values="0.18 0 0 0 0.03 0.48 0 0 0 0.09 0.88 0 0 0 0.22 0 0 0 1 0"/>`;
+    } else if (fId === 5) {
+      const nHex = parseInt(String(A || "#ff5a36").replace("#", ""), 16) || 0;
+      const ar = ((nHex >> 16) & 255) / 255;
+      const ag = ((nHex >> 8) & 255) / 255;
+      const ab = (nHex & 255) / 255;
+      innerFilter = `<feColorMatrix type="saturate" values="0" result="bw"/><feComponentTransfer in="bw"><feFuncR type="table" tableValues="${(ar * 0.38).toFixed(2)} ${Math.min(1, ar * 0.75 + 0.25).toFixed(2)} 1"/><feFuncG type="table" tableValues="${(ag * 0.38).toFixed(2)} ${Math.min(1, ag * 0.75 + 0.25).toFixed(2)} 1"/><feFuncB type="table" tableValues="${(ab * 0.38).toFixed(2)} ${Math.min(1, ab * 0.75 + 0.25).toFixed(2)} 1"/></feComponentTransfer>`;
+    }
+    grayDef = `<filter id="np${i}" color-interpolation-filters="sRGB">${innerFilter}</filter>`;
+  }
   const halftoneDef = design.halftone ? `<pattern id="ht${i}" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="1.2" cy="1.2" r=".6" fill="#000" opacity=".3"/></pattern>` : "";
   const borderDefs = borderRendered.isLegacy ? inkFilter("bd" + i, i + 21, resolved.borderWear) : borderRendered.defs;
 

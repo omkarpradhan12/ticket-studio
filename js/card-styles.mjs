@@ -1,6 +1,11 @@
 // Per-card optional style override schema, sanitization & WCAG contrast helpers
 import { sanitizeBorderPatch } from "./borders.mjs?v=phase12c-fix3";
+import { CORNER_HARDWARE_OPTIONS } from "./corners.mjs?v=phase12c-fix3";
+import { PAPER_PATTERNS } from "./paper-patterns.mjs?v=phase12c-fix3";
 import { sanitizeExtraStamps, sanitizeStampOverride, sanitizeStampStyle } from "./stamps.mjs?v=phase12c-fix3";
+
+const VALID_CORNER_HARDWARE_IDS = new Set(CORNER_HARDWARE_OPTIONS.map(o => o.id));
+const VALID_PAPER_PATTERN_IDS = new Set(PAPER_PATTERNS.map(p => p.id));
 
 export const MAX_CARDS_LIMIT = 300;
 
@@ -294,14 +299,14 @@ export function sanitizeCardStyleOverrides(raw, validThemes = null, validStamps 
   if (raw.scuffRotation !== undefined && Number.isFinite(Number(raw.scuffRotation))) {
     out.scuffRotation = clampInt(raw.scuffRotation, -180, 180, 0);
   }
-  if (typeof raw.paperPattern === "string" && ["none", "wave", "halftone", "hatching", "crosshatch", "linen", "stripes", "grid", "herringbone"].includes(raw.paperPattern)) {
+  if (typeof raw.paperPattern === "string" && VALID_PAPER_PATTERN_IDS.has(raw.paperPattern)) {
     out.paperPattern = raw.paperPattern;
   }
   if (raw.paperPatternOpacity !== undefined && Number.isFinite(Number(raw.paperPatternOpacity))) {
     out.paperPatternOpacity = clampInt(raw.paperPatternOpacity, 0, 100, 24);
   }
   if (raw.photoFilter !== undefined && Number.isFinite(Number(raw.photoFilter))) {
-    out.photoFilter = clampInt(raw.photoFilter, 0, 2, 0);
+    out.photoFilter = clampInt(raw.photoFilter, 0, 5, 0);
   }
   if (raw.halftone !== undefined) out.halftone = Boolean(raw.halftone);
   if (typeof raw.gradMode === "string" && ["linear", "radial", "diagonal", "wave", "top", "bottom"].includes(raw.gradMode)) {
@@ -321,7 +326,7 @@ export function sanitizeCardStyleOverrides(raw, validThemes = null, validStamps 
   if (raw.gradientSpread !== undefined && Number.isFinite(Number(raw.gradientSpread))) {
     out.gradientSpread = clampInt(raw.gradientSpread, 10, 100, 32);
   }
-  if (typeof raw.cornerHardware === "string" && ["bolts", "pins", "staples", "rivets", "none"].includes(raw.cornerHardware.trim().toLowerCase())) {
+  if (typeof raw.cornerHardware === "string" && VALID_CORNER_HARDWARE_IDS.has(raw.cornerHardware.trim().toLowerCase())) {
     out.cornerHardware = raw.cornerHardware.trim().toLowerCase();
   }
   if (raw.doors !== undefined) out.doors = String(raw.doors).slice(0, 48);

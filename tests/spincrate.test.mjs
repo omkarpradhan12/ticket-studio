@@ -4,15 +4,20 @@ import {
   buildMirrorQueries,
   buildYouTubeLinks,
   buildYouTubeMirrorSearchUrl,
+  buildYouTubePlaylistUrl,
+  computeVinylGrooveProgress,
+  computeVinylTrackBands,
   extractSavedBoardCards,
   extractStoredBandNames,
   filterSelectedBands,
   filterVinylRecords,
   formatPlaybackTime,
+  getActiveVinylTrack,
   getAdjacentRecord,
   groupVinylRecords,
   normalizeVinylRecord,
   parseItunesSongs,
+  parseYouTubePlaylistId,
   parseYouTubeVideoId,
   pickMirrorCandidate,
   shuffleArrayCopy
@@ -159,5 +164,46 @@ assert.equal(getAdjacentRecord(sampleRecords, sampleRecords[0].id, 1).id, sample
 assert.equal(getAdjacentRecord(sampleRecords, sampleRecords[0].id, -1).id, sampleRecords[2].id);
 assert.equal(getAdjacentRecord(sampleRecords, sampleRecords[2].id, 1).id, sampleRecords[0].id);
 assert.equal(getAdjacentRecord([], "missing", 1), null);
+
+// Album / playlist URL parsing & multi-track Album LP modeling
+const ytmAlbumUrl = "https://music.youtube.com/playlist?list=OLAK5uy_lraLChzzuPSOpqkgOtCFp3zAi-lGJm0vw&si=1p9BjXNF9b29Ls0_&drli=1";
+assert.equal(parseYouTubePlaylistId(ytmAlbumUrl), "OLAK5uy_lraLChzzuPSOpqkgOtCFp3zAi-lGJm0vw");
+assert.equal(parseYouTubePlaylistId("dQw4w9WgXcQ"), "");
+assert.equal(
+  buildYouTubePlaylistUrl("OLAK5uy_lraLChzzuPSOpqkgOtCFp3zAi-lGJm0vw"),
+  "https://music.youtube.com/playlist?list=OLAK5uy_lraLChzzuPSOpqkgOtCFp3zAi-lGJm0vw"
+);
+
+const albumLp = normalizeVinylRecord({
+  url: ytmAlbumUrl,
+  title: "Saint Asonia",
+  artist: "Saint Asonia",
+  vinylColor: "crimson",
+  currentTrackIndex: 99,
+  tracks: [
+    { videoId: "4C4PRHkA2zo", title: "Better Place", duration: 200 },
+    { videoId: "WduseOsK6lA", title: "Blow Me Wide Open", duration: 200 },
+    { videoId: "badid", title: "Should Be Filtered" }
+  ]
+}, 0);
+assert.equal(albumLp.playlistId, "OLAK5uy_lraLChzzuPSOpqkgOtCFp3zAi-lGJm0vw");
+assert.equal(albumLp.tracks.length, 2);
+assert.equal(albumLp.currentTrackIndex, 1);
+assert.equal(albumLp.videoId, "WduseOsK6lA");
+const activeAlbumTrack = getActiveVinylTrack(albumLp);
+assert.equal(activeAlbumTrack.isAlbum, true);
+assert.equal(activeAlbumTrack.track.videoId, "WduseOsK6lA");
+
+// Groove band weights & needle progression
+const trackBands = computeVinylTrackBands(albumLp);
+assert.equal(trackBands.length, 2);
+assert.equal(trackBands[0].start, 0);
+assert.ok(Math.abs(trackBands[0].end - 0.5) < 1e-6);
+assert.ok(Math.abs(computeVinylGrooveProgress(albumLp, 0, 100, 200) - 0.25) < 1e-6);
+assert.ok(Math.abs(computeVinylGrooveProgress(albumLp, 1, 100, 200) - 0.75) < 1e-6);
+
+// Search matches inner album track titles cleanly when unsealed
+albumLp.revealed = true;
+assert.equal(filterVinylRecords([albumLp], "Blow Me Wide").length, 1);
 
 console.log("spincrate-utils tests passed.");

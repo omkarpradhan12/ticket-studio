@@ -9,7 +9,9 @@ import { STAMPS } from "./stamps.mjs?v=phase12c-fix3";
 import { SAMPLE_CARDS, SET0 } from "./storage.js?v=phase12c-fix3";
 import { renderCard, renderCardBack } from "./svg-engine.js?v=phase12c-fix3";
 import { THEMES, TF, populateThemeSelect } from "./themes.js?v=phase12c-fix3";
-import { CARD_STYLE_OVERRIDE_KEYS } from "./card-styles.mjs?v=phase12c-fix3";
+import { CARD_STYLE_OVERRIDE_KEYS, MAX_CARDS_LIMIT } from "./card-styles.mjs?v=phase12c-fix3";
+import { History } from "./history.mjs?v=phase12c-fix3";
+import { buildZipBlob, planCardZipEntries } from "./zip.mjs?v=phase12c-fix3";
 import {
   buildSingleCardSvg,
   computeCompanionCardLayout,
@@ -17,7 +19,8 @@ import {
   ensureCardBorderObject,
   ensureCardExtraStamps,
   parseCompanionProject,
-  serializeCompanionProject
+  serializeCompanionProject,
+  validateCompanionProjectInput
 } from "./companion-utils.mjs?v=phase12c-fix3";
 
 const $ = id => document.getElementById(id);
@@ -30,9 +33,318 @@ const state = {
   activeIndex: 0,
   flipped: false,
   includeBleed: false,
-  activeTab: "info",
+  activeTab: "content",
+  viewMode: "showcase", // "showcase" | "collection"
+  collectionSearch: "",
+  collectionFilter: "all",
+  collectionSort: "custom",
+  selectMode: false,
+  selectedIndices: [],
+  copiedStyle: null,
+  renderStamp: 0,
+  batchExportBusy: false,
+  isDirty: false,
+  sourceLabel: "Sample Preview",
   projectGeneration: 0
 };
+
+const gridThumbCache = new WeakMap();
+
+const COPYABLE_STYLE_KEYS = Object.freeze([
+  ...new Set([...CARD_STYLE_OVERRIDE_KEYS, "h", "s", "accent", "stx", "borderStyle"])
+]);
+
+const STYLE_RECIPES = Object.freeze({
+  obsidian: {
+    label: "Obsidian Brass",
+    theme: "obsidian",
+    accent: "#d4af37",
+    border: { style: 22, width: 1.4, inset: 2.8, lineGap: 3.8, ornament: "diamond", ornamentSize: 5 },
+    paperPattern: "guilloche",
+    paperPatternOpacity: 20,
+    sk: "crown",
+    cornerHardware: "hex_nuts"
+  },
+  jade: {
+    label: "Emerald Deco",
+    theme: "jade",
+    accent: "#d9b970",
+    border: { style: 18, width: 1.25, inset: 2.8, ornament: "spark", ornamentSize: 5 },
+    paperPattern: "stipple",
+    paperPatternOpacity: 24,
+    sk: "wreath",
+    cornerHardware: "photo_corners"
+  },
+  acid: {
+    label: "Acid Circuit",
+    theme: "acid",
+    accent: "#b7ff2a",
+    border: { style: 20, width: 1.3, inset: 2.8, corner: "chamfered", ornament: "crosshair", ornamentSize: 5 },
+    paperPattern: "diag_rib",
+    paperPatternOpacity: 22,
+    sk: "waveform",
+    cornerHardware: "hex_nuts"
+  },
+  parchment: {
+    label: "Wax Ledger",
+    theme: "parchment",
+    accent: "#9e4028",
+    border: { style: 21, width: 1.2, inset: 3.0, corner: "rounded", ornament: "clover", ornamentSize: 5 },
+    paperPattern: "stipple",
+    paperPatternOpacity: 28,
+    sk: "wax",
+    cornerHardware: "wax_drops"
+  },
+  solar: {
+    label: "Solar Stage",
+    theme: "solar",
+    accent: "#ff9e2c",
+    border: { style: 19, width: 1.35, inset: 2.6, corner: "rounded", ornament: "star", ornamentSize: 5 },
+    paperPattern: "grooves",
+    paperPatternOpacity: 26,
+    sk: "adapter45",
+    cornerHardware: "rivets"
+  },
+  sakura: {
+    label: "Sakura Foil",
+    theme: "sakura",
+    accent: "#c9386b",
+    border: { style: 23, width: 1.2, inset: 3.0, ornament: "spark", ornamentSize: 5 },
+    paperPattern: "stars",
+    paperPatternOpacity: 26,
+    sk: "film",
+    cornerHardware: "photo_corners"
+  }
+});
+
+function cloneSnapshotValue(value) {
+  try {
+    if (typeof structuredClone === "function") return structuredClone(value);
+  } catch {}
+  return JSON.parse(JSON.stringify(value));
+}
+
+function captureHistorySnapshot() {
+  return {
+    project: cloneSnapshotValue(state.project),
+    activeIndex: state.activeIndex,
+    includeBleed: state.includeBleed,
+    isDirty: state.isDirty,
+    sourceLabel: state.sourceLabel
+  };
+}
+
+function syncHistoryButtons() {
+  const undoBtn = $("mc-undo-btn");
+  const redoBtn = $("mc-redo-btn");
+  if (undoBtn) {
+    undoBtn.disabled = !history.canUndo;
+    undoBtn.title = history.canUndo ? `${history.undoLabel} (Ctrl+Z)` : "Nothing to undo";
+  }
+  if (redoBtn) {
+    redoBtn.disabled = !history.canRedo;
+    redoBtn.title = history.canRedo ? `${history.redoLabel} (Ctrl+Y)` : "Nothing to redo";
+  }
+}
+
+const history = new History({ limit: 40, onChange: syncHistoryButtons });
+
+let alertDismissTimer = null;
+function showAlertBanner(message, level = "error", autoHideMs = 0) {
+  const banner = $("mc-alert-banner");
+  const text = $("mc-alert-text");
+  if (!banner || !text) return;
+  clearTimeout(alertDismissTimer);
+  banner.dataset.level = level;
+  text.textContent = String(message || "");
+  banner.hidden = false;
+  if (autoHideMs > 0) {
+    alertDismissTimer = setTimeout(() => {
+      banner.hidden = true;
+    }, autoHideMs);
+  }
+}
+
+function hideAlertBanner() {
+  clearTimeout(alertDismissTimer);
+  const banner = $("mc-alert-banner");
+  if (banner) banner.hidden = true;
+}
+
+let activeConfirmResolver = null;
+function resolveConfirmModal(confirmed) {
+  const modal = $("mc-confirm-modal");
+  if (modal) modal.hidden = true;
+  const resolve = activeConfirmResolver;
+  activeConfirmResolver = null;
+  if (resolve) resolve(Boolean(confirmed));
+}
+
+function confirmAction({
+  title = "Confirm Action",
+  message = "Are you sure?",
+  confirmLabel = "Confirm",
+  danger = false
+} = {}) {
+  const modal = $("mc-confirm-modal");
+  if (!modal) return Promise.resolve(true);
+  if (activeConfirmResolver) resolveConfirmModal(false);
+  if ($("mc-confirm-title")) $("mc-confirm-title").textContent = title;
+  if ($("mc-confirm-msg")) $("mc-confirm-msg").textContent = message;
+  const okBtn = $("mc-confirm-ok");
+  if (okBtn) {
+    okBtn.textContent = confirmLabel;
+    okBtn.className = danger ? "mc-btn mc-btn-danger" : "mc-btn mc-btn-accent";
+  }
+  modal.hidden = false;
+  return new Promise(resolve => {
+    activeConfirmResolver = resolve;
+    okBtn?.focus();
+  });
+}
+
+function syncStyleClipboardButtons() {
+  const ready = Boolean(state.copiedStyle?.props);
+  const hint = ready
+    ? `Paste copied style from "${state.copiedStyle.sourceTitle}" without changing text or photo`
+    : "Copy a card's visual style first";
+  const btn = $("mc-paste-style-btn");
+  if (btn) {
+    btn.disabled = !ready;
+    btn.classList.toggle("is-ready", ready);
+    btn.title = hint;
+  }
+  const bulkBtn = $("mc-bulk-paste-style");
+  if (bulkBtn) {
+    bulkBtn.disabled = !ready || state.selectedIndices.length === 0;
+    bulkBtn.classList.toggle("is-ready", ready && state.selectedIndices.length > 0);
+    bulkBtn.title = hint;
+  }
+}
+
+const SECTION_OVERRIDE_KEYS = Object.freeze({
+  content: ["photoMounts", "photoFilter", "halftone", "doors", "side", "leftMargin", "admitText", "passText"],
+  appearance: ["theme", "palette", "accent", "gradMode", "gradStops", "gradStopOffsets", "gradientAngle", "gradientSpread", "titleFont", "titleScale", "subFont", "subScale", "centerTitle", "yearBadge", "yearBadgeWashed"],
+  decoration: ["border", "borderStyle", "cornerHardware", "paperPattern", "paperPatternOpacity", "grain", "edgeWear", "scuffs", "scuffRotation", "tearStyle", "tearNotches", "sk", "stx", "stampYear", "stampStyle", "stampColor", "stampAuto", "stampSize", "stampWear", "stampPos", "stamp2", "stamp2Pos", "extraStamps", "tape"],
+  production: ["nfc", "nfcStyle", "nfcWithYt", "nfcScale", "punchHole", "vcBadge"]
+});
+
+function hasCardFieldOverride(card, key) {
+  if (!card) return false;
+  if (key === "zm") return Number.isFinite(Number(card.zm)) && Math.abs(Number(card.zm) - 1) > 0.001;
+  if (key === "px" || key === "py") return Math.abs(Number(card[key]) || 0) > 0;
+  const v = card[key];
+  if (v === undefined || v === null || v === "") return false;
+  if (Array.isArray(v)) return v.length > 0;
+  return true;
+}
+
+function getSectionOverrideCount(card, section) {
+  if (!card) return 0;
+  const keys = SECTION_OVERRIDE_KEYS[section] || [];
+  let count = 0;
+  for (const key of keys) {
+    if (hasCardFieldOverride(card, key)) count += 1;
+  }
+  if (section === "content") {
+    if (hasCardFieldOverride(card, "zm")) count += 1;
+    if (hasCardFieldOverride(card, "px")) count += 1;
+    if (hasCardFieldOverride(card, "py")) count += 1;
+  }
+  return count;
+}
+
+function updateSectionOverrideIndicators() {
+  const { card } = getActiveCard();
+  let total = 0;
+  Object.keys(SECTION_OVERRIDE_KEYS).forEach(sec => {
+    const count = getSectionOverrideCount(card, sec);
+    total += count;
+    const dot = document.querySelector(`[data-mc-tab-dot="${sec}"]`);
+    if (dot) dot.hidden = count === 0;
+    const badge = document.querySelector(`[data-mc-sec-badge="${sec}"]`);
+    if (badge) {
+      badge.hidden = count === 0;
+      if (count > 0) badge.textContent = count === 1 ? "1 Override" : `${count} Overrides`;
+    }
+    const resetBtn = document.querySelector(`[data-mc-reset-section="${sec}"]`);
+    if (resetBtn) resetBtn.disabled = count === 0;
+  });
+  const headerPill = $("mc-edit-override-pill");
+  if (headerPill) {
+    headerPill.hidden = total === 0;
+    if (total > 0) headerPill.textContent = total === 1 ? "1 Custom Override" : `${total} Overrides`;
+  }
+  document.querySelectorAll("[data-mc-override-key]").forEach(el => {
+    const key = el.dataset.mcOverrideKey;
+    const active = hasCardFieldOverride(card, key);
+    el.dataset.mcOverridden = active ? "true" : "false";
+  });
+}
+
+function setActiveEditorTab(tabName) {
+  const aliases = {
+    info: "content",
+    theme: "appearance",
+    borders: "decoration",
+    stamps: "decoration",
+    back: "production"
+  };
+  const target = aliases[tabName] || (SECTION_OVERRIDE_KEYS[tabName] ? tabName : "content");
+  state.activeTab = target;
+  document.querySelectorAll("[data-mc-tab]").forEach(btn => {
+    const active = btn.dataset.mcTab === target;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll("[data-mc-panel]").forEach(panel => {
+    panel.hidden = panel.dataset.mcPanel !== target;
+  });
+}
+
+function setDirty(dirty) {
+  state.isDirty = Boolean(dirty);
+  if ($("mc-dirty-badge")) $("mc-dirty-badge").hidden = !state.isDirty;
+  if ($("mc-export-json")) $("mc-export-json").classList.toggle("is-dirty", state.isDirty);
+}
+
+function setExportMenuOpen(open) {
+  const menu = $("mc-export-menu");
+  const btn = $("mc-export-menu-btn");
+  if (!menu || !btn) return;
+  const isOpen = Boolean(open);
+  if (isOpen) {
+    const selCount = state.selectedIndices.length;
+    const totalCount = getActiveCards().length;
+    if ($("mc-batch-export-label")) {
+      $("mc-batch-export-label").textContent = selCount ? `Selection (${selCount})` : `Whole Deck (${totalCount})`;
+    }
+    if ($("mc-deck-zip-sub")) {
+      $("mc-deck-zip-sub").textContent = selCount ? `${selCount} selected card PNGs` : `All ${totalCount} cards at 300 DPI`;
+    }
+    if ($("mc-deck-pdf-sub")) {
+      $("mc-deck-pdf-sub").textContent = selCount ? `${selCount} selected card PDF` : `All ${totalCount} cards 300 DPI PDF`;
+    }
+  }
+  menu.hidden = !isOpen;
+  btn.setAttribute("aria-expanded", String(isOpen));
+  btn.classList.toggle("is-active", isOpen);
+}
+
+function setEditorOpen(open) {
+  const editor = $("mc-editor");
+  const btn = $("mc-edit-btn");
+  if (!editor) return;
+  editor.hidden = !open;
+  if (btn) {
+    btn.classList.toggle("is-active", open);
+    btn.setAttribute("aria-expanded", String(open));
+  }
+  if (open) {
+    setActiveEditorTab(state.activeTab);
+    syncEditorInputs();
+  }
+}
 
 function isNativeCapacitor() {
   return Boolean(typeof window !== "undefined" && window.Capacitor?.isNativePlatform?.());
@@ -85,7 +397,10 @@ async function persistLocalCompanionState() {
   const payload = {
     project: state.project,
     activeIndex: state.activeIndex,
-    includeBleed: state.includeBleed
+    includeBleed: state.includeBleed,
+    isDirty: state.isDirty,
+    sourceLabel: state.sourceLabel,
+    savedAtMs: Date.now()
   };
   try {
     await companionIdbOp("readwrite", st => st.put(payload, COMPANION_STORAGE_KEY));
@@ -118,9 +433,19 @@ async function loadLocalCompanionState() {
   }
   try {
     if (raw && typeof raw === "object" && raw.project) {
-      state.project = parseCompanionProject(raw.project, raw.project.name || "Saved Companion Deck");
+      const check = validateCompanionProjectInput(raw.project, raw.project.name || "Saved Companion Deck");
+      if (!check.ok) {
+        showAlertBanner(`Could not restore previous local session (${check.error}). Loaded sample deck instead.`, "warn");
+        return;
+      }
+      state.project = check.project;
       state.activeIndex = Math.max(0, Math.min(getActiveCards().length - 1, Number(raw.activeIndex) || 0));
       state.includeBleed = Boolean(raw.includeBleed);
+      state.sourceLabel = String(raw.sourceLabel || "Local Session");
+      setDirty(Boolean(raw.isDirty));
+      if (raw.isDirty) {
+        showAlertBanner(`Recovered unsaved local changes for "${state.project.name || "Deck"}".`, "info", 7000);
+      }
     }
   } catch {
     // Keep clean sample deck on parse error
@@ -498,21 +823,24 @@ function renderStage({ structural = true, moveDir = 0, resetTrack = false, refre
   const accentHex = hslToHex(card);
 
   if ($("mc-stage-glow")) {
-    $("mc-stage-glow").style.setProperty("--mc-glow", `${accentHex}38`);
+    $("mc-stage-glow").style.setProperty("--mc-glow", `${accentHex}2a`);
   }
   if ($("mc-deck-name")) $("mc-deck-name").textContent = state.project.name || "Trading Card Binder";
-  if ($("mc-deck-meta")) $("mc-deck-meta").textContent = `${list.length} active card${list.length === 1 ? "" : "s"} · ${lay.cardSize}`;
+  if ($("mc-deck-count")) $("mc-deck-count").textContent = `${list.length} card${list.length === 1 ? "" : "s"}`;
+  if ($("mc-deck-meta")) $("mc-deck-meta").textContent = `${lay.cardSize} · ${state.sourceLabel}`;
   if ($("mc-index-pill")) $("mc-index-pill").textContent = `${index + 1} / ${list.length}`;
   if ($("mc-card-label")) $("mc-card-label").textContent = card.title || `Card #${index + 1}`;
   if ($("mc-card-subline")) $("mc-card-subline").textContent = `${themeName} · ${card.stx || settings.stamp || "Stamp"}`;
 
   if ($("mc-prev-card")) $("mc-prev-card").disabled = list.length <= 1;
   if ($("mc-next-card")) $("mc-next-card").disabled = list.length <= 1;
+  if ($("mc-del-card-btn")) $("mc-del-card-btn").disabled = list.length <= 1;
 
   if (structural || resetTrack) {
     const dots = $("mc-pager-dots");
     if (dots) {
       dots.replaceChildren();
+      dots.hidden = state.viewMode !== "showcase" || list.length > 24;
       list.forEach((cItem, i) => {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -524,11 +852,334 @@ function renderStage({ structural = true, moveDir = 0, resetTrack = false, refre
       });
     }
   }
+
+  if (state.viewMode === "collection") {
+    renderCollectionGrid();
+  }
+}
+
+function getCardCategory(card, settings = state.project.settings, lay = computeCompanionCardLayout(settings)) {
+  if (card?.kind === "visiting" || lay.isVisiting) return "visiting";
+  if (card?.kind === "album") return "album";
+  return "ticket";
+}
+
+function getFilteredSortedCards() {
+  const list = getActiveCards();
+  const settings = state.project.settings || {};
+  const lay = computeCompanionCardLayout(settings);
+  const tokens = String(state.collectionSearch || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const filterType = String(state.collectionFilter || "all");
+  const sortMode = String(state.collectionSort || "custom");
+
+  const matches = [];
+  list.forEach((card, idx) => {
+    const category = getCardCategory(card, settings, lay);
+    if (filterType !== "all" && category !== filterType) return;
+    if (tokens.length) {
+      const hay = [card.title, card.genre, card.loc, card.code, card.year, card.theme, card.role, card.company, card.stx]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!tokens.every(t => hay.includes(t))) return;
+    }
+    matches.push({ card, idx, category });
+  });
+
+  if (sortMode === "title-asc") {
+    matches.sort((a, b) => String(a.card.title || "").localeCompare(String(b.card.title || "")) || a.idx - b.idx);
+  } else if (sortMode === "title-desc") {
+    matches.sort((a, b) => String(b.card.title || "").localeCompare(String(a.card.title || "")) || a.idx - b.idx);
+  } else if (sortMode === "type") {
+    matches.sort((a, b) => a.category.localeCompare(b.category) || String(a.card.title || "").localeCompare(String(b.card.title || "")) || a.idx - b.idx);
+  }
+  return { matches, total: list.length, hasFilter: Boolean(tokens.length || filterType !== "all") };
+}
+
+function syncCollectionBulkBar() {
+  const list = getActiveCards();
+  const validSet = new Set();
+  state.selectedIndices.forEach(i => {
+    if (Number.isInteger(i) && i >= 0 && i < list.length) validSet.add(i);
+  });
+  state.selectedIndices = [...validSet].sort((a, b) => a - b);
+  const count = state.selectedIndices.length;
+
+  const view = $("mc-collection-view");
+  if (view) view.dataset.selectMode = state.selectMode ? "true" : "false";
+  const toggleBtn = $("mc-select-mode-btn");
+  if (toggleBtn) {
+    toggleBtn.classList.toggle("is-active", state.selectMode);
+    toggleBtn.setAttribute("aria-pressed", String(state.selectMode));
+  }
+  const bulkBar = $("mc-bulk-bar");
+  if (bulkBar) bulkBar.hidden = !state.selectMode && count === 0;
+  if ($("mc-bulk-count")) $("mc-bulk-count").textContent = `${count} selected`;
+  if ($("mc-bulk-clear")) $("mc-bulk-clear").disabled = count === 0;
+  if ($("mc-bulk-dup")) $("mc-bulk-dup").disabled = count === 0;
+  if ($("mc-bulk-del")) $("mc-bulk-del").disabled = count === 0 || count >= list.length;
+  syncStyleClipboardButtons();
+}
+
+function syncGridSelectionDom() {
+  const selectedSet = new Set(state.selectedIndices);
+  document.querySelectorAll("#mc-collection-grid [data-mc-grid-idx]").forEach(tile => {
+    const idx = Number(tile.dataset.mcGridIdx);
+    const isSelected = selectedSet.has(idx);
+    tile.classList.toggle("is-selected", isSelected);
+    const check = tile.querySelector("[data-mc-select-idx]");
+    if (check) check.setAttribute("aria-checked", String(isSelected));
+  });
+}
+
+function toggleCardSelection(idx) {
+  const list = getActiveCards();
+  if (!Number.isInteger(idx) || idx < 0 || idx >= list.length) return;
+  const set = new Set(state.selectedIndices);
+  if (set.has(idx)) set.delete(idx);
+  else set.add(idx);
+  state.selectedIndices = [...set].sort((a, b) => a - b);
+  syncCollectionBulkBar();
+  syncGridSelectionDom();
+}
+
+function renderCollectionGrid() {
+  const grid = $("mc-collection-grid");
+  if (!grid) return;
+  const settings = state.project.settings || {};
+  const lay = computeCompanionCardLayout(settings);
+  const { matches, total, hasFilter } = getFilteredSortedCards();
+  const selectedSet = new Set(state.selectedIndices);
+
+  syncCollectionBulkBar();
+
+  if ($("mc-collection-count")) {
+    $("mc-collection-count").textContent = hasFilter
+      ? `${matches.length} / ${total} matching`
+      : `${total} card${total === 1 ? "" : "s"}`;
+  }
+
+  grid.replaceChildren();
+  if (!matches.length) {
+    grid.innerHTML = `<div class="mc-collection-empty">No cards match the current search or filter.</div>`;
+    return;
+  }
+
+  matches.forEach(({ card, idx }) => {
+    const isSelected = selectedSet.has(idx);
+    const tile = document.createElement("div");
+    tile.className = `mc-grid-card${idx === state.activeIndex ? " is-active" : ""}${isSelected ? " is-selected" : ""}`;
+    tile.dataset.mcGridIdx = String(idx);
+    tile.setAttribute("role", "listitem");
+    tile.tabIndex = 0;
+    tile.style.setProperty("--mc-aspect", `${lay.CW} / ${lay.CH}`);
+
+    const cacheKey = `${idx}|${card.theme || settings.style || ""}|${settings.cardSize || ""}|${settings.bleedMm || 0}|${state.renderStamp}`;
+    const cached = gridThumbCache.get(card);
+    let frontSvg;
+    if (cached && cached.key === cacheKey) {
+      frontSvg = cached.svg;
+    } else {
+      frontSvg = buildSingleCardSvg({
+        card,
+        cardIndex: idx,
+        settings,
+        side: "front",
+        includeBleed: false,
+        fontCss: FONTCSS,
+        renderFront: renderCard,
+        renderBack: renderCardBack
+      }).svg;
+      gridThumbCache.set(card, { key: cacheKey, svg: frontSvg });
+    }
+    const themeKey = card.theme && THEMES[card.theme] ? card.theme : (settings.style || "cream");
+    const themeLabel = THEMES[themeKey]?.n || themeKey;
+    const subParts = [card.genre || card.role, themeLabel].filter(Boolean).join(" · ");
+
+    tile.innerHTML = `
+      <span class="mc-grid-check" data-mc-select-idx="${idx}" role="checkbox" aria-checked="${isSelected ? "true" : "false"}" title="Select card #${idx + 1}">✓</span>
+      <div class="mc-grid-thumb">${frontSvg}</div>
+      <div class="mc-grid-meta">
+        <div class="mc-grid-meta-top">
+          <strong>${escapeHtml(card.title || `Card #${idx + 1}`)}</strong>
+          <span class="mc-grid-num">#${idx + 1}</span>
+        </div>
+        <span class="mc-grid-sub">${escapeHtml(subParts || "Trading Card")}</span>
+      </div>`;
+    grid.append(tile);
+  });
+}
+
+function undoLastChange() {
+  const res = history.undo();
+  if (!res?.snapshot) return;
+  const snap = res.snapshot;
+  state.project = cloneSnapshotValue(snap.project);
+  state.renderStamp += 1;
+  state.activeIndex = Math.max(0, Math.min(getActiveCards().length - 1, Number(snap.activeIndex) || 0));
+  state.includeBleed = Boolean(snap.includeBleed);
+  state.sourceLabel = String(snap.sourceLabel || state.sourceLabel);
+  state.selectedIndices = [];
+  setDirty(Boolean(snap.isDirty));
+  renderStage({ structural: true, resetTrack: true });
+  if (!$("mc-editor")?.hidden) syncEditorInputs();
+  persistLocalCompanionState();
+  setStatus(`Undid: ${res.label}`);
+}
+
+function redoLastChange() {
+  const res = history.redo();
+  if (!res?.snapshot) return;
+  const snap = res.snapshot;
+  state.project = cloneSnapshotValue(snap.project);
+  state.renderStamp += 1;
+  state.activeIndex = Math.max(0, Math.min(getActiveCards().length - 1, Number(snap.activeIndex) || 0));
+  state.includeBleed = Boolean(snap.includeBleed);
+  state.sourceLabel = String(snap.sourceLabel || state.sourceLabel);
+  state.selectedIndices = [];
+  setDirty(Boolean(snap.isDirty));
+  renderStage({ structural: true, resetTrack: true });
+  if (!$("mc-editor")?.hidden) syncEditorInputs();
+  persistLocalCompanionState();
+  setStatus(`Redid: ${res.label}`);
+}
+
+function copyActiveCardStyle() {
+  const { card, index } = getActiveCard();
+  if (!card) return;
+  const props = {};
+  COPYABLE_STYLE_KEYS.forEach(key => {
+    if (card[key] !== undefined) props[key] = cloneSnapshotValue(card[key]);
+  });
+  const sourceTitle = card.title || `Card #${index + 1}`;
+  state.copiedStyle = { sourceTitle, props };
+  syncStyleClipboardButtons();
+  setStatus(`Copied style from "${sourceTitle}" (theme, colors, typography, borders, paper & stamps).`);
+}
+
+function applyCopiedStyleToIndices(indices, label = "Paste style") {
+  if (!state.copiedStyle?.props) {
+    setStatus("Copy a card style first before pasting.");
+    return;
+  }
+  const cards = getActiveCards();
+  const valid = indices.filter(i => Number.isInteger(i) && i >= 0 && i < cards.length);
+  if (!valid.length) return;
+
+  history.endCoalescing();
+  state.renderStamp += 1;
+  valid.forEach(idx => {
+    const target = cards[idx];
+    COPYABLE_STYLE_KEYS.forEach(key => { delete target[key]; });
+    Object.entries(state.copiedStyle.props).forEach(([key, val]) => {
+      target[key] = cloneSnapshotValue(val);
+    });
+  });
+
+  if (valid.length > 1 || valid[0] === state.activeIndex) {
+    renderStage({ structural: state.viewMode === "collection", refreshAllVisible: true });
+  } else {
+    renderStage({ structural: true, refreshAllVisible: true });
+  }
+  setDirty(true);
+  if (!$("mc-editor")?.hidden) syncEditorInputs();
+  history.record(captureHistorySnapshot(), label);
+  persistLocalCompanionState();
+  setStatus(`Applied "${state.copiedStyle.sourceTitle}" style to ${valid.length} card${valid.length === 1 ? "" : "s"} (kept original text & photos).`);
+}
+
+function duplicateCardsAtIndices(indices) {
+  const cards = Array.isArray(state.project.cards) ? state.project.cards : [];
+  const valid = [...new Set(indices)].filter(i => Number.isInteger(i) && i >= 0 && i < cards.length).sort((a, b) => a - b);
+  if (!valid.length) return;
+  if (cards.length + valid.length > MAX_CARDS_LIMIT) {
+    showAlertBanner(`Deck limit is ${MAX_CARDS_LIMIT} cards — cannot duplicate ${valid.length} card(s).`, "warn");
+    return;
+  }
+
+  history.endCoalescing();
+  const clones = valid.map(i => {
+    const copy = cloneSnapshotValue(cards[i]);
+    copy.title = copy.title ? `${copy.title} (Copy)` : `Card #${i + 1} (Copy)`;
+    return copy;
+  });
+  const insertPos = valid[valid.length - 1] + 1;
+  state.project.cards.splice(insertPos, 0, ...clones);
+  state.project.count = state.project.cards.length;
+  state.renderStamp += 1;
+  state.activeIndex = insertPos;
+  state.flipped = false;
+  state.selectedIndices = [];
+  setDirty(true);
+  renderStage({ structural: true, resetTrack: true });
+  if (!$("mc-editor")?.hidden) syncEditorInputs();
+  history.record(captureHistorySnapshot(), clones.length === 1 ? "Duplicate card" : `Duplicate ${clones.length} cards`);
+  persistLocalCompanionState();
+  setStatus(`Duplicated ${clones.length} card${clones.length === 1 ? "" : "s"} into deck (${state.project.cards.length} total).`);
+}
+
+async function deleteCardsAtIndices(indices) {
+  const cards = getActiveCards();
+  const valid = [...new Set(indices)].filter(i => Number.isInteger(i) && i >= 0 && i < cards.length).sort((a, b) => a - b);
+  if (!valid.length) return;
+  if (valid.length >= cards.length) {
+    showAlertBanner("At least 1 card must remain in the deck.", "warn");
+    setStatus("Cannot delete all cards.");
+    return;
+  }
+
+  const label = valid.length === 1
+    ? `"${cards[valid[0]].title || `Card #${valid[0] + 1}`}"`
+    : `${valid.length} selected cards`;
+  const confirmed = await confirmAction({
+    title: valid.length === 1 ? "Delete Card?" : "Delete Selected Cards?",
+    message: `Remove ${label} from this deck? You can still reverse this with Undo.`,
+    confirmLabel: "Delete",
+    danger: true
+  });
+  if (!confirmed) return;
+
+  history.endCoalescing();
+  const delSet = new Set(valid);
+  state.project.cards = state.project.cards.filter((_, i) => !delSet.has(i));
+  state.project.count = state.project.cards.length;
+  state.renderStamp += 1;
+  state.activeIndex = Math.max(0, Math.min(state.project.cards.length - 1, state.activeIndex));
+  state.flipped = false;
+  state.selectedIndices = [];
+  setDirty(true);
+  renderStage({ structural: true, resetTrack: true });
+  if (!$("mc-editor")?.hidden) syncEditorInputs();
+  history.record(captureHistorySnapshot(), valid.length === 1 ? "Delete card" : `Delete ${valid.length} cards`);
+  persistLocalCompanionState();
+  setStatus(`Removed ${label} (${state.project.cards.length} remaining).`);
+}
+
+function setViewMode(mode = "showcase") {
+  state.viewMode = mode === "collection" ? "collection" : "showcase";
+  const isCollection = state.viewMode === "collection";
+  if ($("mc-stage")) $("mc-stage").dataset.mcView = state.viewMode;
+  if ($("mc-showcase-view")) $("mc-showcase-view").hidden = isCollection;
+  if ($("mc-collection-view")) $("mc-collection-view").hidden = !isCollection;
+  if ($("mc-pager-dots")) {
+    $("mc-pager-dots").hidden = isCollection || getActiveCards().length > 24;
+  }
+  document.querySelectorAll("[data-mc-view-btn]").forEach(btn => {
+    const active = btn.dataset.mcViewBtn === state.viewMode;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  if (isCollection) {
+    renderCollectionGrid();
+  } else {
+    renderStage({ structural: true, refreshAllVisible: true });
+  }
 }
 
 function selectCard(idx, explicitDir = 0) {
   const list = getActiveCards();
   if (!list.length) return;
+  history.endCoalescing();
   const prevIdx = state.activeIndex;
   const wrapped = ((idx % list.length) + list.length) % list.length;
   let moveDir = explicitDir;
@@ -610,8 +1261,8 @@ function renderExtraStampsEditor() {
         <label class="mc-fld"><span>Text</span><input type="text" data-xs-field="text" data-xs-idx="${idx}" value="${escapeHtml(xs.text || "")}"></label>
         <label class="mc-fld"><span>Shape</span><select data-xs-field="shape" data-xs-idx="${idx}">${shapeOpts}</select></label>
         <label class="mc-fld"><span>Year</span><input type="text" data-xs-field="year" data-xs-idx="${idx}" value="${escapeHtml(xs.year || "")}"></label>
-        <label class="mc-fld"><span>Rotation (${Math.round(xs.r || 0)}°)</span><input type="range" min="-60" max="60" step="2" data-xs-field="r" data-xs-idx="${idx}" value="${Number(xs.r) || 0}"></label>
-        <label class="mc-fld"><span>Scale (${Math.round(xs.scale || 85)}%)</span><input type="range" min="40" max="180" step="5" data-xs-field="scale" data-xs-idx="${idx}" value="${Number(xs.scale) || 85}"></label>
+        <label class="mc-fld mc-slider-fld"><span class="mc-slider-top"><span>Rotation</span><strong class="mc-slider-val" data-xs-val="r">${Math.round(xs.r || 0)}°</strong></span><input type="range" min="-60" max="60" step="2" data-xs-field="r" data-xs-idx="${idx}" value="${Number(xs.r) || 0}"></label>
+        <label class="mc-fld mc-slider-fld"><span class="mc-slider-top"><span>Scale</span><strong class="mc-slider-val" data-xs-val="scale">${Math.round(xs.scale || 85)}%</strong></span><input type="range" min="40" max="180" step="5" data-xs-field="scale" data-xs-idx="${idx}" value="${Number(xs.scale) || 85}"></label>
         <label class="mc-fld"><span>Color</span><input type="color" data-xs-field="color" data-xs-idx="${idx}" value="${xs.color || "#d9322f"}"></label>
       </div>`;
     item.querySelector(`select[data-xs-idx="${idx}"]`).value = xs.shape || "rect";
@@ -649,7 +1300,9 @@ function syncEditorInputs() {
     $("mc-in-photo-url").value = card.imgUrl || (String(card.img || "").startsWith("http") ? card.img : "");
   }
   $("mc-in-px").value = String(card.px || 0);
+  if ($("mc-val-px")) $("mc-val-px").textContent = String(Math.round(card.px || 0));
   $("mc-in-py").value = String(card.py || 0);
+  if ($("mc-val-py")) $("mc-val-py").textContent = String(Math.round(card.py || 0));
   $("mc-in-photo-filter").value = String(card.photoFilter ?? settings.photoFilter ?? 0);
   const mounts = Array.isArray(card.photoMounts) && card.photoMounts.length ? card.photoMounts : (settings.photoMounts || [0]);
   $("mc-in-mount").value = String(mounts[0] ?? 0);
@@ -694,9 +1347,15 @@ function syncEditorInputs() {
   const ppOp = card.paperPatternOpacity ?? settings.paperPatternOpacity ?? 24;
   $("mc-in-paper-op").value = String(ppOp);
   $("mc-val-ppop").textContent = String(ppOp);
-  $("mc-in-grain").value = String(card.grain ?? settings.grain ?? 0);
-  $("mc-in-edge-wear").value = String(card.edgeWear ?? settings.edgeWear ?? 0);
-  $("mc-in-scuffs").value = String(card.scuffs ?? settings.scuffs ?? 0);
+  const grainVal = card.grain ?? settings.grain ?? 0;
+  $("mc-in-grain").value = String(grainVal);
+  if ($("mc-val-grain")) $("mc-val-grain").textContent = String(grainVal);
+  const edgeVal = card.edgeWear ?? settings.edgeWear ?? 0;
+  $("mc-in-edge-wear").value = String(edgeVal);
+  if ($("mc-val-edgewear")) $("mc-val-edgewear").textContent = String(edgeVal);
+  const scuffVal = card.scuffs ?? settings.scuffs ?? 0;
+  $("mc-in-scuffs").value = String(scuffVal);
+  if ($("mc-val-scuffs")) $("mc-val-scuffs").textContent = String(scuffVal);
   $("mc-in-tear").value = String(card.tearStyle ?? settings.tearStyle ?? 0);
 
   $("mc-in-stamp-shape").value = card.sk || settings.stampShape || "round";
@@ -729,10 +1388,15 @@ function syncEditorInputs() {
   $("mc-in-card-size").value = settings.cardSize || "ticket";
   $("mc-in-bleed").checked = Boolean(state.includeBleed);
   $("mc-in-punch").checked = card.punchHole !== undefined ? Boolean(card.punchHole) : Boolean(settings.punchHole);
+  updateSectionOverrideIndicators();
 }
 
-function commitEdit() {
+function commitEdit(label = "Edit card", coalesceKey = null) {
+  state.renderStamp += 1;
+  setDirty(true);
+  updateSectionOverrideIndicators();
   renderStage({ structural: false });
+  history.record(captureHistorySnapshot(), label, coalesceKey);
   persistLocalCompanionState();
 }
 
@@ -832,6 +1496,252 @@ async function exportSinglePdf() {
   await deliverExportBlob(blob, `${slug}_card.pdf`, `${card.title || "Card"} PDF`);
 }
 
+function getBatchTargetIndices() {
+  const list = getActiveCards();
+  if (state.selectedIndices.length) {
+    return state.selectedIndices.filter(i => Number.isInteger(i) && i >= 0 && i < list.length);
+  }
+  return list.map((_, i) => i);
+}
+
+function getPrintPlanItems(scope = "active", sidesMode = "both") {
+  const list = getActiveCards();
+  const settings = state.project.settings || {};
+  let indices = [state.activeIndex];
+  if (scope === "selected" && state.selectedIndices.length) {
+    indices = state.selectedIndices.filter(i => i >= 0 && i < list.length);
+  } else if (scope === "deck") {
+    indices = list.map((_, i) => i);
+  }
+  const sides = sidesMode === "both"
+    ? (settings.cardBack ? ["front", "back"] : ["front"])
+    : (sidesMode === "back" ? ["back"] : ["front"]);
+
+  const items = [];
+  indices.forEach(idx => {
+    const card = list[idx];
+    if (!card) return;
+    sides.forEach(side => {
+      const doc = buildSingleCardSvg({
+        card,
+        cardIndex: idx,
+        settings: { ...settings, cardBack: true },
+        side,
+        includeBleed: state.includeBleed,
+        fontCss: FONTCSS,
+        renderFront: renderCard,
+        renderBack: renderCardBack
+      });
+      items.push({
+        idx,
+        side,
+        title: card.title || `Card #${idx + 1}`,
+        doc
+      });
+    });
+  });
+  return items;
+}
+
+function renderPrintPreviewSheet() {
+  const previewEl = $("mc-print-preview-sheet");
+  const specEl = $("mc-print-spec");
+  if (!previewEl) return [];
+  const scope = $("mc-print-scope")?.value || "active";
+  const sides = $("mc-print-sides")?.value || "both";
+  const items = getPrintPlanItems(scope, sides);
+
+  previewEl.replaceChildren();
+  items.forEach(({ title, side, idx, doc }) => {
+    const tile = document.createElement("div");
+    tile.className = "mc-print-tile";
+    tile.innerHTML = `
+      <div class="mc-print-tile-frame" data-bleed="${state.includeBleed ? "true" : "false"}">${doc.svg}</div>
+      <span class="mc-print-tile-label">#${idx + 1} ${escapeHtml(title)} (${side})</span>`;
+    previewEl.append(tile);
+  });
+
+  if (specEl) {
+    const first = items[0]?.doc;
+    const dims = first ? `${first.mmW.toFixed(1)} × ${first.mmH.toFixed(1)} mm` : "";
+    const bleedNote = state.includeBleed ? " (+3mm bleed)" : "";
+    specEl.textContent = `${dims}${bleedNote} · ${items.length} sheet slot${items.length === 1 ? "" : "s"}`;
+  }
+  return items;
+}
+
+function openPrintPreviewModal() {
+  const modal = $("mc-print-modal");
+  if (!modal) {
+    printSingleCard();
+    return;
+  }
+  const settings = state.project.settings || {};
+  const scopeSel = $("mc-print-scope");
+  if (scopeSel) {
+    const selOpt = scopeSel.querySelector('option[value="selected"]');
+    if (selOpt) {
+      selOpt.disabled = state.selectedIndices.length === 0;
+      selOpt.textContent = state.selectedIndices.length ? `Selected Cards (${state.selectedIndices.length})` : "Selected Cards (none)";
+    }
+    const deckOpt = scopeSel.querySelector('option[value="deck"]');
+    if (deckOpt) deckOpt.textContent = `Whole Deck (${getActiveCards().length})`;
+    if (state.selectedIndices.length > 0 && state.viewMode === "collection") {
+      scopeSel.value = "selected";
+    } else if (scopeSel.value === "selected" && state.selectedIndices.length === 0) {
+      scopeSel.value = "active";
+    }
+  }
+  const sidesSel = $("mc-print-sides");
+  if (sidesSel) {
+    const bothOpt = sidesSel.querySelector('option[value="both"]');
+    if (bothOpt) {
+      bothOpt.textContent = settings.cardBack ? "Front & Back" : "Front Only (Back disabled)";
+    }
+  }
+  if ($("mc-print-bleed")) $("mc-print-bleed").checked = Boolean(state.includeBleed);
+  renderPrintPreviewSheet();
+  modal.hidden = false;
+  $("mc-print-now")?.focus();
+}
+
+function closePrintPreviewModal() {
+  const modal = $("mc-print-modal");
+  if (modal) modal.hidden = true;
+  $("mc-print-btn")?.focus();
+}
+
+function printCurrentPreviewSheet() {
+  const sheet = $("mc-print-sheet");
+  if (!sheet) return;
+  const items = renderPrintPreviewSheet();
+  if (!items.length) return;
+  sheet.innerHTML = items.map(item => item.doc.svg).join("");
+  window.print();
+}
+
+async function exportBatchPdf(indices = getBatchTargetIndices(), sidesMode = "auto") {
+  if (state.batchExportBusy) return;
+  const J = window.jspdf && window.jspdf.jsPDF;
+  if (!J) {
+    showAlertBanner("Offline jsPDF library is unavailable — use SVG or Batch ZIP PNG export.", "warn");
+    setStatus("Offline jsPDF missing.");
+    return;
+  }
+  const cards = getActiveCards();
+  const settings = state.project.settings || {};
+  const validIndices = indices.filter(i => i >= 0 && i < cards.length);
+  if (!validIndices.length) return;
+
+  const sides = sidesMode === "auto"
+    ? (settings.cardBack ? ["front", "back"] : ["front"])
+    : (sidesMode === "both" ? (settings.cardBack ? ["front", "back"] : ["front"]) : [sidesMode]);
+
+  const docs = [];
+  validIndices.forEach(idx => {
+    const card = cards[idx];
+    sides.forEach(side => {
+      docs.push(buildSingleCardSvg({
+        card,
+        cardIndex: idx,
+        settings: { ...settings, cardBack: true },
+        side,
+        includeBleed: state.includeBleed,
+        fontCss: FONTCSS,
+        renderFront: renderCard,
+        renderBack: renderCardBack
+      }));
+    });
+  });
+  if (!docs.length) return;
+
+  state.batchExportBusy = true;
+  $("mc-stage")?.setAttribute("aria-busy", "true");
+  try {
+    const firstDoc = docs[0];
+    const pdf = new J({
+      unit: "pt",
+      format: [firstDoc.ptW, firstDoc.ptH],
+      orientation: firstDoc.ptW > firstDoc.ptH ? "landscape" : "portrait"
+    });
+    for (let i = 0; i < docs.length; i++) {
+      setStatus(`Rendering PDF page ${i + 1}/${docs.length}…`);
+      const d = docs[i];
+      const canvas = await rasterizeSvg(d.svg, d.pxW, d.pxH);
+      if (i > 0) pdf.addPage([d.ptW, d.ptH], d.ptW > d.ptH ? "landscape" : "portrait");
+      pdf.addImage(canvas.toDataURL("image/jpeg", 0.93), "JPEG", 0, 0, d.ptW, d.ptH);
+    }
+    const slug = String(state.project.name || "ticket-deck").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ticket-deck";
+    const suffix = validIndices.length === 1 ? `card_${validIndices[0] + 1}` : `${validIndices.length}cards`;
+    await deliverExportBlob(pdf.output("blob"), `${slug}_${suffix}.pdf`, `${state.project.name || "Deck"} Print PDF`);
+  } catch (err) {
+    showAlertBanner(`Batch PDF export failed: ${err?.message || err}`, "error");
+    setStatus(`Batch PDF failed: ${err?.message || err}`);
+  } finally {
+    state.batchExportBusy = false;
+    $("mc-stage")?.removeAttribute("aria-busy");
+  }
+}
+
+async function exportBatchZip(indices = getBatchTargetIndices()) {
+  if (state.batchExportBusy) return;
+  const list = getActiveCards();
+  const validIndices = indices.filter(i => i >= 0 && i < list.length);
+  if (!validIndices.length) return;
+  const batchCards = validIndices.map(i => list[i]);
+  const settings = state.project.settings || {};
+  const lay = computeCompanionCardLayout(settings);
+  const bleedMm = state.includeBleed ? (Number(settings.bleedMm ?? 3) || 3) : 0;
+
+  const plan = planCardZipEntries({
+    cards: batchCards,
+    count: batchCards.length,
+    cfg: settings,
+    layout: lay,
+    cardSize: lay.cardSize,
+    orientation: lay.orientation,
+    themes: THEMES,
+    bleedMm,
+    includeBacks: Boolean(settings.cardBack),
+    cardWidthUnits: lay.CW,
+    fontCss: FONTCSS,
+    renderFront: renderCard,
+    renderBack: renderCardBack
+  });
+  if (!plan.items.length) {
+    setStatus("No cards to package into ZIP.");
+    return;
+  }
+
+  state.batchExportBusy = true;
+  $("mc-stage")?.setAttribute("aria-busy", "true");
+  try {
+    const zipEntries = [];
+    for (let i = 0; i < plan.items.length; i++) {
+      const item = plan.items[i];
+      setStatus(`Rendering ZIP ${i + 1}/${plan.items.length}: ${item.path}…`);
+      const canvas = await rasterizeSvg(item.svg, plan.pxW, plan.pxH);
+      const pngBytes = await new Promise((res, rej) => {
+        canvas.toBlob(async blob => {
+          if (!blob) return rej(new Error("Canvas tainted by external CORS image"));
+          res(new Uint8Array(await blob.arrayBuffer()));
+        }, "image/png");
+      });
+      zipEntries.push({ name: item.path, data: pngBytes });
+    }
+    const zipBlob = buildZipBlob(zipEntries);
+    const slug = String(state.project.name || "ticket-deck").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ticket-deck";
+    await deliverExportBlob(zipBlob, `${slug}_cards_300dpi.zip`, `${state.project.name || "Deck"} PNG Archive`);
+    setStatus(`Saved ${zipEntries.length} card PNGs (${plan.pxW}×${plan.pxH}px) to ZIP.`);
+  } catch (err) {
+    showAlertBanner(`ZIP export failed: ${err?.message || err}`, "error");
+    setStatus(`ZIP export failed: ${err?.message || err}`);
+  } finally {
+    state.batchExportBusy = false;
+    $("mc-stage")?.removeAttribute("aria-busy");
+  }
+}
+
 function printSingleCard() {
   const { card, index } = getActiveCard();
   if (!card) return;
@@ -864,13 +1774,164 @@ function bindEvents() {
     $("mc-share-btn").hidden = !shareSupported;
   }
 
+  document.querySelectorAll("[data-mc-view-btn]").forEach(btn => {
+    btn.addEventListener("click", () => setViewMode(btn.dataset.mcViewBtn));
+  });
+
+  $("mc-alert-close")?.addEventListener("click", hideAlertBanner);
+  $("mc-confirm-cancel")?.addEventListener("click", () => resolveConfirmModal(false));
+  $("mc-confirm-ok")?.addEventListener("click", () => resolveConfirmModal(true));
+  $("mc-confirm-modal")?.addEventListener("click", e => {
+    if (e.target === $("mc-confirm-modal")) resolveConfirmModal(false);
+  });
+
+  $("mc-print-close")?.addEventListener("click", closePrintPreviewModal);
+  $("mc-print-modal")?.addEventListener("click", e => {
+    if (e.target === $("mc-print-modal")) closePrintPreviewModal();
+  });
+  $("mc-print-scope")?.addEventListener("change", renderPrintPreviewSheet);
+  $("mc-print-sides")?.addEventListener("change", renderPrintPreviewSheet);
+  $("mc-print-bleed")?.addEventListener("change", e => {
+    state.includeBleed = Boolean(e.target.checked);
+    if ($("mc-in-bleed")) $("mc-in-bleed").checked = state.includeBleed;
+    setDirty(true);
+    renderPrintPreviewSheet();
+    persistLocalCompanionState();
+  });
+  $("mc-print-now")?.addEventListener("click", printCurrentPreviewSheet);
+  $("mc-print-save-pdf")?.addEventListener("click", () => {
+    const scope = $("mc-print-scope")?.value || "active";
+    const sides = $("mc-print-sides")?.value || "both";
+    const list = getActiveCards();
+    const indices = scope === "selected" && state.selectedIndices.length
+      ? state.selectedIndices
+      : (scope === "deck" ? list.map((_, i) => i) : [state.activeIndex]);
+    exportBatchPdf(indices, sides);
+  });
+
+  $("mc-undo-btn")?.addEventListener("click", undoLastChange);
+  $("mc-redo-btn")?.addEventListener("click", redoLastChange);
+  $("mc-copy-style-btn")?.addEventListener("click", copyActiveCardStyle);
+  $("mc-paste-style-btn")?.addEventListener("click", () => applyCopiedStyleToIndices([state.activeIndex], "Paste style to card"));
+  $("mc-dup-card-btn")?.addEventListener("click", () => duplicateCardsAtIndices([state.activeIndex]));
+  $("mc-del-card-btn")?.addEventListener("click", () => deleteCardsAtIndices([state.activeIndex]));
+
+  $("mc-collection-search")?.addEventListener("input", e => {
+    state.collectionSearch = String(e.target.value || "");
+    renderCollectionGrid();
+  });
+  $("mc-collection-filter")?.addEventListener("change", e => {
+    state.collectionFilter = String(e.target.value || "all");
+    renderCollectionGrid();
+  });
+  $("mc-collection-sort")?.addEventListener("change", e => {
+    state.collectionSort = String(e.target.value || "custom");
+    renderCollectionGrid();
+  });
+  $("mc-select-mode-btn")?.addEventListener("click", () => {
+    state.selectMode = !state.selectMode;
+    syncCollectionBulkBar();
+  });
+
+  $("mc-bulk-all")?.addEventListener("click", () => {
+    const { matches } = getFilteredSortedCards();
+    state.selectedIndices = matches.map(m => m.idx);
+    syncCollectionBulkBar();
+    syncGridSelectionDom();
+  });
+  $("mc-bulk-clear")?.addEventListener("click", () => {
+    state.selectedIndices = [];
+    state.selectMode = false;
+    syncCollectionBulkBar();
+    syncGridSelectionDom();
+  });
+  $("mc-bulk-paste-style")?.addEventListener("click", () => {
+    applyCopiedStyleToIndices(state.selectedIndices, `Paste style to ${state.selectedIndices.length} cards`);
+  });
+  $("mc-bulk-dup")?.addEventListener("click", () => {
+    duplicateCardsAtIndices(state.selectedIndices);
+  });
+  $("mc-bulk-del")?.addEventListener("click", () => {
+    deleteCardsAtIndices(state.selectedIndices);
+  });
+
+  const handleGridActivate = (target, forceSelectToggle = false) => {
+    const check = target.closest("[data-mc-select-idx]");
+    if (check) {
+      const idx = Number(check.dataset.mcSelectIdx);
+      toggleCardSelection(idx);
+      return;
+    }
+    const tile = target.closest("[data-mc-grid-idx]");
+    if (!tile) return;
+    const idx = Number(tile.dataset.mcGridIdx);
+    if (!Number.isInteger(idx)) return;
+    if (forceSelectToggle || state.selectMode) {
+      toggleCardSelection(idx);
+      return;
+    }
+    selectCard(idx);
+    setViewMode("showcase");
+  };
+
+  $("mc-collection-grid")?.addEventListener("click", e => {
+    handleGridActivate(e.target, e.ctrlKey || e.metaKey);
+  });
+  $("mc-collection-grid")?.addEventListener("keydown", e => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const tile = e.target.closest("[data-mc-grid-idx]");
+    if (!tile) return;
+    e.preventDefault();
+    handleGridActivate(tile, e.key === " " || state.selectMode);
+  });
+
+  $("mc-export-menu-btn")?.addEventListener("click", e => {
+    e.stopPropagation();
+    const menu = $("mc-export-menu");
+    setExportMenuOpen(Boolean(menu?.hidden));
+  });
+
+  document.addEventListener("click", e => {
+    if (!e.target.closest(".mc-export-anchor")) {
+      setExportMenuOpen(false);
+    }
+  });
+
   $("mc-prev-card")?.addEventListener("click", () => selectCard(state.activeIndex - 1, -1));
   $("mc-next-card")?.addEventListener("click", () => selectCard(state.activeIndex + 1, 1));
   document.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      if (activeConfirmResolver) {
+        resolveConfirmModal(false);
+        return;
+      }
+      if ($("mc-print-modal") && !$("mc-print-modal").hidden) {
+        closePrintPreviewModal();
+        return;
+      }
+      setExportMenuOpen(false);
+    }
+    const mod = e.ctrlKey || e.metaKey;
     const tag = e.target?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    if (e.key === "ArrowLeft") selectCard(state.activeIndex - 1, -1);
-    else if (e.key === "ArrowRight") selectCard(state.activeIndex + 1, 1);
+    const editingField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    if (mod && !editingField) {
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undoLastChange();
+        return;
+      }
+      if (k === "y" || (k === "z" && e.shiftKey)) {
+        e.preventDefault();
+        redoLastChange();
+        return;
+      }
+    }
+    if (editingField) return;
+    if (state.viewMode === "showcase") {
+      if (e.key === "ArrowLeft") selectCard(state.activeIndex - 1, -1);
+      else if (e.key === "ArrowRight") selectCard(state.activeIndex + 1, 1);
+    }
   });
   $("mc-flip-btn")?.addEventListener("click", () => {
     state.flipped = !state.flipped;
@@ -880,25 +1941,56 @@ function bindEvents() {
   $("mc-edit-btn")?.addEventListener("click", () => {
     const editor = $("mc-editor");
     if (!editor) return;
-    editor.hidden = !editor.hidden;
-    if (!editor.hidden) syncEditorInputs();
+    setEditorOpen(Boolean(editor.hidden));
   });
-  $("mc-close-editor")?.addEventListener("click", () => {
-    if ($("mc-editor")) $("mc-editor").hidden = true;
-  });
+  $("mc-close-editor")?.addEventListener("click", () => setEditorOpen(false));
 
   document.querySelectorAll("[data-mc-tab]").forEach(btn => {
     btn.addEventListener("click", () => {
-      const target = btn.dataset.mcTab;
-      state.activeTab = target;
-      document.querySelectorAll("[data-mc-tab]").forEach(b => {
-        const active = b.dataset.mcTab === target;
-        b.classList.toggle("is-active", active);
-        b.setAttribute("aria-selected", String(active));
-      });
-      document.querySelectorAll("[data-mc-panel]").forEach(p => {
-        p.hidden = p.dataset.mcPanel !== target;
-      });
+      setActiveEditorTab(btn.dataset.mcTab);
+    });
+  });
+
+  document.querySelectorAll("[data-mc-reset-section]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const section = btn.dataset.mcResetSection;
+      const keys = SECTION_OVERRIDE_KEYS[section];
+      const { card } = getActiveCard();
+      if (!card || !keys) return;
+      history.endCoalescing();
+      keys.forEach(k => { delete card[k]; });
+      if (section === "content") {
+        delete card.zm;
+        delete card.px;
+        delete card.py;
+      }
+      syncEditorInputs();
+      const label = section.charAt(0).toUpperCase() + section.slice(1);
+      commitEdit(`Reset ${label} overrides`);
+      setStatus(`Reset ${label} overrides for this card.`);
+    });
+  });
+
+  document.querySelectorAll("[data-mc-recipe]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const recipe = STYLE_RECIPES[btn.dataset.mcRecipe];
+      const { card } = getActiveCard();
+      if (!card || !recipe) return;
+      history.endCoalescing();
+      card.theme = recipe.theme;
+      const hs = hexToHS(recipe.accent);
+      card.accent = hs.accent || recipe.accent;
+      card.h = hs.h;
+      card.s = hs.s;
+      card.border = ensureCardBorderObject({ ...card, border: { ...recipe.border } }, state.project.settings);
+      card.borderStyle = recipe.border.style;
+      card.paperPattern = recipe.paperPattern;
+      card.paperPatternOpacity = recipe.paperPatternOpacity;
+      card.sk = recipe.sk;
+      card.cornerHardware = recipe.cornerHardware;
+      syncEditorInputs();
+      commitEdit(`Apply ${recipe.label} recipe`);
+      setStatus(`Applied ${recipe.label} recipe to card.`);
     });
   });
 
@@ -995,29 +2087,57 @@ function bindEvents() {
   });
 
   // Import & Save JSON
-  $("mc-import-btn")?.addEventListener("click", () => $("mc-import-file")?.click());
+  $("mc-import-btn")?.addEventListener("click", async () => {
+    if (state.isDirty) {
+      const ok = await confirmAction({
+        title: "Replace Unsaved Deck?",
+        message: `You have unsaved changes in "${state.project.name || "this deck"}". Opening another JSON file will discard those changes unless you save JSON first.`,
+        confirmLabel: "Open JSON",
+        danger: true
+      });
+      if (!ok) return;
+    }
+    $("mc-import-file")?.click();
+  });
   $("mc-import-file")?.addEventListener("change", async e => {
     const file = e.target.files?.[0];
     if (!file) return;
+    hideAlertBanner();
     try {
       const text = await file.text();
+      const validation = validateCompanionProjectInput(text, file.name);
+      if (!validation.ok) {
+        showAlertBanner(`Could not open "${file.name}": ${validation.error}`, "error");
+        setStatus(`Invalid JSON: ${validation.error}`);
+        return;
+      }
       state.projectGeneration += 1;
       const gen = state.projectGeneration;
-      state.project = parseCompanionProject(text, file.name);
+      state.project = validation.project;
       state.activeIndex = 0;
       state.flipped = false;
+      state.selectedIndices = [];
+      state.selectMode = false;
+      state.sourceLabel = file.name;
+      setDirty(false);
       renderStage({ structural: true, resetTrack: true });
       if (!$("mc-editor")?.hidden) syncEditorInputs();
+      history.initialize(captureHistorySnapshot());
       persistLocalCompanionState();
       const activeCount = getActiveCards().length;
       const withPhotos = getActiveCards().filter(c => c.img || c.imgUrl).length;
       setStatus(`Loaded ${activeCount} cards${withPhotos ? ` (${withPhotos} with photos)` : ""} from ${file.name}`);
+      if (validation.warnings?.length) {
+        showAlertBanner(`Loaded "${file.name}" with notes: ${validation.warnings.join(" ")}`, "warn", 8000);
+      }
       const { remoteFailed } = await hydrateProjectImages(gen);
       if (remoteFailed > 0 && state.projectGeneration === gen) {
         setStatus(`Loaded ${activeCount} cards (${remoteFailed} remote URL photo${remoteFailed === 1 ? "" : "s"} could not load — try embedded JSON).`);
       }
     } catch (err) {
-      setStatus(`Could not load JSON: ${err.message || err}`);
+      const msg = err?.message || String(err);
+      showAlertBanner(`Failed reading "${file.name}": ${msg}`, "error");
+      setStatus(`Could not load JSON: ${msg}`);
     } finally {
       e.target.value = "";
     }
@@ -1027,27 +2147,51 @@ function bindEvents() {
     const jsonText = serializeCompanionProject(state.project);
     const slug = String(state.project.name || "ticket-deck").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ticket-deck";
     deliverExportBlob(new Blob([jsonText], { type: "application/json" }), `${slug}.json`, state.project.name || "Ticket Card Deck JSON", { mode: "save" })
+      .then(() => { setDirty(false); })
       .catch(err => setStatus(`Save JSON failed: ${err.message || err}`));
   });
 
-  $("mc-png-btn")?.addEventListener("click", () => exportSinglePng("save").catch(err => setStatus(`PNG failed: ${err.message || err}`)));
-  $("mc-svg-btn")?.addEventListener("click", () => exportSingleSvg().catch(err => setStatus(`SVG failed: ${err.message || err}`)));
-  $("mc-pdf-btn")?.addEventListener("click", () => exportSinglePdf().catch(err => setStatus(`PDF failed: ${err.message || err}`)));
+  $("mc-png-btn")?.addEventListener("click", () => {
+    setExportMenuOpen(false);
+    exportSinglePng("save").catch(err => setStatus(`PNG failed: ${err.message || err}`));
+  });
+  $("mc-svg-btn")?.addEventListener("click", () => {
+    setExportMenuOpen(false);
+    exportSingleSvg().catch(err => setStatus(`SVG failed: ${err.message || err}`));
+  });
+  $("mc-pdf-btn")?.addEventListener("click", () => {
+    setExportMenuOpen(false);
+    exportSinglePdf().catch(err => setStatus(`PDF failed: ${err.message || err}`));
+  });
+  $("mc-deck-zip-btn")?.addEventListener("click", () => {
+    setExportMenuOpen(false);
+    exportBatchZip().catch(err => setStatus(`ZIP failed: ${err?.message || err}`));
+  });
+  $("mc-deck-pdf-btn")?.addEventListener("click", () => {
+    setExportMenuOpen(false);
+    exportBatchPdf().catch(err => setStatus(`Batch PDF failed: ${err?.message || err}`));
+  });
   $("mc-share-btn")?.addEventListener("click", () => exportSinglePng("share").catch(err => setStatus(`Share failed: ${err.message || err}`)));
-  $("mc-print-btn")?.addEventListener("click", printSingleCard);
+  $("mc-print-btn")?.addEventListener("click", openPrintPreviewModal);
 
   // Bind Editor Field Mutations cleanly onto Active Card
-  const bindVal = (id, fn) => $(id)?.addEventListener("input", e => {
-    const { card } = getActiveCard();
-    if (!card) return;
-    fn(card, e.target);
-    commitEdit();
-  });
+  const bindVal = (id, fn) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", e => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      fn(card, e.target);
+      commitEdit("Edit card field", `input:${id}:${state.activeIndex}`);
+    });
+    el.addEventListener("change", () => history.endCoalescing(`input:${id}:${state.activeIndex}`));
+  };
   const bindChange = (id, fn) => $(id)?.addEventListener("change", e => {
     const { card } = getActiveCard();
     if (!card) return;
+    history.endCoalescing();
     fn(card, e.target);
-    commitEdit();
+    commitEdit("Update card option");
   });
 
   bindVal("mc-in-title", (c, el) => { c.title = el.value; });
@@ -1072,8 +2216,8 @@ function bindEvents() {
   bindVal("mc-in-address", (c, el) => { c.address = el.value; });
 
   bindVal("mc-in-zm", (c, el) => { c.zm = Number(el.value) || 1; $("mc-val-zm").textContent = `${c.zm.toFixed(2)}×`; });
-  bindVal("mc-in-px", (c, el) => { c.px = Number(el.value) || 0; });
-  bindVal("mc-in-py", (c, el) => { c.py = Number(el.value) || 0; });
+  bindVal("mc-in-px", (c, el) => { c.px = Number(el.value) || 0; if ($("mc-val-px")) $("mc-val-px").textContent = String(Math.round(c.px)); });
+  bindVal("mc-in-py", (c, el) => { c.py = Number(el.value) || 0; if ($("mc-val-py")) $("mc-val-py").textContent = String(Math.round(c.py)); });
   bindChange("mc-in-photo-filter", (c, el) => { c.photoFilter = Number(el.value) || 0; });
   bindChange("mc-in-mount", (c, el) => { c.photoMounts = [Number(el.value) || 0]; });
   bindChange("mc-in-halftone", (c, el) => { c.halftone = Boolean(el.checked); });
@@ -1205,9 +2349,9 @@ function bindEvents() {
   bindChange("mc-in-corner-hw", (c, el) => { c.cornerHardware = el.value; });
   bindChange("mc-in-paper-pat", (c, el) => { c.paperPattern = el.value; });
   bindVal("mc-in-paper-op", (c, el) => { c.paperPatternOpacity = Number(el.value); $("mc-val-ppop").textContent = el.value; });
-  bindVal("mc-in-grain", (c, el) => { c.grain = Number(el.value); });
-  bindVal("mc-in-edge-wear", (c, el) => { c.edgeWear = Number(el.value); });
-  bindVal("mc-in-scuffs", (c, el) => { c.scuffs = Number(el.value); });
+  bindVal("mc-in-grain", (c, el) => { c.grain = Number(el.value); if ($("mc-val-grain")) $("mc-val-grain").textContent = el.value; });
+  bindVal("mc-in-edge-wear", (c, el) => { c.edgeWear = Number(el.value); if ($("mc-val-edgewear")) $("mc-val-edgewear").textContent = el.value; });
+  bindVal("mc-in-scuffs", (c, el) => { c.scuffs = Number(el.value); if ($("mc-val-scuffs")) $("mc-val-scuffs").textContent = el.value; });
   bindChange("mc-in-tear", (c, el) => { c.tearStyle = Number(el.value) || 0; });
 
   // Stamps tab
@@ -1261,8 +2405,11 @@ function bindEvents() {
     const list = ensureCardExtraStamps(card, state.project.settings);
     const entry = list[idx];
     if (!entry) return;
-    if (field === "r" || field === "scale") entry[field] = Number(e.target.value);
-    else if (field === "color") { entry.color = e.target.value; entry.autoColor = false; }
+    if (field === "r" || field === "scale") {
+      entry[field] = Number(e.target.value);
+      const valEl = e.target.closest(".mc-slider-fld")?.querySelector(`[data-xs-val="${field}"]`);
+      if (valEl) valEl.textContent = `${Math.round(entry[field])}${field === "r" ? "°" : "%"}`;
+    } else if (field === "color") { entry.color = e.target.value; entry.autoColor = false; }
     else entry[field] = e.target.value;
     card.extraStamps = list;
     commitEdit();
@@ -1289,12 +2436,18 @@ function bindEvents() {
   bindChange("mc-in-nfc", (c, el) => { c.nfc = Boolean(el.checked); });
   bindChange("mc-in-nfc-style", (c, el) => { c.nfcStyle = el.value; });
   $("mc-in-card-size")?.addEventListener("change", e => {
+    history.endCoalescing();
     state.project.settings.cardSize = e.target.value;
+    setDirty(true);
     renderStage({ structural: true, resetTrack: true });
+    history.record(captureHistorySnapshot(), "Change card format");
     persistLocalCompanionState();
   });
   $("mc-in-bleed")?.addEventListener("change", e => {
+    history.endCoalescing();
     state.includeBleed = Boolean(e.target.checked);
+    setDirty(true);
+    history.record(captureHistorySnapshot(), "Toggle print bleed");
     persistLocalCompanionState();
   });
   bindChange("mc-in-punch", (c, el) => { c.punchHole = Boolean(el.checked); });
@@ -1302,11 +2455,16 @@ function bindEvents() {
   $("mc-reset-card")?.addEventListener("click", () => {
     const { card } = getActiveCard();
     if (!card) return;
+    history.endCoalescing();
     CARD_STYLE_OVERRIDE_KEYS.forEach(k => { delete card[k]; });
+    delete card.accent;
     delete card.stx;
     delete card.borderStyle;
+    delete card.zm;
+    delete card.px;
+    delete card.py;
     syncEditorInputs();
-    commitEdit();
+    commitEdit("Reset card style overrides");
     setStatus("Reset card style overrides to deck defaults.");
   });
 }
@@ -1317,6 +2475,9 @@ async function init() {
   populateEditorSelects();
   bindEvents();
   await loadLocalCompanionState();
+  history.initialize(captureHistorySnapshot());
+  syncHistoryButtons();
+  syncStyleClipboardButtons();
   state.projectGeneration += 1;
   renderStage({ structural: true, resetTrack: true });
   if (!$("mc-editor")?.hidden) syncEditorInputs();

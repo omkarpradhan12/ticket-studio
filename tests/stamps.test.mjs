@@ -80,9 +80,9 @@ import {
 
 // 6. Stamp shapes (owner catalog + mixed + none) & swatch rendering
 {
-  assert.equal(SKINDS.length, 34);
-  assert.equal(STAMP_OPTIONS.length, 36);
-  for (const key of ["vinyl", "pick", "octagon", "banner", "badge", "bolt", "spotify", "ytmusic", "clef"]) {
+  assert.equal(SKINDS.length, 42);
+  assert.equal(STAMP_OPTIONS.length, 44);
+  for (const key of ["vinyl", "pick", "octagon", "banner", "badge", "bolt", "spotify", "ytmusic", "clef", "cassette", "adapter45", "crown", "wreath", "waveform", "mic", "film", "ticketdiag"]) {
     assert.ok(STAMPS[key], `missing stamp shape ${key}`);
   }
   const vinylSvg = renderStampMarkup({ shapeKey: "vinyl", text: "LIVE", year: "2026" });

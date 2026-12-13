@@ -20,6 +20,40 @@ export const VINYL_COLORS = Object.freeze({
 });
 
 const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const YT_PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{10,120}$/;
+
+/** Extract a YouTube / YouTube Music playlist or album ID (`list=...`) from URL or raw ID. */
+export function parseYouTubePlaylistId(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return "";
+  if (!/[/:?#&]/.test(raw) && YT_PLAYLIST_ID_RE.test(raw) && !YT_ID_RE.test(raw)) {
+    return raw;
+  }
+
+  let normalized = raw;
+  if (!/^https?:\/\//i.test(normalized)) {
+    normalized = `https://${normalized}`;
+  }
+
+  let url;
+  try {
+    url = new URL(normalized);
+  } catch {
+    return "";
+  }
+
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "youtu.be" || host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
+    const listId = String(url.searchParams.get("list") || "").trim();
+    if (YT_PLAYLIST_ID_RE.test(listId)) return listId;
+  }
+  return "";
+}
+
+export function buildYouTubePlaylistUrl(playlistId) {
+  const pid = String(playlistId || "").trim();
+  return YT_PLAYLIST_ID_RE.test(pid) ? `https://music.youtube.com/playlist?list=${encodeURIComponent(pid)}` : "";
+}
 
 /** Extract an 11-char YouTube video ID from music.youtube.com, youtube.com, youtu.be, or raw ID. */
 export function parseYouTubeVideoId(input) {
@@ -92,9 +126,40 @@ export function buildMirrorQueries(artist, title) {
   ];
 }
 
+export function normalizeVinylTrack(raw = {}, index = 0, fallbackArtist = "") {
+  const rawUrl = String(raw.url || raw.musicUrl || raw.videoId || "").trim();
+  const videoId = parseYouTubeVideoId(rawUrl || raw.id || "");
+  const links = buildYouTubeLinks(videoId);
+  const cleanArtist = String(raw.artist || fallbackArtist || "").replace(/\s*-\s*Topic$/i, "").trim() || "Unknown Artist";
+  return {
+    videoId,
+    url: links.musicUrl || rawUrl,
+    title: String(raw.title || "").trim() || `Track ${index + 1}`,
+    artist: cleanArtist,
+    duration: Math.max(0, Math.round(Number(raw.duration) || 0)),
+    thumbUrl: sanitizeCoverUrl(raw.thumbUrl || raw.coverUrl, links.thumbUrl),
+    trackNumber: Math.max(1, Math.round(Number(raw.trackNumber) || (index + 1))),
+    embedStatus: ["ok", "blocked"].includes(raw.embedStatus) ? raw.embedStatus : "",
+    blockedIds: Array.isArray(raw.blockedIds)
+      ? [...new Set(raw.blockedIds.map(v => String(v || "").trim()).filter(v => YT_ID_RE.test(v)))]
+      : []
+  };
+}
+
 export function normalizeVinylRecord(raw = {}, index = 0) {
   const rawUrl = String(raw.url || raw.videoId || "").trim();
-  const videoId = parseYouTubeVideoId(rawUrl || raw.id || "");
+  const playlistId = parseYouTubePlaylistId(raw.playlistId || rawUrl);
+  const rawTracks = Array.isArray(raw.tracks) ? raw.tracks : [];
+  const baseArtist = String(raw.artist || "").trim();
+  const tracks = rawTracks
+    .map((tr, i) => normalizeVinylTrack(tr, i, baseArtist))
+    .filter(tr => Boolean(tr.videoId));
+
+  let trackIndex = tracks.length
+    ? Math.max(0, Math.min(tracks.length - 1, Math.round(Number(raw.currentTrackIndex) || 0)))
+    : 0;
+  const activeTrack = tracks[trackIndex] || null;
+  const videoId = parseYouTubeVideoId(rawUrl || raw.videoId || raw.id || "") || activeTrack?.videoId || "";
   const links = buildYouTubeLinks(videoId);
   const color = VINYL_COLORS[raw.vinylColor] ? raw.vinylColor : "obsidian";
   const pressingCode = String(raw.pressingCode || "").trim() || `PR-${String(index + 1).padStart(2, "0")}`;
@@ -102,21 +167,83 @@ export function normalizeVinylRecord(raw = {}, index = 0) {
   const blockedIds = Array.isArray(raw.blockedIds)
     ? [...new Set(raw.blockedIds.map(v => String(v || "").trim()).filter(v => YT_ID_RE.test(v)))]
     : [];
+  const playlistUrl = buildYouTubePlaylistUrl(playlistId);
   return {
-    id: String(raw.id || "").trim() || `rec_${videoId || "custom"}_${index + 1}`,
+    id: String(raw.id || "").trim() || `rec_${playlistId || videoId || "custom"}_${index + 1}`,
     videoId,
-    url: rawUrl || links.musicUrl,
-    title: String(raw.title || "").trim() || (videoId ? `Mystery Cut ${pressingCode}` : "Untitled Track"),
-    artist: String(raw.artist || "").trim() || "Unknown Artist",
-    genre: String(raw.genre || "").trim() || "Mixed",
-    coverUrl: sanitizeCoverUrl(raw.coverUrl, links.thumbUrl),
+    playlistId,
+    url: playlistUrl || rawUrl || links.musicUrl,
+    title: String(raw.title || "").trim() || (tracks.length ? `Album LP ${pressingCode}` : (videoId ? `Mystery Cut ${pressingCode}` : "Untitled Track")),
+    artist: baseArtist || activeTrack?.artist || "Unknown Artist",
+    genre: String(raw.genre || "").trim() || (tracks.length ? "Album LP" : "Mixed"),
+    coverUrl: sanitizeCoverUrl(raw.coverUrl, activeTrack?.thumbUrl || links.thumbUrl),
     vinylColor: color,
     pressingCode,
     embedStatus,
     blockedIds,
+    tracks,
+    currentTrackIndex: trackIndex,
     revealed: Boolean(raw.revealed),
     plays: Math.max(0, Math.round(Number(raw.plays) || 0))
   };
+}
+
+/** Return the active track entry (or synthesized single track) for any vinyl record. */
+export function getActiveVinylTrack(rec) {
+  if (!rec) return null;
+  if (Array.isArray(rec.tracks) && rec.tracks.length > 0) {
+    const idx = Math.max(0, Math.min(rec.tracks.length - 1, Math.round(Number(rec.currentTrackIndex) || 0)));
+    const track = rec.tracks[idx];
+    return { track, trackIndex: idx, trackCount: rec.tracks.length, isAlbum: rec.tracks.length > 1 };
+  }
+  const single = {
+    videoId: rec.videoId || "",
+    url: rec.url || buildYouTubeLinks(rec.videoId).musicUrl,
+    title: rec.title || "Untitled Track",
+    artist: rec.artist || "Unknown Artist",
+    duration: Number(rec.duration) || 0,
+    thumbUrl: rec.coverUrl || buildYouTubeLinks(rec.videoId).thumbUrl,
+    trackNumber: 1,
+    embedStatus: rec.embedStatus || "",
+    blockedIds: Array.isArray(rec.blockedIds) ? rec.blockedIds : []
+  };
+  return { track: single, trackIndex: 0, trackCount: 1, isAlbum: false };
+}
+
+/** Compute normalized radial track bands `[0..1]` across a vinyl record surface. */
+export function computeVinylTrackBands(rec) {
+  const list = Array.isArray(rec?.tracks) && rec.tracks.length > 0
+    ? rec.tracks
+    : [{ title: rec?.title || "Track 1", duration: Number(rec?.duration) || 180 }];
+  const weights = list.map(t => Math.max(45, Number(t?.duration) || 180));
+  const total = weights.reduce((acc, w) => acc + w, 0) || 1;
+  let cursor = 0;
+  return list.map((t, index) => {
+    const span = weights[index] / total;
+    const start = cursor;
+    cursor = index === list.length - 1 ? 1 : Math.min(1, start + span);
+    return {
+      index,
+      title: String(t?.title || `Track ${index + 1}`),
+      duration: Math.max(0, Number(t?.duration) || 0),
+      start,
+      end: cursor,
+      fraction: cursor - start
+    };
+  });
+}
+
+/** Map active track index + playback time onto continuous groove progress `[0..1]`. */
+export function computeVinylGrooveProgress(rec, trackIndex = 0, currentTime = 0, duration = 0) {
+  const bands = computeVinylTrackBands(rec);
+  if (!bands.length) return 0;
+  const idx = Math.max(0, Math.min(bands.length - 1, Math.round(Number(trackIndex) || 0)));
+  const band = bands[idx];
+  const effectiveDur = Number(duration) > 0 ? Number(duration) : Number(band.duration);
+  const withinTrack = effectiveDur > 0
+    ? Math.max(0, Math.min(1, Number(currentTime || 0) / effectiveDur))
+    : 0;
+  return Math.max(0, Math.min(1, band.start + withinTrack * (band.end - band.start)));
 }
 
 export function pickMirrorCandidate(results, excludedIds = []) {
@@ -141,6 +268,9 @@ export function filterVinylRecords(records, rawQuery, { includeHidden = false, s
     const parts = [rec?.pressingCode, rec?.vinylColor, colorLabel];
     if (includeHidden || rec?.revealed) {
       parts.push(rec?.title, rec?.artist, rec?.genre);
+      if (Array.isArray(rec?.tracks)) {
+        rec.tracks.forEach(tr => parts.push(tr?.title));
+      }
     }
     const hay = parts.filter(Boolean).join(" ").toLowerCase();
     return tokens.every(tok => hay.includes(tok));

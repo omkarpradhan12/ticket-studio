@@ -1,12 +1,12 @@
 import * as THREE from "./vendor/three.module.min.mjs";
-import { VINYL_COLORS } from "./spincrate-utils.mjs?v=phase12c-fix3";
+import { VINYL_COLORS, computeVinylTrackBands } from "./spincrate-utils.mjs?v=phase12c-fix3";
 
 export const TURNTABLE_MODELS = Object.freeze({
-  heritage:   Object.freeze({ id: "heritage",   label: "Heritage",   subtitle: "Walnut, Brass & VU Meter" }),
-  silhouette: Object.freeze({ id: "silhouette", label: "Silhouette", subtitle: "Matte Black & Silver Strobe" }),
-  prism:      Object.freeze({ id: "prism",      label: "Prism",      subtitle: "Glowing Acrylic & Chrome Tower" }),
-  monolith:   Object.freeze({ id: "monolith",   label: "Monolith",   subtitle: "Minimalist Upright Clamp Deck" }),
-  modular:    Object.freeze({ id: "modular",    label: "Modular",    subtitle: "Industrial Pipe & Cassette Array" })
+  heritage:   Object.freeze({ id: "heritage",   label: "Heritage",   subtitle: "Walnut, Brass & Analog VU",           hasLid: true }),
+  silhouette: Object.freeze({ id: "silhouette", label: "Silhouette", subtitle: "Matte Titanium, Strobe & Carbon",    hasLid: true }),
+  prism:      Object.freeze({ id: "prism",      label: "Prism",      subtitle: "Vertical Glass Spine & Cantilever",  hasLid: false }),
+  monolith:   Object.freeze({ id: "monolith",   label: "Monolith",   subtitle: "Brutalist Basalt Concrete & Clamp",  hasLid: true }),
+  modular:    Object.freeze({ id: "modular",    label: "Modular",    subtitle: "Open Chassis, Belt & Tape Array",    hasLid: true })
 });
 
 export const ANGLE_MODES = Object.freeze({
@@ -308,20 +308,158 @@ function makeStrobeRimTexture() {
   c.height = 64;
   const g = c.getContext("2d");
   const bg = g.createLinearGradient(0, 0, 0, 64);
-  bg.addColorStop(0, "#d4dce6");
-  bg.addColorStop(0.5, "#9ba4b2");
-  bg.addColorStop(1, "#6f7785");
+  bg.addColorStop(0, "#1c2026");
+  bg.addColorStop(0.5, "#111419");
+  bg.addColorStop(1, "#090b0f");
   g.fillStyle = bg;
   g.fillRect(0, 0, 512, 64);
-  g.fillStyle = "rgba(18, 20, 24, 0.80)";
-  for (let x = 4; x < 512; x += 12) {
-    g.beginPath(); g.arc(x, 22, 2.3, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.arc(x + 6, 36, 1.8, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.arc(x, 48, 1.5, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#e2e8f0";
+  for (let x = 4; x < 512; x += 10) {
+    g.beginPath(); g.arc(x, 18, 2.4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "rgba(226, 232, 240, 0.72)";
+    g.beginPath(); g.arc(x + 5, 33, 1.8, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "rgba(226, 232, 240, 0.45)";
+    g.beginPath(); g.arc(x, 46, 1.4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#e2e8f0";
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
-  tex.repeat.set(3, 1);
+  tex.repeat.set(4, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeHeritageBadgeTexture() {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 128;
+  const g = c.getContext("2d");
+  const bg = g.createLinearGradient(0, 0, 512, 128);
+  bg.addColorStop(0, "#e9c46a");
+  bg.addColorStop(0.5, "#d4a64a");
+  bg.addColorStop(1, "#b4862f");
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 512, 128);
+  g.strokeStyle = "#3f2606";
+  g.lineWidth = 4;
+  g.strokeRect(8, 8, 496, 112);
+  g.fillStyle = "#241302";
+  g.font = "bold 34px Georgia, serif";
+  g.textAlign = "center";
+  g.fillText("HERITAGE", 256, 62);
+  g.font = "bold 17px monospace";
+  g.fillText("MODEL I · HIGH FIDELITY", 256, 94);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeConcreteTexture() {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 512;
+  const g = c.getContext("2d");
+  // Seamless raw architectural basalt concrete (no edge gradient seams on extruded chamfers)
+  g.fillStyle = "#52565c";
+  g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 180; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const r = 10 + Math.random() * 28;
+    g.fillStyle = i % 2 === 0 ? "rgba(38, 41, 46, 0.12)" : "rgba(128, 134, 144, 0.09)";
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  for (let i = 0; i < 7500; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const s = 1 + Math.random() * 2.2;
+    g.fillStyle = i % 3 === 0 ? "rgba(18, 20, 23, 0.32)" : (i % 5 === 0 ? "rgba(210, 216, 224, 0.14)" : "rgba(70, 74, 80, 0.24)");
+    g.fillRect(x, y, s, s);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeCarbonWeaveTexture() {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext("2d");
+  g.fillStyle = "#181a1f";
+  g.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 8) {
+    for (let x = 0; x < 128; x += 8) {
+      const alt = ((x + y) / 8) % 2 === 0;
+      g.fillStyle = alt ? "#262a33" : "#111317";
+      g.fillRect(x, y, 7, 7);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makePitchScaleTexture() {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 512;
+  const g = c.getContext("2d");
+  g.fillStyle = "#121418";
+  g.fillRect(0, 0, 128, 512);
+  g.strokeStyle = "#cbd5e1";
+  g.lineWidth = 3;
+  for (let i = 0; i <= 16; i++) {
+    const y = 32 + (i / 16) * 448;
+    const major = i % 4 === 0;
+    g.beginPath();
+    g.moveTo(major ? 22 : 34, y);
+    g.lineTo(52, y);
+    g.moveTo(76, y);
+    g.lineTo(major ? 106 : 94, y);
+    g.stroke();
+  }
+  g.fillStyle = "#94a3b8";
+  g.font = "bold 20px monospace";
+  g.textAlign = "center";
+  g.fillText("+8%", 64, 24);
+  g.fillText("-8%", 64, 502);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeCassetteShellTexture() {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 160;
+  const g = c.getContext("2d");
+  g.fillStyle = "#1c1f26";
+  g.fillRect(0, 0, 256, 160);
+  g.fillStyle = "#e8ded0";
+  g.fillRect(16, 16, 224, 34);
+  g.fillStyle = "#ff5a36";
+  g.fillRect(16, 44, 224, 6);
+  g.fillStyle = "#17171a";
+  g.font = "bold 14px monospace";
+  g.fillText("SPINCRATE MASTER · CrO2", 24, 36);
+  g.fillStyle = "#0b0d11";
+  g.fillRect(36, 60, 184, 52);
+  g.strokeStyle = "#64748b";
+  g.lineWidth = 2;
+  g.strokeRect(36, 60, 184, 52);
+  g.fillStyle = "#475569";
+  for (let x = 96; x <= 160; x += 8) {
+    g.fillRect(x, 76, 3, 20);
+  }
+  const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -455,7 +593,7 @@ function makeVuScaleTexture() {
 }
 
 
-function makeVinylGrooveTexture(waxSpec) {
+function makeVinylGrooveTexture(waxSpec, bands = []) {
   const c = document.createElement("canvas");
   c.width = 512;
   c.height = 512;
@@ -467,12 +605,33 @@ function makeVinylGrooveTexture(waxSpec) {
   g.fillStyle = rg;
   g.fillRect(0, 0, 512, 512);
 
-  for (let r = 82; r < 252; r += 3) {
+  for (let r = 92; r < 246; r += 3) {
     g.strokeStyle = r % 9 === 0 ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.22)";
     g.lineWidth = 1;
     g.beginPath();
     g.arc(256, 256, r, 0, Math.PI * 2);
     g.stroke();
+  }
+
+  // Visible track-divider silence rills on Album LPs (outer r=240 -> inner r=100)
+  if (Array.isArray(bands) && bands.length > 1) {
+    const outerPx = 240;
+    const innerPx = 100;
+    for (let i = 1; i < bands.length; i++) {
+      const f = Math.max(0, Math.min(1, Number(bands[i]?.start) || 0));
+      const bandR = outerPx - f * (outerPx - innerPx);
+      g.strokeStyle = "rgba(0, 0, 0, 0.58)";
+      g.lineWidth = 2.6;
+      g.beginPath();
+      g.arc(256, 256, bandR, 0, Math.PI * 2);
+      g.stroke();
+
+      g.strokeStyle = "rgba(255, 255, 255, 0.22)";
+      g.lineWidth = 1;
+      g.beginPath();
+      g.arc(256, 256, bandR - 1.5, 0, Math.PI * 2);
+      g.stroke();
+    }
   }
 
   [0.5, 3.64].forEach(ang => {
@@ -592,6 +751,7 @@ export function createSpinCrate3DController(canvas, options = {}) {
     angleMode: "elevated",
     playing: false,
     hasDisc: false,
+    recordId: "",
     rpm: 33,
     lidOpen: false,
     vinylColor: "obsidian",
@@ -600,6 +760,9 @@ export function createSpinCrate3DController(canvas, options = {}) {
     hoverParallaxY: 0,
     lidAnim: 0,
     armAnim: 0,
+    trackProgress: 0,
+    armProgressAnim: 0,
+    armCueHop: 0,
     spinAngle: 0
   };
 
@@ -622,6 +785,7 @@ export function createSpinCrate3DController(canvas, options = {}) {
       setRecord() {},
       setPlaying() {},
       setRpm() {},
+      setTrackProgress() {},
       setAudioEnergy() {},
       setCorkboardCards() {},
       dispose() {}
@@ -674,6 +838,11 @@ export function createSpinCrate3DController(canvas, options = {}) {
   const walnutTex = makeWalnutTexture();
   const corkTex = makeCorkTexture();
   const vuTex = makeVuScaleTexture();
+  const concreteTex = makeConcreteTexture();
+  const carbonTex = makeCarbonWeaveTexture();
+  const heritageBadgeTex = makeHeritageBadgeTexture();
+  const pitchScaleTex = makePitchScaleTexture();
+  const cassetteShellTex = makeCassetteShellTexture();
   let corkboardTex = makeCorkboardTexture([]);
 
   // Empty Darker Smoked-Walnut Credenza Tabletop (Clean, uncluttered full-span surface!)
@@ -701,7 +870,7 @@ export function createSpinCrate3DController(canvas, options = {}) {
 
   // Framed Static PinBoard Corkboard Hanging on the Light Wall behind the turntables!
   const wallBoardGroup = new THREE.Group();
-  wallBoardGroup.position.set(0, 1.72, -2.54);
+  wallBoardGroup.position.set(0, 1.56, -2.54);
   const corkFrameMat = new THREE.MeshStandardMaterial({ map: walnutTex, roughness: 0.42, metalness: 0.08 });
   const corkBoardMat = new THREE.MeshStandardMaterial({ map: corkboardTex, roughness: 0.88, metalness: 0.0 });
 
@@ -724,24 +893,33 @@ export function createSpinCrate3DController(canvas, options = {}) {
 
   // Vinyl Textures & Shared Disc Group
   const vinylTexCache = new Map();
-  function getVinylTex(colorKey) {
+  function getVinylTex(colorKey, bands = []) {
     const key = VINYL_COLORS[colorKey] ? colorKey : "obsidian";
-    if (!vinylTexCache.has(key)) {
-      vinylTexCache.set(key, makeVinylGrooveTexture(VINYL_COLORS[key]));
+    const bandSig = Array.isArray(bands) && bands.length > 1
+      ? bands.map(b => Math.round((Number(b.start) || 0) * 1000)).join(",")
+      : "single";
+    const cacheKey = `${key}::${bandSig}`;
+    if (!vinylTexCache.has(cacheKey)) {
+      if (vinylTexCache.size >= 24) {
+        const oldestKey = vinylTexCache.keys().next().value;
+        vinylTexCache.get(oldestKey)?.dispose();
+        vinylTexCache.delete(oldestKey);
+      }
+      vinylTexCache.set(cacheKey, makeVinylGrooveTexture(VINYL_COLORS[key], bands));
     }
-    return vinylTexCache.get(key);
+    return vinylTexCache.get(cacheKey);
   }
 
   const discGroup = new THREE.Group();
   const vinylMat = new THREE.MeshPhysicalMaterial({
     map: getVinylTex("obsidian"),
     bumpMap: vinylBumpTex,
-    bumpScale: 0.015,
-    roughness: 0.24,
-    metalness: 0.22,
-    clearcoat: 0.38,
-    clearcoatRoughness: 0.20,
-    envMapIntensity: 1.05
+    bumpScale: 0.022,
+    roughness: 0.34,
+    metalness: 0.14,
+    clearcoat: 0.24,
+    clearcoatRoughness: 0.28,
+    envMapIntensity: 0.72
   });
   const vinylMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.42, 0.032, 64), vinylMat);
   vinylMesh.castShadow = true;
@@ -761,271 +939,416 @@ export function createSpinCrate3DController(canvas, options = {}) {
   const silverSteelMat = new THREE.MeshStandardMaterial({ color: 0xdce3ed, roughness: 0.12, metalness: 0.96, envMapIntensity: 1.85 });
   const matteBlackMat = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.38, metalness: 0.28, envMapIntensity: 1.25 });
   const brushedDarkMat = new THREE.MeshStandardMaterial({ color: 0x2c303a, roughness: 0.24, metalness: 0.78, envMapIntensity: 1.55 });
+  const concreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, bumpMap: concreteTex, bumpScale: 0.025, roughness: 0.88, metalness: 0.03, envMapIntensity: 0.85 });
+  const carbonMat = new THREE.MeshStandardMaterial({ map: carbonTex, roughness: 0.30, metalness: 0.45, envMapIntensity: 1.35 });
+
+  function createKnurledKnob(r, h, bodyMat, capMat = bodyMat, pointerHex = 0) {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.15, r * 1.2, h * 0.25, 28), matteBlackMat);
+    base.position.y = h * 0.125;
+    g.add(base);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.04, h, 32), bodyMat);
+    body.position.y = h * 0.55;
+    body.castShadow = true;
+    g.add(body);
+    const topCap = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r, h * 0.12, 28), capMat);
+    topCap.position.y = h * 1.08;
+    g.add(topCap);
+    if (pointerHex) {
+      const tick = new THREE.Mesh(new THREE.BoxGeometry(r * 0.16, h * 0.16, r * 0.62), new THREE.MeshStandardMaterial({ color: pointerHex, roughness: 0.3 }));
+      tick.position.set(0, h * 1.12, -r * 0.32);
+      g.add(tick);
+    }
+    return g;
+  }
+
+  function createTonearmRestCradle(postMat, cradleMat, height = 0.22) {
+    const g = new THREE.Group();
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.064, 0.03, 16), postMat);
+    collar.position.y = 0.015;
+    g.add(collar);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, height, 14), postMat);
+    stem.position.y = height / 2;
+    g.add(stem);
+    const saddle = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.016, 10, 18, Math.PI), cradleMat);
+    saddle.rotation.z = Math.PI;
+    saddle.rotation.y = Math.PI / 2;
+    saddle.position.y = height + 0.025;
+    g.add(saddle);
+    return g;
+  }
+
+  function createHingedLid({ width, height, depth, pivotY, pivotZ, hingeMat, glassMat, edgeColor = 0xe2e8f0, edgeOpacity = 0.28, hingeX = [-1.45, 1.45], frontHandle = false, trimMat = null }) {
+    const pivot = new THREE.Group();
+    pivot.position.set(0, pivotY, pivotZ);
+    const geom = new THREE.BoxGeometry(width, height, depth);
+    const mesh = new THREE.Mesh(geom, glassMat);
+    mesh.position.set(0, height / 2, depth / 2);
+    pivot.add(mesh);
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(geom),
+      new THREE.LineBasicMaterial({ color: edgeColor, transparent: true, opacity: edgeOpacity })
+    );
+    edges.position.copy(mesh.position);
+    pivot.add(edges);
+    hingeX.forEach(hx => {
+      const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 0.14), hingeMat);
+      hinge.position.set(hx, 0.04, 0.05);
+      pivot.add(hinge);
+    });
+    if (frontHandle && trimMat) {
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.035, 0.07), trimMat);
+      lip.position.set(0, 0.025, depth + 0.02);
+      pivot.add(lip);
+    }
+    return pivot;
+  }
+
+  function createBraidedConduit(pts, radius, cableMat, plugMat) {
+    const g = new THREE.Group();
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, radius, 12, false), cableMat);
+    tube.castShadow = true;
+    g.add(tube);
+    [0, 1].forEach(endIdx => {
+      const p = pts[endIdx === 0 ? 0 : pts.length - 1];
+      const next = pts[endIdx === 0 ? 1 : pts.length - 2];
+      const dir = new THREE.Vector3().subVectors(next, p).normalize();
+      const plug = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.75, radius * 1.75, 0.12, 16), plugMat);
+      plug.position.copy(p).addScaledVector(dir, 0.05);
+      plug.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      g.add(plug);
+    });
+    return g;
+  }
 
   // =========================================================
-  // 1. THE HERITAGE (Antique Walnut, Brass, Cork & VU Meter)
+  // 1. THE HERITAGE (Traditional Luxury: Walnut, Brass & Analog VU)
   // =========================================================
   const heritageGroup = new THREE.Group();
   const walnutMat = new THREE.MeshPhysicalMaterial({
     map: walnutTex,
     bumpMap: walnutTex,
-    bumpScale: 0.022,
-    roughness: 0.26,
+    bumpScale: 0.024,
+    roughness: 0.25,
     metalness: 0.05,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.22,
+    clearcoat: 0.48,
+    clearcoatRoughness: 0.20,
     envMapIntensity: 1.25
   });
-  const corkMat = new THREE.MeshStandardMaterial({ map: corkTex, bumpMap: corkTex, bumpScale: 0.016, roughness: 0.86, metalness: 0.02 });
+  const corkMat = new THREE.MeshStandardMaterial({ map: corkTex, bumpMap: corkTex, bumpScale: 0.018, roughness: 0.88, metalness: 0.02 });
+  const heritageClearGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf8fafc,
+    transparent: true,
+    opacity: 0.12,
+    roughness: 0.04,
+    metalness: 0.06,
+    clearcoat: 1.0,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
 
-  const hShadowBase = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 4.2), aoMat);
+  const hShadowBase = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 4.3), aoMat);
   hShadowBase.rotation.x = -Math.PI / 2;
   hShadowBase.position.y = 0.005;
   heritageGroup.add(hShadowBase);
 
-  // Machined 3-tier brass & rubber isolation feet
-  [[-1.85, -1.25], [1.85, -1.25], [-1.85, 1.25], [1.85, 1.25]].forEach(([fx, fz]) => {
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.04, 24), matteBlackMat);
-    pad.position.set(fx, 0.02, fz);
-    heritageGroup.add(pad);
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.17, 0.09, 28), brassMat);
-    collar.position.set(fx, 0.085, fz);
-    collar.castShadow = true;
-    heritageGroup.add(collar);
+  // Brass isolation spike-cones + coaster pucks beneath matte ebony sub-plinth
+  [[-1.92, -1.32], [1.92, -1.32], [-1.92, 1.32], [1.92, 1.32]].forEach(([fx, fz]) => {
+    const coaster = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.19, 0.035, 28), darkMetalMat);
+    coaster.position.set(fx, 0.017, fz);
+    heritageGroup.add(coaster);
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.08, 0.14, 28), brassMat);
+    cone.position.set(fx, 0.10, fz);
+    cone.castShadow = true;
+    heritageGroup.add(cone);
   });
 
-  const heritagePlinth = new THREE.Mesh(createRoundedBoxGeometry(4.5, 0.66, 3.25, 0.22, 0.055), walnutMat);
-  heritagePlinth.position.set(0, 0.47, 0);
+  const hEbonySkirt = new THREE.Mesh(createRoundedBoxGeometry(4.36, 0.14, 3.10, 0.16, 0.025), darkMetalMat);
+  hEbonySkirt.position.set(0, 0.23, 0);
+  hEbonySkirt.castShadow = true;
+  heritageGroup.add(hEbonySkirt);
+
+  const heritagePlinth = new THREE.Mesh(createRoundedBoxGeometry(4.70, 0.56, 3.35, 0.22, 0.05), walnutMat);
+  heritagePlinth.position.set(0, 0.58, 0);
   heritagePlinth.castShadow = true;
   heritagePlinth.receiveShadow = true;
   heritageGroup.add(heritagePlinth);
 
-  // Recessed glass-fronted analog VU meter
-  const vuBezel = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.38, 0.09), brassMat);
-  vuBezel.position.set(-1.42, 0.47, 1.62);
+  // Brushed brass perimeter beltline inlay along plinth upper chamfer
+  const hBrassTrimBar = new THREE.Mesh(new THREE.BoxGeometry(4.42, 0.028, 0.025), brassMat);
+  hBrassTrimBar.position.set(0, 0.825, 1.665);
+  heritageGroup.add(hBrassTrimBar);
+
+  // Recessed analog VU meter with beveled brass frame & live needle
+  const vuBezel = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.42, 0.09), brassMat);
+  vuBezel.position.set(-1.44, 0.56, 1.66);
   heritageGroup.add(vuBezel);
-  const vuFace = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.28), new THREE.MeshBasicMaterial({ map: vuTex }));
-  vuFace.position.set(-1.42, 0.47, 1.668);
+  const vuFace = new THREE.Mesh(new THREE.PlaneGeometry(0.70, 0.31), new THREE.MeshBasicMaterial({ map: vuTex }));
+  vuFace.position.set(-1.44, 0.56, 1.708);
   heritageGroup.add(vuFace);
-  const vuGlass = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.60, 0.29),
-    new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, roughness: 0.05, clearcoat: 1.0, envMapIntensity: 2.0 })
-  );
-  vuGlass.position.set(-1.42, 0.47, 1.678);
+  const vuGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.32), heritageClearGlassMat);
+  vuGlass.position.set(-1.44, 0.56, 1.716);
   heritageGroup.add(vuGlass);
 
   const vuNeedlePivot = new THREE.Group();
-  vuNeedlePivot.position.set(-1.42, 0.35, 1.672);
-  const vuNeedle = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.21, 0.01), new THREE.MeshBasicMaterial({ color: 0x1f0d04 }));
-  vuNeedle.position.y = 0.105;
+  vuNeedlePivot.position.set(-1.44, 0.43, 1.712);
+  const vuNeedle = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.22, 0.01), new THREE.MeshBasicMaterial({ color: 0x1f0d04 }));
+  vuNeedle.position.y = 0.11;
   vuNeedlePivot.add(vuNeedle);
   heritageGroup.add(vuNeedlePivot);
 
-  // Front toggle switches + brushed brass nameplate + rotary gain dial + headphone jack
-  [-0.75, -0.52].forEach(tx => {
-    const hexBase = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 6), brassMat);
+  // Front toggle switches + engraved HERITAGE brass nameplate + knurled gain knob + 1/4" phone jack
+  [-0.78, -0.54].forEach(tx => {
+    const hexBase = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.04, 6), brassMat);
     hexBase.rotation.x = Math.PI / 2;
-    hexBase.position.set(tx, 0.47, 1.63);
+    hexBase.position.set(tx, 0.56, 1.67);
     heritageGroup.add(hexBase);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.01, 0.13, 12), brassMat);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.011, 0.14, 12), silverSteelMat);
     stem.rotation.x = Math.PI / 2.6;
-    stem.position.set(tx, 0.48, 1.685);
+    stem.position.set(tx, 0.57, 1.725);
     heritageGroup.add(stem);
   });
-  const frontBadge = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.11, 0.03), brassMat);
-  frontBadge.position.set(0.05, 0.47, 1.625);
+  const frontBadge = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.17, 0.03),
+    [brassMat, brassMat, brassMat, brassMat, new THREE.MeshStandardMaterial({ map: heritageBadgeTex, metalness: 0.78, roughness: 0.22 }), brassMat]
+  );
+  frontBadge.position.set(0.05, 0.56, 1.668);
   heritageGroup.add(frontBadge);
 
-  const volCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.03, 28), darkMetalMat);
-  volCollar.rotation.x = Math.PI / 2;
-  volCollar.position.set(0.82, 0.47, 1.615);
-  heritageGroup.add(volCollar);
-  const frontVolKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.125, 0.13, 32), brassMat);
-  frontVolKnob.rotation.x = Math.PI / 2;
-  frontVolKnob.position.set(0.82, 0.47, 1.65);
-  heritageGroup.add(frontVolKnob);
+  const frontVol = createKnurledKnob(0.13, 0.12, brassMat, darkMetalMat, 0xfff8dc);
+  frontVol.rotation.x = Math.PI / 2;
+  frontVol.position.set(0.86, 0.56, 1.66);
+  heritageGroup.add(frontVol);
 
-  const phoneJackCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 20), brassMat);
+  const phoneJackCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.05, 20), brassMat);
   phoneJackCollar.rotation.x = Math.PI / 2;
-  phoneJackCollar.position.set(1.38, 0.47, 1.63);
+  phoneJackCollar.position.set(1.44, 0.56, 1.67);
   heritageGroup.add(phoneJackCollar);
-  const phoneJackHole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.06, 16), matteBlackMat);
+  const phoneJackHole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.06, 16), matteBlackMat);
   phoneJackHole.rotation.x = Math.PI / 2;
-  phoneJackHole.position.set(1.38, 0.47, 1.635);
+  phoneJackHole.position.set(1.44, 0.56, 1.675);
   heritageGroup.add(phoneJackHole);
 
   const hPlatterAo = new THREE.Mesh(new THREE.PlaneGeometry(3.45, 3.45), aoMat);
   hPlatterAo.rotation.x = -Math.PI / 2;
-  hPlatterAo.position.set(-0.38, 0.805, 0.05);
+  hPlatterAo.position.set(-0.42, 0.862, 0.05);
   heritageGroup.add(hPlatterAo);
 
-  // Dark anodized platter well trim ring
-  const hWellTrim = new THREE.Mesh(new THREE.RingGeometry(1.52, 1.62, 64), darkMetalMat);
+  const hWellTrim = new THREE.Mesh(new THREE.RingGeometry(1.52, 1.64, 64), darkMetalMat);
   hWellTrim.rotation.x = -Math.PI / 2;
-  hWellTrim.position.set(-0.38, 0.806, 0.05);
+  hWellTrim.position.set(-0.42, 0.864, 0.05);
   heritageGroup.add(hWellTrim);
 
   const heritagePlatterGroup = new THREE.Group();
-  heritagePlatterGroup.position.set(-0.38, 0.80, 0.05);
-  const hRim = new THREE.Mesh(new THREE.CylinderGeometry(1.51, 1.56, 0.22, 64), brassMat);
+  heritagePlatterGroup.position.set(-0.42, 0.86, 0.05);
+  const hRim = new THREE.Mesh(new THREE.CylinderGeometry(1.52, 1.56, 0.22, 64), brassMat);
   hRim.position.y = 0.11;
   hRim.castShadow = true;
   hRim.receiveShadow = true;
   heritagePlatterGroup.add(hRim);
-  const hBevelTop = new THREE.Mesh(new THREE.RingGeometry(1.43, 1.51, 64), brassMat);
+  const hBevelTop = new THREE.Mesh(new THREE.RingGeometry(1.43, 1.52, 64), brassMat);
   hBevelTop.rotation.x = -Math.PI / 2;
   hBevelTop.position.y = 0.222;
   heritagePlatterGroup.add(hBevelTop);
-  const hCork = new THREE.Mesh(new THREE.CylinderGeometry(1.44, 1.44, 0.03, 64), corkMat);
-  hCork.position.y = 0.23;
+  const hCork = new THREE.Mesh(new THREE.CylinderGeometry(1.44, 1.44, 0.032, 64), corkMat);
+  hCork.position.y = 0.232;
   hCork.receiveShadow = true;
   heritagePlatterGroup.add(hCork);
-  const hSpindle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.24, 16), brassMat);
+  const hSpindle = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.26, 16), brassMat);
   hSpindle.position.y = 0.30;
   heritagePlatterGroup.add(hSpindle);
   heritageGroup.add(heritagePlatterGroup);
 
-  const hTopDialRing = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.03, 28), darkMetalMat);
-  hTopDialRing.position.set(-1.72, 0.81, 1.08);
-  heritageGroup.add(hTopDialRing);
-  const hTopDial = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.12, 28), brassMat);
-  hTopDial.position.set(-1.72, 0.86, 1.08);
-  hTopDial.castShadow = true;
-  heritageGroup.add(hTopDial);
+  const hSpeedDial = createKnurledKnob(0.17, 0.10, brassMat, brassMat, 0x1b1918);
+  hSpeedDial.position.set(-1.82, 0.86, 1.12);
+  heritageGroup.add(hSpeedDial);
 
-  // Brass 33/45 speed switch plate top-right-front
-  const speedPlate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 0.22), brassMat);
-  speedPlate.position.set(1.62, 0.81, 1.08);
+  const speedPlate = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.22), brassMat);
+  speedPlate.position.set(1.72, 0.87, 1.12);
   heritageGroup.add(speedPlate);
   const speedToggle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.015, 0.12, 12), darkMetalMat);
-  speedToggle.position.set(1.62, 0.86, 1.08);
+  speedToggle.position.set(1.72, 0.92, 1.12);
   speedToggle.rotation.z = -0.25;
   heritageGroup.add(speedToggle);
 
-  const hRestClip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.20, 12), brassMat);
-  hRestClip.position.set(1.22, 0.89, 0.72);
-  heritageGroup.add(hRestClip);
+  const hRestCradle = createTonearmRestCradle(brassMat, brassMat, 0.24);
+  hRestCradle.position.set(1.12, 0.86, 1.00);
+  heritageGroup.add(hRestCradle);
 
   const hArmPivot = new THREE.Group();
-  hArmPivot.position.set(1.58, 0.82, -0.78);
-  const hArmBaseRing = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.36, 0.04, 32), darkMetalMat);
+  hArmPivot.position.set(1.64, 0.86, -0.82);
+  const hArmBaseRing = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.37, 0.04, 32), darkMetalMat);
   hArmBaseRing.position.y = 0.02;
   hArmPivot.add(hArmBaseRing);
   const hArmPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.31, 0.22, 32), brassMat);
   hArmPedestal.position.y = 0.12;
   hArmPivot.add(hArmPedestal);
-  const hCradle = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.032, 12, 24), brassMat);
+  const hCradle = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.032, 12, 24), brassMat);
   hCradle.position.y = 0.28;
   hArmPivot.add(hCradle);
+  const hCueLever = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.18, 12), brassMat);
+  hCueLever.rotation.x = Math.PI / 2.2;
+  hCueLever.position.set(-0.22, 0.18, 0.12);
+  hArmPivot.add(hCueLever);
 
   const hArmSwing = new THREE.Group();
   hArmSwing.position.y = 0.31;
   const sCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, -0.44),
     new THREE.Vector3(0, 0.04, 0.22),
-    new THREE.Vector3(-0.18, 0.03, 0.92),
-    new THREE.Vector3(-0.48, -0.02, 1.68)
+    new THREE.Vector3(-0.18, 0.03, 0.94),
+    new THREE.Vector3(-0.48, -0.02, 1.70)
   ]);
   const sTube = new THREE.Mesh(new THREE.TubeGeometry(sCurve, 28, 0.032, 12, false), brassMat);
   sTube.castShadow = true;
   hArmSwing.add(sTube);
-  const hWeight = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.22, 24), brassMat);
+  const hWeight = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.23, 24), brassMat);
   hWeight.rotation.x = Math.PI / 2;
   hWeight.position.set(0, 0, -0.38);
   hArmSwing.add(hWeight);
-  const hAntiSkate = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.08, 16), darkMetalMat);
-  hAntiSkate.position.set(0.15, -0.02, -0.05);
+  const hWeightBand = new THREE.Mesh(new THREE.CylinderGeometry(0.134, 0.134, 0.05, 24), darkMetalMat);
+  hWeightBand.rotation.x = Math.PI / 2;
+  hWeightBand.position.set(0, 0, -0.30);
+  hArmSwing.add(hWeightBand);
+  const hAntiSkate = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.08, 16), darkMetalMat);
+  hAntiSkate.position.set(0.16, -0.02, -0.05);
   hArmSwing.add(hAntiSkate);
-  const hHeadshell = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.07, 0.28), darkMetalMat);
-  hHeadshell.position.set(-0.50, -0.04, 1.77);
+  const hHeadshell = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.068, 0.28), walnutMat);
+  hHeadshell.position.set(-0.50, -0.03, 1.78);
   hHeadshell.rotation.y = 0.32;
   hArmSwing.add(hHeadshell);
-  const hGoldCart = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.14), brassMat);
-  hGoldCart.position.set(-0.52, -0.08, 1.80);
+  const hFingerLift = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.014, 0.03), brassMat);
+  hFingerLift.position.set(-0.42, -0.01, 1.76);
+  hFingerLift.rotation.y = 0.32;
+  hArmSwing.add(hFingerLift);
+  const hGoldCart = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.045, 0.14), brassMat);
+  hGoldCart.position.set(-0.52, -0.075, 1.82);
   hGoldCart.rotation.y = 0.32;
   hArmSwing.add(hGoldCart);
   hArmPivot.add(hArmSwing);
   heritageGroup.add(hArmPivot);
+
+  const hLidPivot = createHingedLid({
+    width: 4.56,
+    height: 0.44,
+    depth: 3.18,
+    pivotY: 0.86,
+    pivotZ: -1.62,
+    hingeMat: brassMat,
+    glassMat: heritageClearGlassMat,
+    edgeColor: 0xe9c46a,
+    edgeOpacity: 0.42,
+    frontHandle: true,
+    trimMat: brassMat
+  });
+  heritageGroup.add(hLidPivot);
   scene.add(heritageGroup);
 
   // =========================================================
-  // 2. THE SILHOUETTE (Matte Black & Silver Strobe Rim + Smoked Acrylic Lid)
+  // 2. THE SILHOUETTE (Minimalist Industrial: Matte Titanium, Strobe & Carbon)
   // =========================================================
   const silhouetteGroup = new THREE.Group();
-  const strobeRimMat = new THREE.MeshStandardMaterial({ map: strobeTex, roughness: 0.26, metalness: 0.88 });
-  const platterDeckMat = new THREE.MeshStandardMaterial({ color: 0x383e4a, roughness: 0.32, metalness: 0.82 });
+  const strobeRimMat = new THREE.MeshStandardMaterial({ map: strobeTex, roughness: 0.26, metalness: 0.84 });
+  const platterDeckMat = new THREE.MeshStandardMaterial({ color: 0x1e222a, roughness: 0.36, metalness: 0.72 });
+  const sGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xcbd5e1,
+    transparent: true,
+    opacity: 0.13,
+    roughness: 0.04,
+    metalness: 0.08,
+    clearcoat: 1.0,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
 
-  const sShadowBase = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 4.3), aoMat);
+  const sShadowBase = new THREE.Mesh(new THREE.PlaneGeometry(5.7, 4.2), aoMat);
   sShadowBase.rotation.x = -Math.PI / 2;
   sShadowBase.position.y = 0.005;
   silhouetteGroup.add(sShadowBase);
 
   [[-1.95, -1.3], [1.95, -1.3], [-1.95, 1.3], [1.95, 1.3]].forEach(([fx, fz]) => {
-    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.15, 0.10, 24), brushedDarkMat);
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.10, 24), brushedDarkMat);
     foot.position.set(fx, 0.05, fz);
     silhouetteGroup.add(foot);
   });
 
-  const sPlinth = new THREE.Mesh(createRoundedBoxGeometry(4.65, 0.46, 3.35, 0.14, 0.04), matteBlackMat);
-  sPlinth.position.set(0, 0.33, 0);
+  const sPlinth = new THREE.Mesh(createRoundedBoxGeometry(4.56, 0.42, 3.26, 0.08, 0.022), matteBlackMat);
+  sPlinth.position.set(0, 0.31, 0);
   sPlinth.castShadow = true;
   sPlinth.receiveShadow = true;
   silhouetteGroup.add(sPlinth);
 
-  const sFrontTrim = new THREE.Mesh(new THREE.BoxGeometry(4.56, 0.022, 0.02), silverSteelMat);
-  sFrontTrim.position.set(0, 0.52, 1.66);
-  silhouetteGroup.add(sFrontTrim);
+  const sSideTrim = new THREE.Mesh(new THREE.BoxGeometry(4.50, 0.018, 0.016), silverSteelMat);
+  sSideTrim.position.set(0, 0.49, 1.62);
+  silhouetteGroup.add(sSideTrim);
 
-  const sLed = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 12), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
-  sLed.position.set(0, 0.33, 1.68);
+  const sLed = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.018, 0.02), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+  sLed.position.set(0, 0.31, 1.635);
   silhouetteGroup.add(sLed);
 
-  [-1.78, 1.78].forEach(kx => {
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.02, 24), silverSteelMat);
-    collar.position.set(kx, 0.565, 1.25);
-    silhouetteGroup.add(collar);
-    const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.14, 0.09, 24), brushedDarkMat);
-    dial.position.set(kx, 0.60, 1.25);
-    dial.castShadow = true;
-    silhouetteGroup.add(dial);
-  });
+  const sStartBezel = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.03, 0.30), darkMetalMat);
+  sStartBezel.position.set(-1.90, 0.525, 1.24);
+  silhouetteGroup.add(sStartBezel);
+  const sStartBtn = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 0.22), brushedDarkMat);
+  sStartBtn.position.set(-1.90, 0.54, 1.24);
+  silhouetteGroup.add(sStartBtn);
 
-  const sliderTrack = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.03, 0.92), darkMetalMat);
-  sliderTrack.position.set(1.98, 0.57, 0.25);
+  const sStrobeTower = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.16, 16), brushedDarkMat);
+  sStrobeTower.position.set(-1.82, 0.59, 0.72);
+  silhouetteGroup.add(sStrobeTower);
+  const sStrobeLed = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.05, 0.05), new THREE.MeshBasicMaterial({ color: 0xff5a36 }));
+  sStrobeLed.position.set(-1.76, 0.63, 0.68);
+  silhouetteGroup.add(sStrobeLed);
+
+  const pitchPlate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.26, 1.04),
+    new THREE.MeshStandardMaterial({ map: pitchScaleTex, roughness: 0.35, metalness: 0.3 })
+  );
+  pitchPlate.rotation.x = -Math.PI / 2;
+  pitchPlate.position.set(1.98, 0.523, 0.22);
+  silhouetteGroup.add(pitchPlate);
+  const sliderTrack = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.88), darkMetalMat);
+  sliderTrack.position.set(1.98, 0.528, 0.22);
   silhouetteGroup.add(sliderTrack);
-  const sliderCap = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.14), silverSteelMat);
-  sliderCap.position.set(1.98, 0.60, 0.22);
+  const sliderCap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.065, 0.13), silverSteelMat);
+  sliderCap.position.set(1.98, 0.56, 0.22);
   silhouetteGroup.add(sliderCap);
 
   const sPlatterAo = new THREE.Mesh(new THREE.PlaneGeometry(3.45, 3.45), aoMat);
   sPlatterAo.rotation.x = -Math.PI / 2;
-  sPlatterAo.position.set(-0.36, 0.565, 0.06);
+  sPlatterAo.position.set(-0.38, 0.522, 0.06);
   silhouetteGroup.add(sPlatterAo);
 
+  const sWellRing = new THREE.Mesh(new THREE.RingGeometry(1.54, 1.62, 64), brushedDarkMat);
+  sWellRing.rotation.x = -Math.PI / 2;
+  sWellRing.position.set(-0.38, 0.524, 0.06);
+  silhouetteGroup.add(sWellRing);
+
   const sPlatterGroup = new THREE.Group();
-  sPlatterGroup.position.set(-0.36, 0.56, 0.06);
-  const sPlatterBase = new THREE.Mesh(new THREE.CylinderGeometry(1.53, 1.56, 0.21, 64), [strobeRimMat, silverSteelMat, darkMetalMat]);
-  sPlatterBase.position.y = 0.105;
+  sPlatterGroup.position.set(-0.38, 0.52, 0.06);
+  const sPlatterBase = new THREE.Mesh(new THREE.CylinderGeometry(1.51, 1.55, 0.20, 64), [strobeRimMat, silverSteelMat, darkMetalMat]);
+  sPlatterBase.position.y = 0.10;
   sPlatterBase.castShadow = true;
   sPlatterGroup.add(sPlatterBase);
-  const sPlatterTopBevel = new THREE.Mesh(new THREE.RingGeometry(1.42, 1.53, 64), silverSteelMat);
+  const sPlatterTopBevel = new THREE.Mesh(new THREE.RingGeometry(1.42, 1.51, 64), silverSteelMat);
   sPlatterTopBevel.rotation.x = -Math.PI / 2;
-  sPlatterTopBevel.position.y = 0.212;
+  sPlatterTopBevel.position.y = 0.202;
   sPlatterGroup.add(sPlatterTopBevel);
   const sPlatterMat = new THREE.Mesh(new THREE.CylinderGeometry(1.44, 1.44, 0.03, 64), platterDeckMat);
-  sPlatterMat.position.y = 0.22;
+  sPlatterMat.position.y = 0.21;
   sPlatterGroup.add(sPlatterMat);
   const sSpindle = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.24, 16), silverSteelMat);
-  sSpindle.position.y = 0.29;
+  sSpindle.position.y = 0.28;
   sPlatterGroup.add(sSpindle);
   silhouetteGroup.add(sPlatterGroup);
 
-  const sRestClip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.18, 12), silverSteelMat);
-  sRestClip.position.set(1.52, 0.65, 0.78);
-  silhouetteGroup.add(sRestClip);
+  const sRestCradle = createTonearmRestCradle(silverSteelMat, brushedDarkMat, 0.21);
+  sRestCradle.position.set(1.54, 0.52, 1.02);
+  silhouetteGroup.add(sRestCradle);
 
   const sArmPivot = new THREE.Group();
-  sArmPivot.position.set(1.56, 0.57, -0.78);
+  sArmPivot.position.set(1.58, 0.52, -0.78);
   const sGimbal = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.22, 24), brushedDarkMat);
   sGimbal.position.y = 0.11;
   sArmPivot.add(sGimbal);
@@ -1035,474 +1358,521 @@ export function createSpinCrate3DController(canvas, options = {}) {
 
   const sArmSwing = new THREE.Group();
   sArmSwing.position.y = 0.26;
-  const straightTube = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 2.08, 16), silverSteelMat);
+  const straightTube = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.023, 2.08, 16), carbonMat);
   straightTube.rotation.x = Math.PI / 2;
-  straightTube.position.z = 0.70;
+  straightTube.position.z = 0.72;
   sArmSwing.add(straightTube);
-  const sCounter = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 20), matteBlackMat);
+  const sCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 16), silverSteelMat);
+  sCollar.rotation.x = Math.PI / 2;
+  sCollar.position.z = 1.66;
+  sArmSwing.add(sCollar);
+  const sCounter = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.19, 24), silverSteelMat);
   sCounter.rotation.x = Math.PI / 2;
   sCounter.position.z = -0.30;
   sArmSwing.add(sCounter);
-  const sHead = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.22), new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.35 }));
-  sHead.position.set(-0.04, -0.02, 1.78);
+  const sHead = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.055, 0.22), new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.32 }));
+  sHead.position.set(-0.04, -0.02, 1.80);
   sArmSwing.add(sHead);
   sArmPivot.add(sArmSwing);
   silhouetteGroup.add(sArmPivot);
 
-  const lidPivot = new THREE.Group();
-  lidPivot.position.set(0, 0.56, -1.66);
-  const acrylicGlassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xd0d9e4,
-    transparent: true,
-    opacity: 0.20,
-    roughness: 0.08,
-    metalness: 0.10,
-    clearcoat: 1.0,
-    depthWrite: false,
-    side: THREE.DoubleSide
+  const sLidPivot = createHingedLid({
+    width: 4.46,
+    height: 0.40,
+    depth: 3.12,
+    pivotY: 0.52,
+    pivotZ: -1.58,
+    hingeMat: brushedDarkMat,
+    glassMat: sGlassMat,
+    edgeColor: 0xe2e8f0,
+    edgeOpacity: 0.26
   });
-  const lidBoxGeom = new THREE.BoxGeometry(4.56, 0.52, 3.24);
-  const lidMesh = new THREE.Mesh(lidBoxGeom, acrylicGlassMat);
-  lidMesh.position.set(0, 0.26, 1.62);
-  lidPivot.add(lidMesh);
-  const lidEdgeLines = new THREE.LineSegments(
-    new THREE.EdgesGeometry(lidBoxGeom),
-    new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.34 })
-  );
-  lidEdgeLines.position.copy(lidMesh.position);
-  lidPivot.add(lidEdgeLines);
-  silhouetteGroup.add(lidPivot);
+  silhouetteGroup.add(sLidPivot);
   silhouetteGroup.visible = false;
   scene.add(silhouetteGroup);
 
   // =========================================================
-  // 3. THE PRISM (Edge-Lit Layered Acrylic Triangle + Chrome Pulley)
+  // 3. THE PRISM (Futuristic Vertical Concept: Chamfered Glass Spine & Cantilever)
   // =========================================================
   const prismGroup = new THREE.Group();
-  const prismShadowBase = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 4.6), aoMat);
+  const prismShadowBase = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 2.5), aoMat);
   prismShadowBase.rotation.x = -Math.PI / 2;
   prismShadowBase.position.y = 0.005;
   prismGroup.add(prismShadowBase);
 
-  // Three heavy tiered mirror-chrome + black neoprene isolation pucks
-  const prismFeetCoords = [[-1.78, 0.96], [1.78, 0.96], [0.0, -1.35]];
-  prismFeetCoords.forEach(([fx, fz]) => {
-    const baseRim = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.36, 0.10, 36), silverSteelMat);
-    baseRim.position.set(fx, 0.05, fz);
-    prismGroup.add(baseRim);
-    const isoRing = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.325, 0.10, 36), matteBlackMat);
-    isoRing.position.set(fx, 0.15, fz);
-    prismGroup.add(isoRing);
-    const upperCap = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.32, 36), silverSteelMat);
-    upperCap.position.set(fx, 0.44, fz);
-    upperCap.castShadow = true;
-    prismGroup.add(upperCap);
-    const topBevelRing = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.35, 36), silverSteelMat);
-    topBevelRing.rotation.x = -Math.PI / 2;
-    topBevelRing.position.set(fx, 0.602, fz);
-    prismGroup.add(topBevelRing);
-  });
-
-  // Layered edge-lit crystal acrylic plinth (clear glossy outer shell + recessed emissive neon core)
-  const triGeom = new THREE.ExtrudeGeometry(createRoundedTriangleShape(2.35, 0.38), {
-    depth: 0.28,
-    bevelEnabled: true,
-    bevelThickness: 0.032,
-    bevelSize: 0.032,
-    bevelSegments: 4
-  });
-  triGeom.rotateX(Math.PI / 2);
-  triGeom.center();
-  const prismAcrylicMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf472b6,
-    emissive: 0xec4899,
-    emissiveIntensity: 0.28,
+  const pGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe2ecf8,
     transparent: true,
-    opacity: 0.54,
-    roughness: 0.05,
-    metalness: 0.02,
+    opacity: 0.34,
+    roughness: 0.06,
+    metalness: 0.08,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
-    envMapIntensity: 1.9
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.85
   });
-  const prismPlinth = new THREE.Mesh(triGeom, prismAcrylicMat);
-  prismPlinth.position.set(0, 0.38, 0);
-  prismPlinth.castShadow = true;
-  prismGroup.add(prismPlinth);
+  const pRimAccentMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.32,
+    roughness: 0.25
+  });
 
-  const triCoreGeom = new THREE.ExtrudeGeometry(createRoundedTriangleShape(2.12, 0.34), {
-    depth: 0.10,
-    bevelEnabled: false
+  [-1.25, 1.25].forEach(fx => {
+    const railFoot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 1.48), silverSteelMat);
+    railFoot.position.set(fx, 0.03, 0.06);
+    prismGroup.add(railFoot);
   });
-  triCoreGeom.rotateX(Math.PI / 2);
-  triCoreGeom.center();
-  const prismCoreMat = new THREE.MeshStandardMaterial({
-    color: 0xf472b6,
-    emissive: 0xec4899,
-    emissiveIntensity: 0.65,
-    roughness: 0.3
-  });
-  const prismCore = new THREE.Mesh(triCoreGeom, prismCoreMat);
-  prismCore.position.set(0, 0.38, 0);
-  prismGroup.add(prismCore);
+  const prismBase = new THREE.Mesh(createRoundedBoxGeometry(3.25, 0.22, 1.56, 0.08, 0.025), brushedDarkMat);
+  prismBase.position.set(0, 0.17, 0.06);
+  prismBase.castShadow = true;
+  prismBase.receiveShadow = true;
+  prismGroup.add(prismBase);
 
-  // Detached Tall Chrome Motor Pulley Tower (rear-left)
-  const motorTower = new THREE.Group();
-  motorTower.position.set(-1.72, 0, -0.78);
-  const motorBody = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.96, 40), silverSteelMat);
-  motorBody.position.y = 0.48;
-  motorBody.castShadow = true;
-  motorTower.add(motorBody);
-  const motorTop = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.06, 36), darkMetalMat);
-  motorTop.position.y = 0.97;
-  motorTower.add(motorTop);
-  const motorPulley = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.16, 24), silverSteelMat);
-  motorPulley.position.set(0.14, 1.04, 0.10);
-  motorTower.add(motorPulley);
-  const motorSwitch = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.06, 16), silverSteelMat);
-  motorSwitch.position.set(-0.18, 1.02, -0.10);
-  motorTower.add(motorSwitch);
-  prismGroup.add(motorTower);
+  const prismTachBar = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.02, 0.02), pRimAccentMat);
+  prismTachBar.position.set(0, 0.17, 0.845);
+  prismGroup.add(prismTachBar);
 
-  // Thick Frosted Crystal Acrylic Platter glowing from inside!
-  const frostedPlatterMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf8fafc,
-    emissive: 0xf472b6,
-    emissiveIntensity: 0.24,
-    transparent: true,
-    opacity: 0.68,
-    roughness: 0.18,
-    metalness: 0.02,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 1.75
+  const prismCradleGroup = new THREE.Group();
+  prismCradleGroup.position.set(0, 0.26, 0.06);
+  prismCradleGroup.rotation.x = -0.14;
+  prismGroup.add(prismCradleGroup);
+
+  const pSpineBeam = new THREE.Mesh(createRoundedBoxGeometry(0.66, 3.26, 0.20, 0.04, 0.015), brushedDarkMat);
+  pSpineBeam.position.set(0, 1.66, -0.02);
+  pSpineBeam.castShadow = true;
+  prismCradleGroup.add(pSpineBeam);
+
+  [-0.95, 0.95].forEach(wx => {
+    const wing = new THREE.Mesh(createRoundedBoxGeometry(1.18, 2.75, 0.09, 0.04, 0.012), pGlassMat);
+    wing.position.set(wx, 1.44, 0.0);
+    wing.rotation.z = wx < 0 ? 0.05 : -0.05;
+    prismCradleGroup.add(wing);
+
+    const clampShoe = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.14, 0.24), silverSteelMat);
+    clampShoe.position.set(wx * 0.72, 0.07, 0.0);
+    prismCradleGroup.add(clampShoe);
   });
+
+  const prismBackPlatter = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 0.07, 64), matteBlackMat);
+  prismBackPlatter.rotation.x = Math.PI / 2;
+  prismBackPlatter.position.set(0, 2.12, 0.12);
+  prismBackPlatter.castShadow = true;
+  prismCradleGroup.add(prismBackPlatter);
+  const prismPlatterTrim = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.022, 12, 64), silverSteelMat);
+  prismPlatterTrim.position.set(0, 2.12, 0.155);
+  prismCradleGroup.add(prismPlatterTrim);
+
+  const prismClampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.22, 0.08, 32), silverSteelMat);
+  prismClampBase.rotation.x = Math.PI / 2;
+  prismClampBase.position.set(0, 2.12, 0.24);
+  prismCradleGroup.add(prismClampBase);
+  const prismClampCap = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 32), carbonMat);
+  prismClampCap.rotation.x = Math.PI / 2;
+  prismClampCap.position.set(0, 2.12, 0.25);
+  prismCradleGroup.add(prismClampCap);
+
   const prismPlatterAnchor = new THREE.Group();
-  prismPlatterAnchor.position.set(-0.08, 0.54, 0.04);
-  const pPlatter = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.50, 0.34, 64), frostedPlatterMat);
-  pPlatter.position.y = 0.17;
-  pPlatter.castShadow = true;
-  prismPlatterAnchor.add(pPlatter);
-  const pSpindle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.44, 16), silverSteelMat);
-  pSpindle.position.y = 0.26;
-  prismPlatterAnchor.add(pSpindle);
+  prismPlatterAnchor.position.set(0, 2.12, 0.19);
+  prismCradleGroup.add(prismPlatterAnchor);
 
-  // Two clean tangent rubber drive-belt strands between chrome pulley and platter rim
-  [
-    { start: new THREE.Vector3(-1.42, 0.20, -0.80), end: new THREE.Vector3(-0.35, 0.20, -1.45) },
-    { start: new THREE.Vector3(-1.58, 0.20, -0.62), end: new THREE.Vector3(-1.46, 0.20, 0.44) }
-  ].forEach(({ start, end }) => {
-    const dir = new THREE.Vector3().subVectors(end, start);
-    const beltStrand = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.012, 0.012, dir.length(), 8),
-      matteBlackMat
-    );
-    beltStrand.position.copy(start).addScaledVector(dir, 0.5);
-    beltStrand.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-    prismPlatterAnchor.add(beltStrand);
-  });
+  // Machined right vertical rest stanchion mounted cleanly up from right glass shoe (no floating bracket)
+  const pRestPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 2.52, 14), silverSteelMat);
+  pRestPillar.position.set(1.50, 1.34, 0.20);
+  prismCradleGroup.add(pRestPillar);
+  const pRestPost = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.16), silverSteelMat);
+  pRestPost.position.set(1.52, 2.62, 0.24);
+  prismCradleGroup.add(pRestPost);
 
-  const prismGlowLight = new THREE.PointLight(0xf472b6, 2.5, 6.5);
-  prismGlowLight.position.set(0, 0.36, 0.1);
-  prismPlatterAnchor.add(prismGlowLight);
-  prismGroup.add(prismPlatterAnchor);
-
-  // White/chrome teardrop armboard & precision straight tonearm
   const pArmPivot = new THREE.Group();
-  pArmPivot.position.set(1.52, 0.54, -0.78);
-  const pArmBoard = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 32), new THREE.MeshStandardMaterial({ color: 0xe8ecf2, roughness: 0.25, metalness: 0.2, envMapIntensity: 1.4 }));
-  pArmBoard.position.set(0, 0.025, 0);
-  pArmPivot.add(pArmBoard);
-  const pArmBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.48, 32), silverSteelMat);
-  pArmBase.position.y = 0.26;
-  pArmPivot.add(pArmBase);
+  pArmPivot.position.set(1.34, 0.68, 0.28);
+  const pTurret = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.14, 32), silverSteelMat);
+  pTurret.rotation.x = Math.PI / 2;
+  pArmPivot.add(pTurret);
+  const pTurretCore = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.17, 24), brushedDarkMat);
+  pTurretCore.rotation.x = Math.PI / 2;
+  pArmPivot.add(pTurretCore);
 
   const pArmSwing = new THREE.Group();
-  pArmSwing.position.y = 0.52;
-  const pArmTube = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 1.98, 16), silverSteelMat);
-  pArmTube.rotation.x = Math.PI / 2;
-  pArmTube.position.z = 0.68;
+  pArmSwing.position.z = -0.02;
+  const pArmTube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 1.82, 16), silverSteelMat);
+  pArmTube.position.set(0, 0.88, -0.02);
+  pArmTube.castShadow = true;
   pArmSwing.add(pArmTube);
-  const pCounter = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 24), brushedDarkMat);
+  const pCounter = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.14, 24), brushedDarkMat);
   pCounter.rotation.x = Math.PI / 2;
-  pCounter.position.z = -0.28;
+  pCounter.position.set(0, -0.18, -0.02);
   pArmSwing.add(pCounter);
-  const pHead = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.22), darkMetalMat);
-  pHead.position.set(-0.04, -0.02, 1.72);
-  pArmSwing.add(pHead);
+  const pHeadshellNeck = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.055, 0.075), darkMetalMat);
+  pHeadshellNeck.position.set(-0.09, 1.80, -0.02);
+  pHeadshellNeck.rotation.z = 0.28;
+  pArmSwing.add(pHeadshellNeck);
+  const pStylus = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.08), pRimAccentMat);
+  pStylus.position.set(-0.16, 1.86, -0.04);
+  pArmSwing.add(pStylus);
   pArmPivot.add(pArmSwing);
-  prismGroup.add(pArmPivot);
+  prismCradleGroup.add(pArmPivot);
 
   prismGroup.visible = false;
   scene.add(prismGroup);
 
   // =========================================================
-  // 4. THE MONOLITH (Sandstone Ceramic + Deep Slate Inlay + Burnished Copper Clamp)
+  // 4. THE MONOLITH (Brutalist Architectural: Stepped Basalt Concrete & Heavy Clamp)
   // =========================================================
   const monolithGroup = new THREE.Group();
-  const monoShadowBase = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.4), aoMat);
+  const monoShadowBase = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 4.4), aoMat);
   monoShadowBase.rotation.x = -Math.PI / 2;
   monoShadowBase.position.y = 0.005;
   monolithGroup.add(monoShadowBase);
 
-  const sandstoneTex = makeSandstoneTexture();
-  const ceramicStoneMat = new THREE.MeshStandardMaterial({
-    map: sandstoneTex,
-    bumpMap: sandstoneTex,
-    bumpScale: 0.016,
-    roughness: 0.56,
-    metalness: 0.04,
-    envMapIntensity: 1.05
-  });
-  const monoSlateMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.36,
-    metalness: 0.32,
-    envMapIntensity: 1.35
-  });
-  const terracottaCopperMat = new THREE.MeshStandardMaterial({
-    color: 0xd88354,
-    roughness: 0.24,
-    metalness: 0.72,
-    envMapIntensity: 1.72
+  const monoIronMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.46, metalness: 0.72, envMapIntensity: 1.2 });
+  const monoSteelMat = new THREE.MeshStandardMaterial({ color: 0x4b515c, roughness: 0.34, metalness: 0.80, envMapIntensity: 1.4 });
+  const monoShieldGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x334155,
+    transparent: true,
+    opacity: 0.16,
+    roughness: 0.08,
+    metalness: 0.12,
+    clearcoat: 0.9,
+    depthWrite: false,
+    side: THREE.DoubleSide
   });
 
-  // Recessed shadow-gap plinth riser so the stone monolith floats crisply above dark table
-  const monoShadowFoot = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.04, 0.78), matteBlackMat);
-  monoShadowFoot.position.set(0, 0.02, 0);
+  // Heavy recessed dark cast-iron plinth footing
+  const monoShadowFoot = new THREE.Mesh(new THREE.BoxGeometry(4.32, 0.18, 3.06), monoIronMat);
+  monoShadowFoot.position.set(0, 0.09, 0);
+  monoShadowFoot.castShadow = true;
   monolithGroup.add(monoShadowFoot);
 
-  const monoBlock = new THREE.Mesh(createRoundedBoxGeometry(2.55, 1.24, 0.92, 0.055, 0.025), ceramicStoneMat);
-  monoBlock.position.set(0, 0.66, 0);
-  monoBlock.castShadow = true;
-  monoBlock.receiveShadow = true;
-  monolithGroup.add(monoBlock);
+  // Brutalist board-formed stepped basalt concrete chassis
+  const monoConcretePlinth = new THREE.Mesh(createRoundedBoxGeometry(4.82, 0.62, 3.42, 0.04, 0.02), concreteMat);
+  monoConcretePlinth.position.set(0, 0.49, 0);
+  monoConcretePlinth.castShadow = true;
+  monoConcretePlinth.receiveShadow = true;
+  monolithGroup.add(monoConcretePlinth);
 
-  // Recessed deep-slate architectural inlay band + warm amber backlit micro-slit
-  const monoFrontGroove = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.055, 0.03), monoSlateMat);
-  monoFrontGroove.position.set(0, 0.30, 0.455);
-  monolithGroup.add(monoFrontGroove);
-  const monoAmberSlit = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.022, 0.02), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
-  monoAmberSlit.position.set(-0.82, 0.30, 0.464);
+  // Deeply milled steel control channel across front concrete face
+  const monoFrontChannel = new THREE.Mesh(new THREE.BoxGeometry(4.56, 0.17, 0.06), monoIronMat);
+  monoFrontChannel.position.set(0, 0.42, 1.70);
+  monolithGroup.add(monoFrontChannel);
+
+  const monoAmberSlit = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.024, 0.02), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
+  monoAmberSlit.position.set(-1.55, 0.42, 1.732);
   monolithGroup.add(monoAmberSlit);
 
-  // Recessed dark-slate top collar plate where the copper clamp mounts cleanly
-  const monoTopDeckPlate = new THREE.Mesh(createRoundedBoxGeometry(0.76, 0.03, 0.38, 0.06, 0.01), monoSlateMat);
-  monoTopDeckPlate.position.set(0, 1.272, 0.30);
-  monolithGroup.add(monoTopDeckPlate);
-
-  // Top flush bronze touch switch & rear slot bezel
-  const monoTouchBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.028, 20), terracottaCopperMat);
-  monoTouchBtn.position.set(0.88, 1.288, 0.16);
-  monolithGroup.add(monoTouchBtn);
-
-  // Slim sculptural architectural clamp fork sitting cleanly near the stone front plane (no Z gap!)
-  [-0.145, 0.145].forEach(px => {
-    const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.05, 20), terracottaCopperMat);
-    ferrule.position.set(px, 1.29, 0.375);
-    monolithGroup.add(ferrule);
-
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.18, 20), terracottaCopperMat);
-    rail.scale.set(1.0, 1.0, 0.72);
-    rail.position.set(px, 1.87, 0.375);
-    rail.castShadow = true;
-    monolithGroup.add(rail);
+  // Chunky architectural control switches + solid machined gunmetal cylinder knobs
+  [-0.78, -0.52].forEach(sx => {
+    const switchBlk = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.08), monoSteelMat);
+    switchBlk.position.set(sx, 0.42, 1.73);
+    monolithGroup.add(switchBlk);
+  });
+  [0.74, 1.24].forEach((kx, idx) => {
+    const k = createKnurledKnob(0.15, 0.12, idx === 0 ? monoSteelMat : monoIronMat, brassMat, 0xf59e0b);
+    k.rotation.x = Math.PI / 2;
+    k.position.set(kx, 0.42, 1.70);
+    monolithGroup.add(k);
   });
 
-  // Curved lower arch saddle connecting the twin rails flush into the stone top deck
-  const archSaddle = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.032, 12, 24, Math.PI), terracottaCopperMat);
-  archSaddle.rotation.z = Math.PI;
-  archSaddle.scale.set(1.0, 0.85, 0.72);
-  archSaddle.position.set(0, 1.38, 0.375);
-  monolithGroup.add(archSaddle);
+  // Heavy blackened steel structural L-plate recessed into top concrete deck
+  const monoSteelBay = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.04, 3.12), monoIronMat);
+  monoSteelBay.position.set(1.66, 0.802, 0);
+  monolithGroup.add(monoSteelBay);
 
-  // Lathed two-step heavy bronze stabilizer puck over the center label
-  const monoClampCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.215, 0.055, 36), terracottaCopperMat);
-  monoClampCollar.rotation.x = Math.PI / 2;
-  monoClampCollar.position.set(0, 2.46, 0.37);
-  monoClampCollar.castShadow = true;
-  monolithGroup.add(monoClampCollar);
+  const monoPlatterPocket = new THREE.Mesh(new THREE.RingGeometry(1.50, 1.62, 64), monoIronMat);
+  monoPlatterPocket.rotation.x = -Math.PI / 2;
+  monoPlatterPocket.position.set(-0.40, 0.804, 0.04);
+  monolithGroup.add(monoPlatterPocket);
 
-  const monoClampRing = new THREE.Mesh(new THREE.RingGeometry(0.155, 0.172, 36), monoSlateMat);
-  monoClampRing.position.set(0, 2.46, 0.40);
-  monolithGroup.add(monoClampRing);
-
-  const monoSpindleHub = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.165, 0.05, 36), terracottaCopperMat);
-  monoSpindleHub.rotation.x = Math.PI / 2;
-  monoSpindleHub.position.set(0, 2.46, 0.396);
-  monolithGroup.add(monoSpindleHub);
-
-  // Standing LP flush directly behind the clamp & tracking plane!
   const monoPlatterAnchor = new THREE.Group();
-  monoPlatterAnchor.position.set(0, 2.46, 0.34);
+  monoPlatterAnchor.position.set(-0.40, 0.80, 0.04);
+  const mPlatter = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.51, 0.21, 64), monoSteelMat);
+  mPlatter.position.y = 0.105;
+  mPlatter.castShadow = true;
+  mPlatter.receiveShadow = true;
+  monoPlatterAnchor.add(mPlatter);
+  const mPlatterTop = new THREE.Mesh(new THREE.CylinderGeometry(1.43, 1.43, 0.024, 64), matteBlackMat);
+  mPlatterTop.position.y = 0.215;
+  monoPlatterAnchor.add(mPlatterTop);
+  const mSpindle = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.26, 16), silverSteelMat);
+  mSpindle.position.y = 0.29;
+  monoPlatterAnchor.add(mSpindle);
+
+  // Heavy CNC record weight stabilizer clamp seated over center label when vinyl is loaded
+  const mCenterClamp = new THREE.Group();
+  mCenterClamp.position.y = 0.25;
+  const mClampBody = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.23, 0.14, 36), monoIronMat);
+  mClampBody.position.y = 0.07;
+  mClampBody.castShadow = true;
+  mCenterClamp.add(mClampBody);
+  const mClampBrassCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.03, 32), brassMat);
+  mClampBrassCollar.position.y = 0.145;
+  mCenterClamp.add(mClampBrassCollar);
+  mCenterClamp.visible = false;
+  monoPlatterAnchor.add(mCenterClamp);
   monolithGroup.add(monoPlatterAnchor);
 
-  // Two-tone slate & copper circular counterweight puck + slim tapered bronze arm tracking grooves
+  const mRestCradle = createTonearmRestCradle(monoIronMat, monoSteelMat, 0.23);
+  mRestCradle.position.set(1.54, 0.80, 1.02);
+  monolithGroup.add(mRestCradle);
+
+  // Brutalist square box-beam tonearm on solid turret
   const mArmPivot = new THREE.Group();
-  mArmPivot.position.set(0.96, 0.96, 0.46);
-  const mPedestalRing = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.265, 0.10, 36), terracottaCopperMat);
-  mPedestalRing.rotation.x = Math.PI / 2;
-  mArmPivot.add(mPedestalRing);
-  const mPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.23, 0.125, 36), monoSlateMat);
-  mPedestal.rotation.x = Math.PI / 2;
-  mPedestal.castShadow = true;
-  mArmPivot.add(mPedestal);
+  mArmPivot.position.set(1.62, 0.80, -0.82);
+  const mTurret = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.34, 0.22, 32), monoIronMat);
+  mTurret.position.y = 0.11;
+  mTurret.castShadow = true;
+  mArmPivot.add(mTurret);
+  const mTurretCap = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.05, 28), brassMat);
+  mTurretCap.position.y = 0.23;
+  mArmPivot.add(mTurretCap);
 
   const mArmSwing = new THREE.Group();
-  mArmSwing.position.z = -0.02;
-  const mArmTube = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.021, 1.84, 16), terracottaCopperMat);
-  mArmTube.position.set(0, 0.88, -0.05);
-  mArmTube.castShadow = true;
-  mArmSwing.add(mArmTube);
-  const mHead = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.032, 0.14, 16), terracottaCopperMat);
-  mHead.position.set(0, 1.82, -0.09);
-  mArmSwing.add(mHead);
+  mArmSwing.position.y = 0.27;
+  const mSquareBeam = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.052, 2.08), monoSteelMat);
+  mSquareBeam.position.set(0, 0, 0.72);
+  mSquareBeam.castShadow = true;
+  mArmSwing.add(mSquareBeam);
+  const mWeightBlock = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.20, 0.26), monoIronMat);
+  mWeightBlock.position.set(0, 0, -0.32);
+  mArmSwing.add(mWeightBlock);
+  const mHeadBlock = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.075, 0.24), monoIronMat);
+  mHeadBlock.position.set(-0.06, -0.02, 1.80);
+  mArmSwing.add(mHeadBlock);
+  const mBronzeTip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.12), brassMat);
+  mBronzeTip.position.set(-0.08, -0.065, 1.84);
+  mArmSwing.add(mBronzeTip);
   mArmPivot.add(mArmSwing);
   monolithGroup.add(mArmPivot);
+
+  // Steel-framed smoked architectural dust cover shield
+  const mLidPivot = createHingedLid({
+    width: 4.70,
+    height: 0.42,
+    depth: 3.30,
+    pivotY: 0.80,
+    pivotZ: -1.66,
+    hingeMat: monoIronMat,
+    glassMat: monoShieldGlassMat,
+    edgeColor: 0x1e2024,
+    edgeOpacity: 0.72,
+    hingeX: [-1.65, 1.65]
+  });
+  monolithGroup.add(mLidPivot);
 
   monolithGroup.visible = false;
   scene.add(monolithGroup);
 
   // =========================================================
-  // 5. THE MODULAR (Dark Gunmetal Industrial Deck + Clear Disc + Conduit Array)
+  // 5. THE MODULAR (Exposed Mechanical: Open Extrusion Frame, Belt Drive & Tape Array)
   // =========================================================
   const modularGroup = new THREE.Group();
-  const modBodyMat = new THREE.MeshStandardMaterial({ color: 0x242832, roughness: 0.34, metalness: 0.42, envMapIntensity: 1.45 });
-  const modTrimMat = new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.42, metalness: 0.28, envMapIntensity: 1.25 });
+  const modBodyMat = new THREE.MeshStandardMaterial({ color: 0x222630, roughness: 0.34, metalness: 0.56, envMapIntensity: 1.4 });
+  const modRailMat = new THREE.MeshStandardMaterial({ color: 0x2c313d, roughness: 0.28, metalness: 0.74, envMapIntensity: 1.5 });
+  const modTrimMat = new THREE.MeshStandardMaterial({ color: 0x13161d, roughness: 0.40, metalness: 0.32, envMapIntensity: 1.2 });
   const modKeyMat = new THREE.MeshStandardMaterial({ color: 0x3b4252, roughness: 0.32, metalness: 0.55, envMapIntensity: 1.5 });
 
-  const modShadow = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 4.2), aoMat);
+  const modShadow = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 4.4), aoMat);
   modShadow.rotation.x = -Math.PI / 2;
-  modShadow.position.set(0.2, 0.005, 0);
+  modShadow.position.set(-0.2, 0.005, 0.1);
   modularGroup.add(modShadow);
 
-  // Main dark gunmetal vertical chassis block lying crisp on the dark console table
-  const modBody = new THREE.Mesh(createRoundedBoxGeometry(2.25, 0.34, 3.08, 0.08, 0.02), modBodyMat);
-  modBody.position.set(-1.15, 0.17, -0.08);
-  modBody.castShadow = true;
-  modBody.receiveShadow = true;
-  modularGroup.add(modBody);
+  // Wide open machined aluminum rail chassis (bounds x: [-2.95, +0.55], z: [-1.45, +1.75]) -> ZERO vinyl overhang!
+  const modDeckPlate = new THREE.Mesh(createRoundedBoxGeometry(3.32, 0.12, 3.06, 0.06, 0.015), modTrimMat);
+  modDeckPlate.position.set(-1.20, 0.18, 0.15);
+  modDeckPlate.castShadow = true;
+  modDeckPlate.receiveShadow = true;
+  modularGroup.add(modDeckPlate);
 
-  // Dark recessed control strip seam, machined brushed rotary dials & status LEDs
-  const modStrip = new THREE.Mesh(new THREE.BoxGeometry(2.10, 0.018, 0.48), modTrimMat);
-  modStrip.position.set(-1.15, 0.345, -1.24);
-  modularGroup.add(modStrip);
-  [-1.92, -1.48].forEach((kx, kIdx) => {
-    const kRim = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.03, 24), matteBlackMat);
-    kRim.position.set(kx, 0.355, -1.24);
-    modularGroup.add(kRim);
-    const k = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.09, 24), silverSteelMat);
-    k.position.set(kx, 0.38, -1.24);
-    modularGroup.add(k);
-    const ptr = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.03, 0.09), new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.3 }));
-    ptr.position.set(kx + (kIdx === 0 ? -0.02 : 0.03), 0.425, -1.27);
-    ptr.rotation.y = kIdx === 0 ? 0.4 : -0.45;
-    modularGroup.add(ptr);
+  // Outer perimeter extrusion beams + machined corner bolts & isolation feet
+  [[-2.82, 0.15, 0.18, 3.16], [0.42, 0.15, 0.18, 3.16]].forEach(([rx, rz, rw, rd]) => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.26, rd), modRailMat);
+    rail.position.set(rx, 0.22, rz);
+    rail.castShadow = true;
+    modularGroup.add(rail);
   });
-  [-0.78, -0.58, -0.38].forEach((lx, idx) => {
-    const dot = new THREE.Mesh(
-      new THREE.SphereGeometry(0.032, 12, 12),
-      new THREE.MeshBasicMaterial({ color: idx === 0 ? 0x22c55e : 0xf97316 })
-    );
-    dot.position.set(lx, 0.365, -1.24);
-    modularGroup.add(dot);
+  [[-1.20, -1.36, 3.42, 0.18], [-1.20, 1.66, 3.42, 0.18]].forEach(([rx, rz, rw, rd]) => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.26, rd), modRailMat);
+    rail.position.set(rx, 0.22, rz);
+    rail.castShadow = true;
+    modularGroup.add(rail);
+  });
+  [[-2.82, -1.36], [0.42, -1.36], [-2.82, 1.66], [0.42, 1.66]].forEach(([cx, cz]) => {
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.10, 24), matteBlackMat);
+    foot.position.set(cx, 0.05, cz);
+    modularGroup.add(foot);
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 6), silverSteelMat);
+    bolt.position.set(cx, 0.365, cz);
+    modularGroup.add(bolt);
   });
 
-  // Smoked translucent overhanging circular platter + vinyl anchor
+  // Control bar strip on rear-left rail (cleanly away from tonearm at rear-right!)
+  [-2.02, -1.56].forEach((kx, kIdx) => {
+    const knob = createKnurledKnob(0.12, 0.08, silverSteelMat, matteBlackMat, 0xff5a36);
+    knob.position.set(kx, 0.24, -1.10);
+    knob.rotation.y = kIdx === 0 ? 0.45 : -0.4;
+    modularGroup.add(knob);
+  });
+  [-1.08, -0.88].forEach((lx, idx) => {
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 12), new THREE.MeshBasicMaterial({ color: idx === 0 ? 0x22c55e : 0xf59e0b }));
+    led.position.set(lx, 0.255, -1.10);
+    modularGroup.add(led);
+  });
+
+  // Isolated Brushless Drive Motor Pod + Spinning Brass Pulley + Visible Drive Belt Loop!
+  const modMotorPod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.34, 32), brushedDarkMat);
+  modMotorPod.position.set(-2.46, 0.26, -0.96);
+  modMotorPod.castShadow = true;
+  modularGroup.add(modMotorPod);
+  const modPulleyWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 24), brassMat);
+  modPulleyWheel.position.set(-2.46, 0.46, -0.96);
+  modularGroup.add(modPulleyWheel);
+
+  // Bronze sub-platter wheel + clear smoked platter + spindle
   const modPlatterAnchor = new THREE.Group();
-  modPlatterAnchor.position.set(-1.26, 0.36, 0.46);
+  modPlatterAnchor.position.set(-1.24, 0.38, 0.22);
+  const modSubPlatter = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.08, 48), brassMat);
+  modSubPlatter.position.y = 0.04;
+  modPlatterAnchor.add(modSubPlatter);
   const modClearPlatter = new THREE.Mesh(
     new THREE.CylinderGeometry(1.44, 1.44, 0.05, 64),
-    new THREE.MeshPhysicalMaterial({ color: 0x1e2430, transparent: true, opacity: 0.56, roughness: 0.12, metalness: 0.1, clearcoat: 1.0, envMapIntensity: 1.8 })
+    new THREE.MeshPhysicalMaterial({ color: 0x2a3342, transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0.08, clearcoat: 1.0, envMapIntensity: 1.7 })
   );
+  modClearPlatter.position.y = 0.095;
   modPlatterAnchor.add(modClearPlatter);
-  const modSpindle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.16, 16), silverSteelMat);
-  modSpindle.position.y = 0.05;
+  const modSpindle = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.22, 16), silverSteelMat);
+  modSpindle.position.y = 0.17;
   modPlatterAnchor.add(modSpindle);
   modularGroup.add(modPlatterAnchor);
 
-  // Tonearm rest post OUTSIDE vinyl circumference + top-left corner pivot sweeping cleanly onto vinyl
-  const modRestPost = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 0.09, 16), brushedDarkMat);
-  modRestPost.position.set(-0.92, 0.385, -1.04);
-  modularGroup.add(modRestPost);
+  // Continuous closed rubber drive belt tangent around Pulley (-2.46, -0.96) and Sub-Platter (-1.24, +0.22)
+  const beltPts = [
+    new THREE.Vector3(-2.55, 0.44, -0.90),
+    new THREE.Vector3(-2.14, 0.44, 0.30),
+    new THREE.Vector3(-1.30, 0.44, 1.12),
+    new THREE.Vector3(-0.42, 0.44, 0.22),
+    new THREE.Vector3(-1.22, 0.44, -0.66),
+    new THREE.Vector3(-2.38, 0.44, -1.04)
+  ];
+  const beltCurve = new THREE.CatmullRomCurve3(beltPts, true, "catmullrom", 0.35);
+  const modDriveBelt = new THREE.Mesh(new THREE.TubeGeometry(beltCurve, 64, 0.016, 8, true), matteBlackMat);
+  modularGroup.add(modDriveBelt);
+
+  // Isolated VTA Tonearm Tower (rear-right of left chassis, completely clear of platter & knobs)
+  const modRestCradle = createTonearmRestCradle(silverSteelMat, brassMat, 0.24);
+  modRestCradle.position.set(0.40, 0.35, 0.66);
+  modularGroup.add(modRestCradle);
 
   const modArmPivot = new THREE.Group();
-  modArmPivot.position.set(-2.14, 0.345, -0.98);
-  const modArmBase = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.12, 28), brushedDarkMat);
-  modArmBase.position.y = 0.06;
+  modArmPivot.position.set(0.34, 0.35, -1.06);
+  const modArmBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.20, 0.16, 28), brushedDarkMat);
+  modArmBase.position.y = 0.08;
   modArmPivot.add(modArmBase);
-  const modArmCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.04, 24), silverSteelMat);
-  modArmCollar.position.y = 0.13;
-  modArmPivot.add(modArmCollar);
+  const modVtaCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 24), brassMat);
+  modVtaCollar.position.y = 0.18;
+  modArmPivot.add(modVtaCollar);
+
   const modArmSwing = new THREE.Group();
-  modArmSwing.position.y = 0.14;
-  const modTube = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.022, 1.36, 16), silverSteelMat);
-  modTube.rotation.x = Math.PI / 2;
-  modTube.position.z = 0.46;
-  modArmSwing.add(modTube);
-  const modCounter = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.15, 20), brushedDarkMat);
-  modCounter.rotation.x = Math.PI / 2;
-  modCounter.position.z = -0.22;
-  modArmSwing.add(modCounter);
-  const modHead = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.055, 0.24), brushedDarkMat);
-  modHead.position.set(0, -0.025, 1.18);
+  modArmSwing.position.y = 0.24;
+  // Twin-rail truss tonearm pipes + brass sphere counterweight
+  [-0.022, 0.022].forEach(rx => {
+    const trussRail = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1.98, 12), silverSteelMat);
+    trussRail.rotation.x = Math.PI / 2;
+    trussRail.position.set(rx, 0, 0.70);
+    modArmSwing.add(trussRail);
+  });
+  const modCounterSphere = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.14, 24), brassMat);
+  modCounterSphere.rotation.x = Math.PI / 2;
+  modCounterSphere.position.set(0, 0, -0.26);
+  modArmSwing.add(modCounterSphere);
+  const modHead = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.055, 0.22), brushedDarkMat);
+  modHead.position.set(-0.07, -0.02, 1.70);
   modArmSwing.add(modHead);
-  const modCartTip = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.045, 12), new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.25 }));
-  modCartTip.rotation.x = Math.PI;
-  modCartTip.position.set(0, -0.068, 1.22);
-  modArmSwing.add(modCartTip);
+  const modCart = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.14), new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.28 }));
+  modCart.position.set(-0.08, -0.06, 1.72);
+  modArmSwing.add(modCart);
   modArmPivot.add(modArmSwing);
   modularGroup.add(modArmPivot);
 
-  // Modular Chrome Conduit Pipes + Secondary Dark Preamp Puck & Smoked Cassette Deck!
-  const pipe1 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.45, 16), silverSteelMat);
-  pipe1.rotation.z = Math.PI / 2;
-  pipe1.rotation.y = 0.28;
-  pipe1.position.set(0.32, 0.18, -0.45);
-  modularGroup.add(pipe1);
+  // Laboratory Hinged Clamshell Dust Cover covering ONLY the left turntable chassis!
+  const modGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xdbeafe,
+    transparent: true,
+    opacity: 0.13,
+    roughness: 0.05,
+    metalness: 0.08,
+    clearcoat: 1.0,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const modLidPivot = createHingedLid({
+    width: 3.36,
+    height: 0.36,
+    depth: 3.08,
+    pivotY: 0.35,
+    pivotZ: -1.42,
+    hingeMat: silverSteelMat,
+    glassMat: modGlassMat,
+    edgeColor: 0x94a3b8,
+    edgeOpacity: 0.42,
+    hingeX: [-1.15, 1.15]
+  });
+  modLidPivot.position.x = -1.20;
+  modularGroup.add(modLidPivot);
 
-  const pipe2 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.35, 16), silverSteelMat);
-  pipe2.position.set(1.25, 0.18, 0.15);
-  pipe2.rotation.x = Math.PI / 2;
-  modularGroup.add(pipe2);
-
-  // Circular Preamp Disc Unit (top-right, dark anodized gunmetal + smoked glass core)
-  const modPreampPuck = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.78, 0.22, 48), modBodyMat);
-  modPreampPuck.position.set(1.25, 0.11, -0.78);
+  // Right Outboard Array (Preamp Disc + Cassette Recorder) wired cleanly via collared XLR conduits!
+  const modPreampPuck = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.78, 0.24, 48), modBodyMat);
+  modPreampPuck.position.set(1.75, 0.12, -0.78);
   modPreampPuck.castShadow = true;
   modularGroup.add(modPreampPuck);
-  const modPreampRing = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.018, 10, 48), silverSteelMat);
+  const modPreampRing = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.02, 10, 48), silverSteelMat);
   modPreampRing.rotation.x = Math.PI / 2;
-  modPreampRing.position.set(1.25, 0.225, -0.78);
+  modPreampRing.position.set(1.75, 0.245, -0.78);
   modularGroup.add(modPreampRing);
-  const modPreampGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.24, 48), modTrimMat);
-  modPreampGlass.position.set(1.25, 0.11, -0.78);
+  const modPreampGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.25, 48), modTrimMat);
+  modPreampGlass.position.set(1.75, 0.12, -0.78);
   modularGroup.add(modPreampGlass);
+  const modPreampDial = createKnurledKnob(0.24, 0.10, brushedDarkMat, silverSteelMat, 0x22c55e);
+  modPreampDial.position.set(1.75, 0.24, -0.78);
+  modularGroup.add(modPreampDial);
 
-  // Dark Smoked-Aluminum Cassette Transport Module (bottom-right)
-  const modCassetteBody = new THREE.Mesh(createRoundedBoxGeometry(1.42, 0.24, 0.98, 0.06, 0.02), modBodyMat);
-  modCassetteBody.position.set(1.25, 0.12, 0.78);
+  // Micro-Cassette Transport Deck with window cassette shell & dual spinning spools!
+  const modCassetteBody = new THREE.Mesh(createRoundedBoxGeometry(1.52, 0.26, 1.06, 0.06, 0.02), modBodyMat);
+  modCassetteBody.position.set(1.75, 0.13, 0.78);
   modCassetteBody.castShadow = true;
   modularGroup.add(modCassetteBody);
-  const modTapeBay = new THREE.Mesh(
-    createRoundedBoxGeometry(1.12, 0.03, 0.56, 0.03, 0.01),
-    new THREE.MeshPhysicalMaterial({ color: 0x0f131a, roughness: 0.12, metalness: 0.35, clearcoat: 1.0, envMapIntensity: 1.75 })
+  const modCassetteWindow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.16, 0.62),
+    new THREE.MeshStandardMaterial({ map: cassetteShellTex, roughness: 0.25, metalness: 0.2 })
   );
-  modTapeBay.position.set(1.25, 0.24, 0.68);
-  modularGroup.add(modTapeBay);
-  [-0.25, 0.25].forEach(rx => {
-    const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 24), brushedDarkMat);
-    reel.position.set(1.25 + rx, 0.245, 0.68);
-    modularGroup.add(reel);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.08, 16), silverSteelMat);
-    hub.position.set(1.25 + rx, 0.25, 0.68);
-    modularGroup.add(hub);
+  modCassetteWindow.rotation.x = -Math.PI / 2;
+  modCassetteWindow.position.set(1.75, 0.264, 0.68);
+  modularGroup.add(modCassetteWindow);
+
+  const modTapeReels = [];
+  [-0.26, 0.26].forEach(rx => {
+    const reelGroup = new THREE.Group();
+    reelGroup.position.set(1.75 + rx, 0.27, 0.68);
+    const spool = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.022, 18), silverSteelMat);
+    reelGroup.add(spool);
+    const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.026, 0.03), matteBlackMat);
+    reelGroup.add(tooth);
+    modularGroup.add(reelGroup);
+    modTapeReels.push(reelGroup);
   });
-  [-0.36, -0.12, 0.12, 0.36].forEach(kx => {
-    const tKey = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.14), modKeyMat);
-    tKey.position.set(1.25 + kx, 0.24, 1.12);
+  [-0.39, -0.13, 0.13, 0.39].forEach(kx => {
+    const tKey = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.05, 0.15), modKeyMat);
+    tKey.position.set(1.75 + kx, 0.26, 1.16);
     modularGroup.add(tKey);
   });
+
+  // Braided audio conduits with XLR collars connecting Deck <-> Preamp <-> Cassette
+  modularGroup.add(createBraidedConduit(
+    [new THREE.Vector3(0.50, 0.20, -0.60), new THREE.Vector3(0.84, 0.26, -0.72), new THREE.Vector3(1.00, 0.16, -0.78)],
+    0.028, matteBlackMat, silverSteelMat
+  ));
+  modularGroup.add(createBraidedConduit(
+    [new THREE.Vector3(1.75, 0.14, -0.04), new THREE.Vector3(1.75, 0.22, 0.12), new THREE.Vector3(1.75, 0.14, 0.28)],
+    0.028, matteBlackMat, silverSteelMat
+  ));
 
   modularGroup.visible = false;
   scene.add(modularGroup);
@@ -1510,40 +1880,37 @@ export function createSpinCrate3DController(canvas, options = {}) {
   function attachDiscToActiveModel() {
     if (discGroup.parent) discGroup.parent.remove(discGroup);
     if (state.model === "heritage") {
-      discGroup.position.set(0, 0.258, 0);
+      discGroup.position.set(0, 0.265, 0);
       discGroup.rotation.set(0, state.spinAngle, 0);
       heritagePlatterGroup.add(discGroup);
     } else if (state.model === "silhouette") {
-      discGroup.position.set(0, 0.248, 0);
+      discGroup.position.set(0, 0.242, 0);
       discGroup.rotation.set(0, state.spinAngle, 0);
       sPlatterGroup.add(discGroup);
     } else if (state.model === "prism") {
-      discGroup.position.set(0, 0.358, 0);
-      discGroup.rotation.set(0, state.spinAngle, 0);
+      discGroup.position.set(0, 0, 0);
+      discGroup.rotation.set(Math.PI / 2, state.spinAngle, 0);
       prismPlatterAnchor.add(discGroup);
     } else if (state.model === "monolith") {
-      discGroup.position.set(0, 0, -0.04);
-      discGroup.rotation.set(Math.PI / 2, state.spinAngle, 0);
+      discGroup.position.set(0, 0.245, 0);
+      discGroup.rotation.set(0, state.spinAngle, 0);
       monoPlatterAnchor.add(discGroup);
     } else {
-      discGroup.position.set(0, 0.042, 0);
+      discGroup.position.set(0, 0.140, 0);
       discGroup.rotation.set(0, state.spinAngle, 0);
       modPlatterAnchor.add(discGroup);
     }
+    mCenterClamp.visible = state.hasDisc;
   }
 
   function applyPrismColor() {
     const wax = VINYL_COLORS[state.vinylColor] || VINYL_COLORS.obsidian;
     const baseHex = (state.hasDisc && state.vinylColor !== "obsidian" && state.vinylColor !== "pearl")
       ? wax.mid
-      : (state.hasDisc ? "#ff5a36" : "#ec4899");
+      : "#38bdf8";
     const c = new THREE.Color(baseHex);
-    prismAcrylicMat.color.copy(c);
-    prismAcrylicMat.emissive.copy(c);
-    prismCoreMat.color.copy(c);
-    prismCoreMat.emissive.copy(c);
-    frostedPlatterMat.emissive.copy(c);
-    prismGlowLight.color.copy(c);
+    pRimAccentMat.color.copy(c);
+    pRimAccentMat.emissive.copy(c);
   }
 
   function syncVisibility() {
@@ -1595,45 +1962,45 @@ export function createSpinCrate3DController(canvas, options = {}) {
     const px = state.hoverParallaxX * 1.25;
     const py = state.hoverParallaxY * 0.75;
 
-    if (state.model === "monolith") {
+    if (state.model === "prism") {
       if (state.angleMode === "top") {
-        camTargetPos.set(1.4 + px, 4.35 - py, 8.2);
+        camTargetPos.set(1.35 + px, 4.35 - py, 8.2);
         camTargetLook.set(0, 2.0, 0);
       } else if (state.angleMode === "front") {
         camTargetPos.set(px, 2.25 - py, 9.2);
-        camTargetLook.set(0, 2.05, -0.2);
+        camTargetLook.set(0, 2.0, -0.15);
       } else {
-        camTargetPos.set(-1.35 + px, 3.15 - py, 8.9);
-        camTargetLook.set(0, 1.95, -0.2);
+        camTargetPos.set(-1.35 + px, 3.15 - py, 8.85);
+        camTargetLook.set(0, 1.9, -0.15);
       }
       return;
     }
 
     if (state.model === "modular") {
       if (state.angleMode === "top") {
-        camTargetPos.set(px, 7.6 - py, 2.25);
-        camTargetLook.set(0, 0.25, 0);
+        camTargetPos.set(-0.2 + px, 7.85 - py, 2.35);
+        camTargetLook.set(-0.2, 0.25, 0.1);
       } else if (state.angleMode === "front") {
-        camTargetPos.set(px, 2.5 - py, 8.3);
-        camTargetLook.set(0, 1.0, -0.25);
+        camTargetPos.set(-0.2 + px, 2.45 - py, 8.6);
+        camTargetLook.set(-0.2, 0.85, -0.15);
       } else {
-        camTargetPos.set(px, 5.15 - py, 6.25);
-        camTargetLook.set(0, 0.78, -0.25);
+        camTargetPos.set(-0.2 + px, 5.25 - py, 6.75);
+        camTargetLook.set(-0.2, 0.75, -0.15);
       }
       return;
     }
 
-    // Heritage, Silhouette, Prism (low tabletop decks framing corkboard wall cleanly behind!)
+    // Heritage, Silhouette, Monolith (horizontal sculptural decks)
     const isSil = state.model === "silhouette";
     if (state.angleMode === "top") {
-      camTargetPos.set(px, 6.95 - py, 3.05);
+      camTargetPos.set(px, 7.05 - py, 3.05);
       camTargetLook.set(0, 0.55, 0.05);
     } else if (state.angleMode === "front") {
-      camTargetPos.set(px, isSil ? 2.15 - py : 2.05 - py, 8.25);
-      camTargetLook.set(0, 1.05, -0.35);
+      camTargetPos.set(px, isSil ? 2.15 - py : 2.15 - py, 8.35);
+      camTargetLook.set(0, 1.0, -0.35);
     } else {
-      camTargetPos.set(px, 4.15 - py, 6.75);
-      camTargetLook.set(0, 0.90, -0.35);
+      camTargetPos.set(px, 4.25 - py, 6.95);
+      camTargetLook.set(0, 0.88, -0.35);
     }
   }
 
@@ -1650,37 +2017,56 @@ export function createSpinCrate3DController(canvas, options = {}) {
     if (state.hasDisc && state.playing) {
       const omega = state.rpm === 45 ? 4.71 : 3.49;
       state.spinAngle = (state.spinAngle + omega * dt) % (Math.PI * 2);
-      if (state.model === "monolith") {
+      if (state.model === "prism") {
         discGroup.rotation.set(Math.PI / 2, state.spinAngle, 0);
       } else {
         discGroup.rotation.set(0, state.spinAngle, 0);
       }
+      modPulleyWheel.rotation.y += omega * 2.4 * dt;
+      modTapeReels.forEach(r => { r.rotation.y += dt * 2.2; });
     }
 
-    // Tonearms swing onto the active grooves whenever a vinyl is loaded
-    const armTarget = state.hasDisc ? (state.playing ? 1 : 0.78) : 0;
+    // Tonearms swing smoothly from rest onto grooves and track inward from outer edge (0) -> inner (1)
+    const armTarget = state.hasDisc ? 1 : 0;
     state.armAnim += (armTarget - state.armAnim) * Math.min(1, dt * 8);
-    hArmSwing.rotation.y = -0.44 * state.armAnim;
-    sArmSwing.rotation.y = -0.62 * state.armAnim;
-    pArmSwing.rotation.y = -0.52 * state.armAnim;
-    mArmSwing.rotation.z = 0.16 * state.armAnim;
-    modArmSwing.rotation.y = 1.48 - 0.52 * state.armAnim;
-    modArmSwing.rotation.x = -0.04 + 0.045 * state.armAnim;
+    state.armProgressAnim += (state.trackProgress - state.armProgressAnim) * Math.min(1, dt * 7);
+    state.armCueHop = Math.max(0, state.armCueHop - dt * 2.4);
 
-    // Smoked acrylic lid open/close (Silhouette)
+    const p = state.hasDisc ? state.armProgressAnim : 0;
+    const pauseHover = state.hasDisc && !state.playing ? 0.42 : 0;
+    const hopLift = state.armCueHop > 0 ? Math.sin(Math.min(1, state.armCueHop) * Math.PI) : 0;
+    const armLift = Math.max(pauseHover, hopLift);
+
+    hArmSwing.rotation.y = (-0.26 - 0.42 * p) * state.armAnim;
+    hArmSwing.rotation.x = -0.075 * armLift * state.armAnim;
+
+    sArmSwing.rotation.y = (-0.48 - 0.43 * p) * state.armAnim;
+    sArmSwing.rotation.x = -0.075 * armLift * state.armAnim;
+
+    const prismTargetZ = -0.04 + 0.415 * p;
+    pArmSwing.rotation.z = -0.18 + (prismTargetZ - (-0.18)) * state.armAnim;
+    pArmSwing.rotation.x = 0.075 * armLift * state.armAnim;
+
+    mArmSwing.rotation.y = (-0.48 - 0.42 * p) * state.armAnim;
+    mArmSwing.rotation.x = -0.075 * armLift * state.armAnim;
+
+    const modTargetY = -0.15 - 0.45 * p;
+    modArmSwing.rotation.y = 0.08 + (modTargetY - 0.08) * state.armAnim;
+    modArmSwing.rotation.x = -0.075 * armLift * state.armAnim;
+
+    // Distinct dust-cover animations across all 4 applicable decks
     const lidTarget = state.lidOpen ? 1 : 0;
     state.lidAnim += (lidTarget - state.lidAnim) * Math.min(1, dt * 8);
-    lidPivot.rotation.x = -0.96 * state.lidAnim;
+    hLidPivot.rotation.x = -0.92 * state.lidAnim;
+    sLidPivot.rotation.x = -0.96 * state.lidAnim;
+    mLidPivot.rotation.x = -0.92 * state.lidAnim;
+    modLidPivot.rotation.x = -0.94 * state.lidAnim;
 
-    // VU meter & Prism acrylic glow audio reactivity
+    // Analog VU meter & understated Prism hairline tachometer reactivity
     const organicPulse = state.playing ? (0.35 + 0.35 * Math.sin(ts * 0.008) + 0.20 * Math.cos(ts * 0.019)) : 0;
     const meterLevel = state.playing ? Math.max(state.audioEnergy, organicPulse) : 0;
     vuNeedlePivot.rotation.z = 0.56 - meterLevel * 1.02;
-
-    prismAcrylicMat.emissiveIntensity = state.hasDisc ? (state.playing ? 0.26 + meterLevel * 0.45 : 0.28) : 0.20;
-    prismCoreMat.emissiveIntensity = state.hasDisc ? (state.playing ? 0.58 + meterLevel * 0.72 : 0.60) : 0.45;
-    frostedPlatterMat.emissiveIntensity = state.hasDisc ? (state.playing ? 0.26 + meterLevel * 0.62 : 0.26) : 0.16;
-    prismGlowLight.intensity = state.hasDisc ? 2.4 + meterLevel * 2.4 : 1.7;
+    pRimAccentMat.emissiveIntensity = state.hasDisc ? (state.playing ? 0.28 + meterLevel * 0.42 : 0.25) : 0.16;
 
     computeCameraTargets();
     const camLerp = Math.min(1, dt * 9);
@@ -1715,6 +2101,13 @@ export function createSpinCrate3DController(canvas, options = {}) {
     setPlaying(playing) {
       state.playing = Boolean(playing);
     },
+    setTrackProgress(progress, { cueHop = false } = {}) {
+      const next = Math.max(0, Math.min(1, Number(progress) || 0));
+      if (cueHop || Math.abs(next - state.trackProgress) > 0.03) {
+        state.armCueHop = 1;
+      }
+      state.trackProgress = next;
+    },
     setAudioEnergy(level) {
       state.audioEnergy = Math.max(0, Math.min(1, Number(level) || 0));
     },
@@ -1726,17 +2119,27 @@ export function createSpinCrate3DController(canvas, options = {}) {
       corkBoardMat.needsUpdate = true;
     },
     setRecord(rec) {
+      const wasLoaded = state.hasDisc;
+      const prevId = state.recordId;
       state.hasDisc = Boolean(rec);
+      state.recordId = String(rec?.id || "");
       discGroup.visible = state.hasDisc;
+      mCenterClamp.visible = state.hasDisc;
       if (!rec) {
+        state.trackProgress = 0;
+        state.armCueHop = 0;
         applyPrismColor();
         return;
       }
       const waxKey = VINYL_COLORS[rec.vinylColor] ? rec.vinylColor : "obsidian";
       state.vinylColor = waxKey;
       const waxSpec = VINYL_COLORS[waxKey];
-      vinylMat.map = getVinylTex(waxKey);
+      const bands = computeVinylTrackBands(rec);
+      vinylMat.map = getVinylTex(waxKey, bands);
       vinylMat.needsUpdate = true;
+      if (!wasLoaded || state.recordId !== prevId) {
+        state.armCueHop = 1;
+      }
 
       const nextTex = makeCenterLabelTexture(rec, waxSpec, null);
       if (currentLabelTex) currentLabelTex.dispose();
@@ -1774,6 +2177,11 @@ export function createSpinCrate3DController(canvas, options = {}) {
       envTarget.dispose();
       corkTex.dispose();
       vuTex.dispose();
+      concreteTex.dispose();
+      carbonTex.dispose();
+      heritageBadgeTex.dispose();
+      pitchScaleTex.dispose();
+      cassetteShellTex.dispose();
       currentLabelTex?.dispose();
       vinylTexCache.forEach(t => t.dispose());
       renderer.dispose();
