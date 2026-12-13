@@ -1,0 +1,16 @@
+// Ensure every subproject (including Capacitor-generated plugins) resolves
+// Maven Central dependencies via Google's Cloud Storage mirror first to avoid
+// GitHub Actions IP rate-limiting (HTTP 429) on repo.maven.apache.org.
+def addGcsMirror = { repoHandler ->
+    if (repoHandler.findByName("gcsMavenCentralMirror") == null) {
+        repoHandler.maven {
+            name = "gcsMavenCentralMirror"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
+    }
+}
+
+gradle.beforeProject { proj ->
+    addGcsMirror(proj.buildscript.repositories)
+    addGcsMirror(proj.repositories)
+}
