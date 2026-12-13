@@ -1676,7 +1676,17 @@ function bindEvents() {
   });
 
   document.querySelectorAll("[data-pb-arrange]").forEach(btn => {
-    btn.addEventListener("click", () => arrangeItems(btn.dataset.pbArrange));
+    btn.addEventListener("click", () => {
+      arrangeItems(btn.dataset.pbArrange);
+      const menu = $("pb-arrange-menu");
+      if (menu) menu.open = false;
+    });
+  });
+  document.addEventListener("click", event => {
+    const menu = $("pb-arrange-menu");
+    if (menu?.open && !event.target.closest?.("#pb-arrange-menu")) {
+      menu.open = false;
+    }
   });
   $("pb-shuffle-btn")?.addEventListener("click", () => {
     for (let i = boardState.items.length - 1; i > 0; i--) {

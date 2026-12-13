@@ -1531,17 +1531,41 @@
   border-color: rgba(255, 90, 54, 0.45);
 }
 
+.sc-transport-sliders {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
 .sc-seek-row,
 .sc-vol-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+.sc-vol-row {
+  width: 138px;
 }
 
 .sc-seek-row input[type="range"],
 .sc-vol-row input[type="range"] {
   flex: 1 1 0;
+  min-width: 56px;
   accent-color: var(--accent);
+}
+
+@media (max-width: 560px) {
+  .sc-transport-sliders {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .sc-vol-row {
+    width: 100%;
+  }
 }
 
 .sc-transport[data-state="loading"] #sc-seek-bar {
@@ -1973,4 +1997,105 @@
   .sc-manage-btns {
     width: 100%;
   }
+}
+
+/* Light Mode — Warm Daylight Record Shop */
+:root[data-ui-theme="light"] .sc-toolbar,
+:root[data-ui-theme="light"] .sc-reveal-panel,
+:root[data-ui-theme="light"] .sc-album-drawer,
+:root[data-ui-theme="light"] .sc-transport,
+:root[data-ui-theme="light"] .sc-modal-card {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-collection-pane {
+  background: radial-gradient(circle at 28% 35%, #f6f2eb 0%, #e7e0d4 75%, #dbd3c6 100%);
+}
+
+:root[data-ui-theme="light"] .sc-turntable-pane {
+  background: linear-gradient(180deg, #efeae1 0%, #e5dfd4 100%);
+  border-left: 1px solid var(--line);
+}
+
+:root[data-ui-theme="light"] .sc-drop-banner {
+  color: var(--ink);
+  background: rgba(224, 77, 47, 0.12);
+}
+
+:root[data-ui-theme="light"] .sc-pane-hint {
+  color: var(--ink-secondary);
+}
+
+:root[data-ui-theme="light"] .sc-seg button {
+  box-shadow: none;
+}
+
+:root[data-ui-theme="light"] .sc-audio-badge {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink-secondary);
+}
+
+:root[data-ui-theme="light"] .sc-audio-badge[data-state="loading"] {
+  color: #935b04;
+}
+
+:root[data-ui-theme="light"] .sc-audio-badge[data-state="playing"] {
+  color: #2f6c10;
+}
+
+:root[data-ui-theme="light"] .sc-audio-badge[data-state="error"] {
+  color: #b42a16;
+}
+
+:root[data-ui-theme="light"] .sc-seg,
+:root[data-ui-theme="light"] .sc-topbar-meta,
+:root[data-ui-theme="light"] .sc-search-box,
+:root[data-ui-theme="light"] .sc-artist-popover,
+:root[data-ui-theme="light"] .sc-modal-tabs,
+:root[data-ui-theme="light"] .sc-manage-row,
+:root[data-ui-theme="light"] .sc-album-track-row {
+  background: var(--surface-1);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-seg button.is-active,
+:root[data-ui-theme="light"] .sc-modal-tabs button.is-active {
+  background: var(--panel-elevated);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(24, 20, 15, 0.1);
+}
+
+:root[data-ui-theme="light"] .sc-inline-fld select,
+:root[data-ui-theme="light"] .sc-manage-search,
+:root[data-ui-theme="light"] .sc-modal-body input,
+:root[data-ui-theme="light"] .sc-modal-body select,
+:root[data-ui-theme="light"] .sc-modal-body textarea {
+  background: var(--input-bg);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-search-box input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-crate-divider {
+  background: linear-gradient(90deg, #e2d8ca 0%, #eee7dc 48%, #d7ccbc 100%);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-crate-divider::after {
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-modal {
+  background: var(--scrim);
 }

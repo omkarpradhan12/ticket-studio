@@ -16,7 +16,7 @@ const KNOWN_CARD_KEYS = new Set([
   "abbreviation", "abbr", "code", "h", "s", "accent",
   "img", "photo", "imgUrl", "photoUrl", "image", "iw", "ih",
   "zm", "photoZoom", "px", "photoX", "py", "photoY", "corsLimited",
-  "kind", "role", "company", "phone", "email", "website", "address", "qrText",
+  "kind", "role", "company", "phone", "email", "website", "address", "qrText", "nfcUrl",
   "stampText", "stx", "stampShape", "sk", "borderStyle", "locked",
   ...Object.keys(blankCard()),
   ...CARD_STYLE_OVERRIDE_KEYS
@@ -38,6 +38,26 @@ function extractExtraKeys(obj, knownSet) {
 
 export function normalizeHex(raw, fallback = "#ff5a36") {
   return normalizeStyleHex(raw, fallback);
+}
+
+/**
+ * Resolve the target URI to open or flash to an NTAG213 tag for a card.
+ * Falls back from `nfcUrl` -> `qrText` -> `website` -> platform search URL.
+ */
+export function resolveCardNfcUrl(card = {}, settings = {}) {
+  const candidates = [card?.nfcUrl, card?.qrText, card?.website];
+  for (const raw of candidates) {
+    const clean = String(raw || "").trim();
+    if (/^https?:\/\//i.test(clean)) return clean;
+  }
+  const title = String(card?.title || card?.name || "").trim();
+  if (!title) return "";
+  const queryText = [title, card?.genre, card?.loc].filter(Boolean).slice(0, 2).join(" ");
+  const encoded = encodeURIComponent(queryText || title);
+  const style = String(card?.nfcStyle || settings?.nfcStyle || "ytmusic").toLowerCase();
+  if (style === "spotify") return `https://open.spotify.com/search/${encoded}`;
+  if (style === "applemusic") return `https://music.apple.com/search?term=${encoded}`;
+  return `https://music.youtube.com/search?q=${encoded}`;
 }
 
 export function hexToHslComponents(raw) {
@@ -162,6 +182,7 @@ export function normalizeCompanionCard(rawCard, idx = 0, { fallbackSample = fals
     ...(base.website ? { website: String(base.website) } : {}),
     ...(base.address ? { address: String(base.address) } : {}),
     ...(base.qrText ? { qrText: String(base.qrText) } : {}),
+    ...(base.nfcUrl ? { nfcUrl: String(base.nfcUrl).trim() } : {}),
     ...styleOverrides,
     ...(borderStyleRaw !== undefined && Number.isFinite(borderStyleRaw) ? { borderStyle: borderStyleRaw } : {}),
     ...(stxRaw !== undefined && String(stxRaw) !== "" ? { stx: String(stxRaw) } : {}),

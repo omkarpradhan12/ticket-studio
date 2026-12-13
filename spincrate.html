@@ -6,6 +6,7 @@
 <title>SpinCrate — Ticket Card Studio</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12c-fix3">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Oswald:wght@700&family=Permanent+Marker&family=Space+Mono:wght@400;700&display=swap">
+<script>try{if(localStorage.getItem("ticketStudioUiTheme")==="light")document.documentElement.dataset.uiTheme="light";}catch{}</script>
 <link rel="stylesheet" href="css/tokens.css?v=phase12c-fix3">
 <link rel="stylesheet" href="css/app.css?v=phase12c-fix3">
 <link rel="stylesheet" href="css/spincrate.css?v=phase12c-fix3">
@@ -20,10 +21,16 @@
     <nav class="nav-tabs" aria-label="Workspace pages">
       <a class="nav-tab" href="index.html"><span data-icon="sheet"></span> Sheet Editor</a>
       <a class="nav-tab" href="theme-studio.html"><span data-icon="palette"></span> Theme Studio</a>
-      <a class="nav-tab" href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
-      <a class="nav-tab" href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
-      <a class="nav-tab" href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
+      <details class="nav-dropdown">
+        <summary class="nav-tab"><span data-icon="bulkUpload"></span> Import <span class="nav-dropdown-caret" data-icon="chevron"></span></summary>
+        <div class="menu-panel">
+          <a href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
+          <a href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
+          <a href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
+        </div>
+      </details>
       <a class="nav-tab" href="pinboard.html"><span data-icon="pin"></span> PinBoard</a>
+      <a class="nav-tab" href="companion.html"><span data-icon="cards"></span> Card Binder</a>
       <a class="nav-tab active" href="spincrate.html" aria-current="page"><span data-icon="vinyl"></span> SpinCrate</a>
     </nav>
     <div class="topbar-actions">
@@ -39,6 +46,7 @@
         <a href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
         <a href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
         <a href="pinboard.html"><span data-icon="pin"></span> PinBoard</a>
+        <a href="companion.html"><span data-icon="cards"></span> Card Binder</a>
         <a href="spincrate.html" aria-current="page"><span data-icon="vinyl"></span> SpinCrate</a>
       </div>
     </details>
@@ -230,15 +238,17 @@
           <span class="sc-audio-badge" id="sc-audio-status" aria-live="polite">Ready</span>
           <a class="g xs sc-ytm-link" id="sc-ytm-link" href="#" target="_blank" rel="noopener noreferrer" hidden>YT Music ↗</a>
         </div>
-        <div class="sc-seek-row">
-          <span class="sc-time" id="sc-time-cur">0:00</span>
-          <input type="range" id="sc-seek-bar" min="0" max="1000" value="0" disabled aria-label="Playback seek">
-          <span class="sc-time" id="sc-time-dur">0:00</span>
-        </div>
-        <div class="sc-vol-row">
-          <button class="g xs sc-mute-btn" type="button" id="sc-mute-btn" aria-pressed="false" title="Mute or unmute (M)">Vol</button>
-          <input type="range" id="sc-volume" min="0" max="100" value="82" aria-label="Turntable volume">
-          <span class="sc-vol-pct" id="sc-vol-pct">82%</span>
+        <div class="sc-transport-sliders">
+          <div class="sc-seek-row">
+            <span class="sc-time" id="sc-time-cur">0:00</span>
+            <input type="range" id="sc-seek-bar" min="0" max="1000" value="0" disabled aria-label="Playback seek">
+            <span class="sc-time" id="sc-time-dur">0:00</span>
+          </div>
+          <div class="sc-vol-row">
+            <button class="g xs sc-mute-btn" type="button" id="sc-mute-btn" aria-pressed="false" title="Mute or unmute (M)">Vol</button>
+            <input type="range" id="sc-volume" min="0" max="100" value="82" aria-label="Turntable volume">
+            <span class="sc-vol-pct" id="sc-vol-pct">82%</span>
+          </div>
         </div>
       </div>
 

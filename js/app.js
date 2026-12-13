@@ -3944,9 +3944,18 @@ function setGradientAngle(angle, snap = true) {
 
 function saveSoon() {
   clearTimeout(saveTimer);
+  const topPill = $("top-sv-pill");
+  if (topPill) {
+    topPill.textContent = "Saving…";
+    topPill.dataset.state = "dirty";
+  }
   saveTimer = setTimeout(async () => {
     const result = await persistSession({ v: 1, count: studioState.count, settings: readSettings(), cards: studioState.cards });
     $("sv").textContent = result;
+    if (topPill) {
+      topPill.textContent = result || "Saved";
+      topPill.dataset.state = "saved";
+    }
   }, 450);
 }
 
@@ -4549,6 +4558,8 @@ function syncPreviewControls() {
   }
   const removePhotoBtn = $("pv-photo-remove");
   if (removePhotoBtn) removePhotoBtn.disabled = !(card.img || card.imgUrl);
+  const pvImgUrl = card.imgUrl || (String(card.img || "").startsWith("http") ? card.img : "");
+  setVal("pv-url-in", pvImgUrl);
   const pvDragBtn = $("pv-drag-photo");
   if (pvDragBtn) pvDragBtn.setAttribute("aria-pressed", String(Boolean(dragPhotoMode)));
   const pvMoveBtn = $("pv-move-stamps");
@@ -6901,6 +6912,7 @@ function bindEvents() {
   $("export-png-btn")?.addEventListener("click", () => $("png")?.click());
   $("export-cut-btn")?.addEventListener("click", () => $("cut")?.click());
   $("export-data-btn")?.addEventListener("click", () => $("data-open")?.click());
+  $("top-sv-pill")?.addEventListener("click", () => $("data-open")?.click());
   $("studio-tabs")?.addEventListener("click", event => {
     const btn = event.target.closest?.("[data-tab]");
     if (btn) switchStudioTab(btn.dataset.tab);
@@ -7428,6 +7440,19 @@ function bindEvents() {
     recordDiscrete("reset photo crop");
     syncSidebarRowValues(previewIndex);
     render();
+  });
+  const applyPvImageUrl = async () => {
+    if (previewIndex < 0) return;
+    const url = $("pv-url-in")?.value?.trim();
+    if (!url) return;
+    await setImage(previewIndex, () => processImageUrl(url));
+  };
+  $("pv-url-load")?.addEventListener("click", applyPvImageUrl);
+  $("pv-url-in")?.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      applyPvImageUrl();
+    }
   });
   $("pv-accent")?.addEventListener("input", event => {
     if (previewIndex < 0) return;

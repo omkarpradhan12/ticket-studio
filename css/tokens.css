@@ -13,29 +13,50 @@
 
 @layer tokens {
   :root {
+    color-scheme: dark;
+
     /* Surfaces */
     --bg: #0f0e0d;
     --bg-canvas: #131210;
+    --bg-soft: #171513;
     --panel: #191715;
     --panel-elevated: #221f1c;
+    --panel-elev: #221f1c;
+    --surface: #181614;
+    --surface-1: #151412;
+    --surface-2: #1d1b18;
+    --surface-3: #23211d;
     --subpanel: #151311;
     --input-bg: #11100f;
+    --canvas-well: #100f0e;
+
+    /* Interactive & Overlays */
+    --surface-hover: rgba(255, 255, 255, 0.05);
+    --surface-active: rgba(255, 255, 255, 0.08);
+    --glass-bar: rgba(17, 16, 15, 0.92);
+    --glass-overlay: rgba(20, 19, 17, 0.96);
+    --scrim: rgba(8, 7, 6, 0.84);
+    --grid-line: rgba(255, 255, 255, 0.018);
 
     /* Borders & Dividers */
     --line: #2e2a26;
     --line-strong: #433d37;
-    --line-subtle: rgba(255, 255, 255, 0.06);
+    --line-subtle: rgba(255, 255, 255, 0.07);
 
     /* Typography & Ink */
+    --ui-font: "Segoe UI", "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --mono-font: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
     --ink: #f2ede8;
     --ink-secondary: #c9c1b9;
     --mute: #948b83;
+    --muted: #948b83;
 
     /* Brand Accent & Interactive States */
     --btn: #f05a3c;
     --btnt: #ffffff;
     --accent: #ff6243;
     --accent-hover: #ff775c;
+    --accent-ink: #171512;
     --accent-soft: rgba(255, 98, 67, 0.14);
     --accent-border: rgba(255, 98, 67, 0.55);
 
@@ -78,13 +99,73 @@
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
+
+  :root[data-ui-theme="light"] {
+    color-scheme: light;
+
+    /* Surfaces: Warm Archival Daylight Studio */
+    --bg: #f1ede6;
+    --bg-canvas: #e5dfd5;
+    --bg-soft: #eae4db;
+    --panel: #faf8f4;
+    --panel-elevated: #ffffff;
+    --panel-elev: #ffffff;
+    --surface: #f7f4ee;
+    --surface-1: #ede7de;
+    --surface-2: #f4f0e9;
+    --surface-3: #ffffff;
+    --subpanel: #ede7de;
+    --input-bg: #ffffff;
+    --canvas-well: #dfd8cd;
+
+    /* Interactive & Overlays */
+    --surface-hover: rgba(24, 21, 18, 0.05);
+    --surface-active: rgba(24, 21, 18, 0.09);
+    --glass-bar: rgba(250, 248, 244, 0.94);
+    --glass-overlay: rgba(255, 255, 255, 0.96);
+    --scrim: rgba(24, 21, 18, 0.45);
+    --grid-line: rgba(24, 21, 18, 0.045);
+
+    /* Borders & Dividers */
+    --line: #d8d0c5;
+    --line-strong: #bdb3a5;
+    --line-subtle: rgba(24, 21, 18, 0.09);
+
+    /* Typography & Ink */
+    --ink: #1b1815;
+    --ink-secondary: #463f38;
+    --mute: #6d645b;
+    --muted: #6d645b;
+
+    /* Brand Accent & Interactive States */
+    --btn: #df4d30;
+    --btnt: #ffffff;
+    --accent: #e04d2f;
+    --accent-hover: #c93f23;
+    --accent-ink: #ffffff;
+    --accent-soft: rgba(224, 77, 47, 0.11);
+    --accent-border: rgba(224, 77, 47, 0.44);
+
+    /* Semantic Status */
+    --danger: #c9344a;
+    --danger-soft: rgba(201, 52, 74, 0.12);
+    --warning: #a96d08;
+    --warning-soft: rgba(185, 124, 16, 0.14);
+    --success: #3e7e16;
+    --focus-ring: #d64628;
+
+    /* Elevation */
+    --soft-shadow: 0 6px 20px rgba(24, 20, 15, 0.08);
+    --elevated-shadow: 0 14px 34px rgba(24, 20, 15, 0.14);
+    --sheet-shadow: 0 12px 32px rgba(24, 20, 15, 0.15), 0 2px 6px rgba(24, 20, 15, 0.07);
+  }
 }
 
 @layer base {
   body {
     background: var(--bg);
     color: var(--ink);
-    font: 13.5px/1.45 "Montserrat", Arial, sans-serif;
+    font: 13.5px/1.45 var(--ui-font);
     -webkit-font-smoothing: antialiased;
   }
 }

@@ -1135,3 +1135,81 @@ body.pb-page {
     width: 138px;
   }
 }
+
+.pb-arrange-menu {
+  position: relative;
+}
+
+.pb-arrange-menu > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.pb-arrange-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pb-arrange-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 150px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong);
+  background: var(--panel-elevated);
+  box-shadow: var(--elevated-shadow);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pb-arrange-panel button {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+/* Light Mode — Studio Chrome & HUD */
+:root[data-ui-theme="light"] .pb-toolbar {
+  background: var(--glass-bar);
+  border-bottom-color: var(--line);
+}
+
+:root[data-ui-theme="light"] .pb-seg,
+:root[data-ui-theme="light"] .pb-topbar-meta {
+  background: var(--surface-1);
+  border-color: var(--line);
+  color: var(--ink-secondary);
+}
+
+:root[data-ui-theme="light"] .pb-seg button,
+:root[data-ui-theme="light"] .pb-surface-btn {
+  box-shadow: none;
+}
+
+:root[data-ui-theme="light"] .pb-seg button.is-active,
+:root[data-ui-theme="light"] .pb-surface-btn.is-active {
+  background: var(--panel-elevated);
+  color: var(--ink);
+  border-color: var(--accent-border);
+  box-shadow: 0 1px 4px rgba(24, 20, 15, 0.1);
+}
+
+:root[data-ui-theme="light"] .pb-surface-dot {
+  border-color: rgba(27, 24, 21, 0.28);
+}
+
+:root[data-ui-theme="light"] .pb-hud-bottom,
+:root[data-ui-theme="light"] .pb-cork-tray {
+  background: var(--glass-overlay);
+  border-color: var(--line);
+  color: var(--ink);
+  box-shadow: var(--soft-shadow);
+}

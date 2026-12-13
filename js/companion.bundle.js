@@ -45,6 +45,99 @@
     }
   }
 
+  // js/ui-theme.mjs
+  var UI_THEME_STORAGE_KEY = "ticketStudioUiTheme";
+  var VALID_UI_THEMES = Object.freeze(["dark", "light"]);
+  var installedDocs = /* @__PURE__ */ new WeakSet();
+  var storageWindows = /* @__PURE__ */ new WeakSet();
+  function normalizeUiTheme(value) {
+    return String(value || "").trim().toLowerCase() === "light" ? "light" : "dark";
+  }
+  function getStoredUiTheme(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+    try {
+      return normalizeUiTheme(storage?.getItem?.(UI_THEME_STORAGE_KEY));
+    } catch {
+      return "dark";
+    }
+  }
+  function applyUiTheme(theme, root = typeof document !== "undefined" ? document : null) {
+    const normalized = normalizeUiTheme(theme);
+    if (!root) return normalized;
+    const docEl = root.documentElement;
+    if (docEl?.dataset) {
+      docEl.dataset.uiTheme = normalized;
+      docEl.style.colorScheme = normalized;
+    }
+    const metaTheme = root.querySelector?.('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", normalized === "light" ? "#f1ede6" : "#0f0e0d");
+    }
+    const btn = root.getElementById?.("ui-theme-toggle") || root.querySelector?.("#ui-theme-toggle");
+    if (btn) {
+      syncThemeToggleButton(btn, normalized);
+    }
+    return normalized;
+  }
+  function setUiTheme(theme, root = typeof document !== "undefined" ? document : null, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+    const normalized = normalizeUiTheme(theme);
+    try {
+      storage?.setItem?.(UI_THEME_STORAGE_KEY, normalized);
+    } catch {
+    }
+    applyUiTheme(normalized, root);
+    if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("ticketstudio:uitheme", { detail: { theme: normalized } }));
+    }
+    return normalized;
+  }
+  function toggleUiTheme(root = typeof document !== "undefined" ? document : null, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+    const current = normalizeUiTheme(root?.documentElement?.dataset?.uiTheme || getStoredUiTheme(storage));
+    return setUiTheme(current === "light" ? "dark" : "light", root, storage);
+  }
+  function getThemeButtonMarkup(theme) {
+    const isLight = theme === "light";
+    const iconSvg = isLight ? '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>' : '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
+    const label = isLight ? "Dark" : "Light";
+    return `${iconSvg}<span class="theme-toggle-label">${label}</span>`;
+  }
+  function syncThemeToggleButton(btn, theme) {
+    const isLight = normalizeUiTheme(theme) === "light";
+    btn.innerHTML = getThemeButtonMarkup(isLight ? "light" : "dark");
+    btn.setAttribute("aria-pressed", String(isLight));
+    const title = isLight ? "Switch to Dark Mode" : "Switch to Light Mode";
+    btn.setAttribute("aria-label", title);
+    btn.setAttribute("title", title);
+    btn.dataset.tooltip = title;
+  }
+  function initUiTheme(root = typeof document !== "undefined" ? document : null) {
+    if (!root) return null;
+    const activeTheme = applyUiTheme(getStoredUiTheme(), root);
+    if (!installedDocs.has(root)) {
+      installedDocs.add(root);
+      const desktopActions = root.querySelector?.(".topbar-actions");
+      const companionActions = root.querySelector?.(".mc-top-actions");
+      const container = desktopActions || companionActions;
+      if (container && !root.getElementById?.("ui-theme-toggle")) {
+        const btn = root.createElement("button");
+        btn.id = "ui-theme-toggle";
+        btn.type = "button";
+        btn.className = companionActions ? "mc-btn mc-btn-ghost mc-theme-toggle" : "g sm ui-theme-toggle";
+        syncThemeToggleButton(btn, activeTheme);
+        btn.addEventListener("click", () => toggleUiTheme(root));
+        container.prepend(btn);
+      }
+    }
+    if (typeof window !== "undefined" && !storageWindows.has(window)) {
+      storageWindows.add(window);
+      window.addEventListener("storage", (event) => {
+        if (event.key === UI_THEME_STORAGE_KEY) {
+          applyUiTheme(event.newValue, root);
+        }
+      });
+    }
+    return activeTheme;
+  }
+
   // js/icons.mjs
   var PATHS = Object.freeze({
     undo: '<path d="M3 7v6h6"/><path d="M21 18a9 9 0 0 0-15-6L3 13"/>',
@@ -106,6 +199,7 @@
       slot.setAttribute("aria-hidden", "true");
     }
     if (typeof document !== "undefined" && root === document) {
+      initUiTheme(document);
       initAppUpdateBadge(document);
     }
   }
@@ -123,6 +217,18 @@
         tooltipTimers.delete(trigger);
       }, 1400));
     }, true);
+    root.addEventListener("click", (event) => {
+      const insideMenu = event.target.closest?.(".nav-dropdown, .action-menu, .mobile-nav");
+      root.querySelectorAll?.(".nav-dropdown[open], .action-menu[open], .mobile-nav[open]").forEach((el) => {
+        if (el !== insideMenu) el.open = false;
+      });
+    });
+    root.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      root.querySelectorAll?.(".nav-dropdown[open], .action-menu[open], .mobile-nav[open]").forEach((el) => {
+        el.open = false;
+      });
+    });
   }
 
   // js/borders.mjs
@@ -3615,6 +3721,9 @@
   }
 
   // js/storage.js
+  var DB_NAME = "ticketgen_db";
+  var STORE_NAME = "sessions";
+  var SESSION_KEY = "ticketgen.v1";
   var SEED_DATA = [
     ["Three Days Grace", "Alt-Rock", "Canada", "1997", "TDG", 345, 0.8],
     ["Linkin Park", "Nu Metal", "California", "1996", "LP", 325, 0.8],
@@ -3746,6 +3855,36 @@
     year: "",
     code: ""
   }));
+  function idbOp(mode, fn) {
+    return new Promise((res, rej) => {
+      if (typeof window === "undefined" || !window.indexedDB) {
+        return rej(new Error("No IndexedDB"));
+      }
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(STORE_NAME);
+      req.onsuccess = () => {
+        const tx = req.result.transaction(STORE_NAME, mode);
+        const out = fn(tx.objectStore(STORE_NAME));
+        tx.oncomplete = () => res(out.result);
+        tx.onerror = () => rej(tx.error);
+      };
+      req.onerror = () => rej(req.error);
+    });
+  }
+  async function loadSession() {
+    let restored = null;
+    try {
+      restored = await idbOp("readonly", (st) => st.get(SESSION_KEY));
+    } catch {
+    }
+    if (!restored) {
+      try {
+        restored = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      } catch {
+      }
+    }
+    return restored;
+  }
 
   // js/card-styles.mjs
   var VALID_CORNER_HARDWARE_IDS = new Set(CORNER_HARDWARE_OPTIONS.map((o) => o.id));
@@ -4156,6 +4295,7 @@
     "website",
     "address",
     "qrText",
+    "nfcUrl",
     "stampText",
     "stx",
     "stampShape",
@@ -4176,6 +4316,21 @@
       }
     }
     return extras;
+  }
+  function resolveCardNfcUrl(card = {}, settings = {}) {
+    const candidates = [card?.nfcUrl, card?.qrText, card?.website];
+    for (const raw of candidates) {
+      const clean = String(raw || "").trim();
+      if (/^https?:\/\//i.test(clean)) return clean;
+    }
+    const title = String(card?.title || card?.name || "").trim();
+    if (!title) return "";
+    const queryText = [title, card?.genre, card?.loc].filter(Boolean).slice(0, 2).join(" ");
+    const encoded = encodeURIComponent(queryText || title);
+    const style = String(card?.nfcStyle || settings?.nfcStyle || "ytmusic").toLowerCase();
+    if (style === "spotify") return `https://open.spotify.com/search/${encoded}`;
+    if (style === "applemusic") return `https://music.apple.com/search?term=${encoded}`;
+    return `https://music.youtube.com/search?q=${encoded}`;
   }
   function hexToHslComponents(raw) {
     const clean = normalizeHex(raw, "");
@@ -4275,6 +4430,7 @@
       ...base.website ? { website: String(base.website) } : {},
       ...base.address ? { address: String(base.address) } : {},
       ...base.qrText ? { qrText: String(base.qrText) } : {},
+      ...base.nfcUrl ? { nfcUrl: String(base.nfcUrl).trim() } : {},
       ...styleOverrides,
       ...borderStyleRaw !== void 0 && Number.isFinite(borderStyleRaw) ? { borderStyle: borderStyleRaw } : {},
       ...stxRaw !== void 0 && String(stxRaw) !== "" ? { stx: String(stxRaw) } : {},
@@ -4491,8 +4647,10 @@
   // js/companion.js
   var $ = (id) => document.getElementById(id);
   var COMPANION_STORAGE_KEY = "ticketStudioCompanionV1";
+  var COMPANION_LIBRARY_KEY = "ticketStudioCompanionLibraryV1";
   var COMPANION_IDB_NAME = "ticketgen_companion_db";
   var COMPANION_IDB_STORE = "decks";
+  var MAX_SHELF_DECKS = 12;
   var state = {
     project: createSampleCompanionDeck(6),
     activeIndex: 0,
@@ -4500,7 +4658,11 @@
     includeBleed: false,
     activeTab: "content",
     viewMode: "showcase",
-    // "showcase" | "collection"
+    // "showcase" | "binder" | "collection"
+    binderPage: 0,
+    binderFlipAll: false,
+    zenMode: false,
+    zoomInspect: false,
     collectionSearch: "",
     collectionFilter: "all",
     collectionSort: "custom",
@@ -4855,6 +5017,51 @@
       }
     }
   }
+  async function loadSheetSessionIntoCompanion({ preserveIndex = false, notifyEmpty = false } = {}) {
+    try {
+      const session = await loadSession();
+      if (!session || !Array.isArray(session.cards) || !session.cards.length) {
+        if (notifyEmpty) {
+          showAlertBanner("No saved Sheet Editor deck found yet — edit cards in Studio or Open JSON.", "info");
+        }
+        return false;
+      }
+      const count = Math.max(1, Math.min(session.cards.length, Number(session.count) || session.cards.length));
+      const cards = session.cards.slice(0, count);
+      const hasMeaningfulContent = cards.some(
+        (c) => Boolean(c && (c.title || c.img || c.imgUrl || c.genre || c.loc || c.role || c.company))
+      );
+      if (!hasMeaningfulContent && !notifyEmpty) {
+        return false;
+      }
+      const rawSettings = session.settings && typeof session.settings === "object" ? session.settings : {};
+      const deckTitle = String(rawSettings.sheetTitle || "").trim() || "Current Sheet";
+      const check = validateCompanionProjectInput(
+        {
+          v: 1,
+          name: deckTitle,
+          count,
+          settings: { ...SET0, ...rawSettings },
+          cards
+        },
+        deckTitle
+      );
+      if (!check.ok) {
+        if (notifyEmpty) showAlertBanner(`Could not load sheet cards: ${check.error}`, "warn");
+        return false;
+      }
+      state.project = check.project;
+      state.activeIndex = preserveIndex ? Math.max(0, Math.min(getActiveCards().length - 1, state.activeIndex)) : 0;
+      state.flipped = false;
+      state.selectedIndices = [];
+      state.selectMode = false;
+      state.sourceLabel = "Sheet Editor";
+      setDirty(false);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   async function loadLocalCompanionState() {
     let raw = null;
     try {
@@ -4865,6 +5072,16 @@
       try {
         raw = JSON.parse(localStorage.getItem(COMPANION_STORAGE_KEY) || "null");
       } catch {
+      }
+    }
+    const preferDesktopSheet = !isNativeCapacitor() && window.location?.protocol !== "file:";
+    if (preferDesktopSheet && !raw?.isDirty) {
+      const loadedSheet = await loadSheetSessionIntoCompanion();
+      if (loadedSheet) {
+        if (Number.isFinite(Number(raw?.includeBleed)) || typeof raw?.includeBleed === "boolean") {
+          state.includeBleed = Boolean(raw.includeBleed);
+        }
+        return;
       }
     }
     try {
@@ -4885,6 +5102,91 @@
       }
     } catch {
     }
+  }
+  async function loadDeckShelf() {
+    try {
+      const raw = await companionIdbOp("readonly", (st) => st.get(COMPANION_LIBRARY_KEY));
+      if (Array.isArray(raw)) return raw;
+    } catch {
+    }
+    try {
+      const ls = JSON.parse(localStorage.getItem(COMPANION_LIBRARY_KEY) || "[]");
+      return Array.isArray(ls) ? ls : [];
+    } catch {
+      return [];
+    }
+  }
+  async function saveDeckShelf(entries) {
+    const clipped = (Array.isArray(entries) ? entries : []).slice(0, MAX_SHELF_DECKS);
+    try {
+      await companionIdbOp("readwrite", (st) => st.put(clipped, COMPANION_LIBRARY_KEY));
+      return true;
+    } catch {
+      try {
+        const light = clipped.map((e) => ({
+          ...e,
+          project: {
+            ...e.project,
+            cards: (e.project?.cards || []).map((c) => ({ ...c, img: c.img?.startsWith("data:") ? null : c.img }))
+          }
+        }));
+        localStorage.setItem(COMPANION_LIBRARY_KEY, JSON.stringify(light));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+  async function upsertCurrentDeckToShelf(customName) {
+    const shelf = await loadDeckShelf();
+    const deckName = String(customName || state.project.name || "Untitled Deck").trim() || "Untitled Deck";
+    const count = getActiveCards().length;
+    const entry = {
+      id: `deck-${deckName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${count}`,
+      name: deckName,
+      count,
+      sourceLabel: state.sourceLabel || "Deck",
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      project: cloneSnapshotValue(state.project)
+    };
+    const filtered = shelf.filter((item) => item.name !== deckName);
+    await saveDeckShelf([entry, ...filtered]);
+    return entry;
+  }
+  async function renderDeckShelfModal() {
+    const listEl = $("mc-library-list");
+    if (!listEl) return;
+    const shelf = await loadDeckShelf();
+    listEl.replaceChildren();
+    if (!shelf.length) {
+      listEl.innerHTML = `<div class="mc-collection-empty">No decks saved in shelf yet. Open a JSON file or tap "Save Current Deck to Shelf".</div>`;
+      return;
+    }
+    shelf.forEach((entry) => {
+      const row = document.createElement("div");
+      row.className = "mc-library-row";
+      const when = entry.updatedAt ? new Date(entry.updatedAt).toLocaleDateString() : "";
+      row.innerHTML = `
+      <div class="mc-library-meta">
+        <strong>${escapeHtml2(entry.name || "Untitled Deck")}</strong>
+        <span>${Number(entry.count) || 0} card${entry.count === 1 ? "" : "s"} · ${escapeHtml2(entry.sourceLabel || "Deck")}${when ? ` · ${escapeHtml2(when)}` : ""}</span>
+      </div>
+      <div class="mc-library-row-actions">
+        <button class="mc-btn mc-btn-xs mc-btn-accent" type="button" data-shelf-load="${escapeHtml2(entry.id)}">Load</button>
+        <button class="mc-btn mc-btn-xs mc-btn-danger" type="button" data-shelf-del="${escapeHtml2(entry.id)}" aria-label="Remove deck">✕</button>
+      </div>`;
+      listEl.append(row);
+    });
+  }
+  function openDeckShelfModal() {
+    const modal = $("mc-library-modal");
+    if (!modal) return;
+    renderDeckShelfModal();
+    modal.hidden = false;
+  }
+  function closeDeckShelfModal() {
+    const modal = $("mc-library-modal");
+    if (modal) modal.hidden = true;
   }
   function hydrateCardImageDimensions(card, expectedSrc) {
     return new Promise((resolve) => {
@@ -5034,17 +5336,17 @@
   }
   function getCoverflowWindow(activeIdx, total) {
     if (total <= 0) return [];
-    if (total <= 4) {
+    if (total <= 6) {
       const out2 = [];
       for (let i = 0; i < total; i++) {
         const rel = i - activeIdx;
-        if (Math.abs(rel) <= 2) out2.push({ index: i, rel });
+        if (Math.abs(rel) <= 3) out2.push({ index: i, rel });
       }
       return out2;
     }
     const seen = /* @__PURE__ */ new Set();
     const out = [];
-    for (const rel of [-2, -1, 0, 1, 2]) {
+    for (const rel of [-3, -2, -1, 0, 1, 2, 3]) {
       const index = ((activeIdx + rel) % total + total) % total;
       if (!seen.has(index)) {
         seen.add(index);
@@ -5053,28 +5355,128 @@
     }
     return out;
   }
-  function applyCoverflowSlidePose(slideEl, pos) {
+  var deckMotion = {
+    offset: 0,
+    fanBlend: 0,
+    velocity: 0,
+    rafId: 0,
+    lastTs: 0,
+    spinning: false,
+    settling: false
+  };
+  function lerpValue(a, b, t) {
+    return a + (b - a) * t;
+  }
+  function applyCoverflowSlidePose(slideEl, pos, fanBlend = deckMotion.fanBlend) {
+    const blend = Math.max(0, Math.min(1, Number(fanBlend) || 0));
     const d = Math.abs(pos);
-    const clampedD = Math.min(2.6, d);
-    const txPct = pos * 57 - Math.sign(pos) * Math.max(0, d - 1) * 14;
-    const tzPx = -clampedD * 92;
-    const rotDeg = Math.max(-38, Math.min(38, -pos * 23));
-    const scale = Math.max(0.46, 1 - clampedD * 0.21);
-    const opacity = d >= 2.25 ? 0 : d <= 1 ? 1 - d * 0.36 : Math.max(0, 0.64 - (d - 1) * 0.48);
-    const brightness = d <= 0.02 ? 1 : Math.max(0.55, 1 - clampedD * 0.24);
-    slideEl.style.zIndex = String(Math.round(30 - clampedD * 10));
-    slideEl.style.transform = `translate(-50%, -50%) translate3d(${txPct.toFixed(2)}%, 0, ${tzPx.toFixed(1)}px) rotateY(${rotDeg.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+    const cfD = Math.min(2.8, d);
+    const cfTx = pos * 57 - Math.sign(pos) * Math.max(0, d - 1) * 14;
+    const cfTz = -cfD * 92;
+    const cfRotY = Math.max(-38, Math.min(38, -pos * 23));
+    const cfScale = Math.max(0.46, 1 - cfD * 0.21);
+    const cfOpacity = d >= 2.35 ? 0 : d <= 1 ? 1 - d * 0.36 : Math.max(0, 0.64 - (d - 1) * 0.48);
+    const cfBright = d <= 0.02 ? 1 : Math.max(0.55, 1 - cfD * 0.24);
+    const fanD = Math.min(3.6, d);
+    const fanTx = pos * 34 - Math.sign(pos) * Math.max(0, d - 1) * 4.5;
+    const peelLift = d < 0.75 ? Math.sin(d / 0.75 * Math.PI) * 2.2 : 0;
+    const fanTy = Math.pow(fanD, 1.38) * 5.2 - peelLift;
+    const fanTz = -fanD * 44;
+    const fanRotZ = Math.max(-34, Math.min(34, pos * 10.5));
+    const fanRotY = Math.max(-14, Math.min(14, -pos * 4.5));
+    const fanScale = Math.max(0.68, 1 - fanD * 0.075);
+    const fanOpacity = d >= 3.25 ? 0 : d <= 1.4 ? 1 : Math.max(0, 1 - (d - 1.4) * 0.52);
+    const fanBright = d <= 0.05 ? 1 : Math.max(0.64, 1 - fanD * 0.11);
+    const txPct = lerpValue(cfTx, fanTx, blend);
+    const tyPct = lerpValue(0, fanTy, blend);
+    const tzPx = lerpValue(cfTz, fanTz, blend);
+    const rotZ = lerpValue(0, fanRotZ, blend);
+    const rotY = lerpValue(cfRotY, fanRotY, blend);
+    const scale = lerpValue(cfScale, fanScale, blend);
+    const opacity = lerpValue(cfOpacity, fanOpacity, blend);
+    const brightness = lerpValue(cfBright, fanBright, blend);
+    slideEl.style.zIndex = String(Math.round(40 - Math.min(3.6, d) * 10));
+    slideEl.style.transform = `translate(-50%, -50%) translate3d(${txPct.toFixed(2)}%, ${tyPct.toFixed(2)}%, ${tzPx.toFixed(1)}px) rotateZ(${rotZ.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
     slideEl.style.opacity = opacity.toFixed(3);
     slideEl.style.filter = brightness < 0.99 ? `brightness(${brightness.toFixed(2)})` : "";
   }
-  function updateCoverflowDrag(dragNorm = 0) {
+  function updateCoverflowDrag(dragNorm = deckMotion.offset, fanBlend = deckMotion.fanBlend) {
     const track = $("mc-coverflow");
     if (!track) return;
     track.querySelectorAll(".mc-cf-slide").forEach((slideEl) => {
       if (slideEl.classList.contains("is-exiting")) return;
       const rel = Number(slideEl.dataset.cfRel ?? 0);
-      applyCoverflowSlidePose(slideEl, rel + dragNorm);
+      applyCoverflowSlidePose(slideEl, rel + dragNorm, fanBlend);
     });
+  }
+  function stepActiveCardDuringMotion(delta) {
+    const list = getActiveCards();
+    if (list.length <= 1 || !delta) return;
+    state.activeIndex = ((state.activeIndex + delta) % list.length + list.length) % list.length;
+    state.flipped = false;
+    renderStage({ structural: true, moveDir: 0 });
+  }
+  function stopDeckInertia({ snapToCenter = false } = {}) {
+    if (deckMotion.rafId) {
+      cancelAnimationFrame(deckMotion.rafId);
+      deckMotion.rafId = 0;
+    }
+    deckMotion.spinning = false;
+    deckMotion.settling = false;
+    deckMotion.velocity = 0;
+    if (snapToCenter) {
+      deckMotion.offset = 0;
+      deckMotion.fanBlend = 0;
+      const track = $("mc-coverflow");
+      if (track) delete track.dataset.dragging;
+      updateCoverflowDrag(0, 0);
+    }
+  }
+  function startDeckSpin({ velocity = 0, settleOnly = false } = {}) {
+    stopDeckInertia({ snapToCenter: false });
+    const track = $("mc-coverflow");
+    if (track) track.dataset.dragging = "true";
+    deckMotion.velocity = velocity;
+    deckMotion.spinning = true;
+    deckMotion.settling = Boolean(settleOnly);
+    deckMotion.lastTs = performance.now();
+    const tick = (now) => {
+      if (!deckMotion.spinning) return;
+      const dt = Math.min(0.05, Math.max(1e-3, (now - deckMotion.lastTs) / 1e3));
+      deckMotion.lastTs = now;
+      if (!deckMotion.settling) {
+        deckMotion.offset += deckMotion.velocity * dt;
+        deckMotion.velocity *= Math.pow(0.22, dt);
+        while (deckMotion.offset <= -0.5) {
+          deckMotion.offset += 1;
+          stepActiveCardDuringMotion(1);
+        }
+        while (deckMotion.offset >= 0.5) {
+          deckMotion.offset -= 1;
+          stepActiveCardDuringMotion(-1);
+        }
+        const speed = Math.abs(deckMotion.velocity);
+        const targetFan = Math.min(1, speed / 2.2 + Math.min(0.65, Math.abs(deckMotion.offset) * 1.2));
+        deckMotion.fanBlend += (targetFan - deckMotion.fanBlend) * Math.min(1, dt * 11);
+        if (speed < 0.85) {
+          deckMotion.settling = true;
+          deckMotion.velocity = 0;
+        }
+      } else {
+        deckMotion.offset *= Math.pow(15e-4, dt);
+        deckMotion.fanBlend *= Math.pow(8e-3, dt);
+        if (Math.abs(deckMotion.offset) < 4e-3 && deckMotion.fanBlend < 0.012) {
+          stopDeckInertia({ snapToCenter: true });
+          renderStage({ structural: true, moveDir: 0 });
+          if (!$("mc-editor")?.hidden) syncEditorInputs();
+          persistLocalCompanionState();
+          return;
+        }
+      }
+      updateCoverflowDrag(deckMotion.offset, deckMotion.fanBlend);
+      deckMotion.rafId = requestAnimationFrame(tick);
+    };
+    deckMotion.rafId = requestAnimationFrame(tick);
   }
   function createCoverflowSlideElement(idx, lay) {
     const slide = document.createElement("div");
@@ -5181,7 +5583,9 @@
         slide.style.setProperty("--mc-aspect", `${lay.CW} / ${lay.CH}`);
         assignActiveSlideIds(slide, isActive);
         const frontWrap = slide.querySelector(".mc-card-front .mc-card-svg-wrap");
-        const shouldRenderFront = structural || isNew || isActive || refreshAllVisible;
+        const frontRenderKey = `${state.renderStamp}|${cIdx}`;
+        const alreadyFreshDuringMotion = deckMotion.spinning || track.dataset.dragging === "true";
+        const shouldRenderFront = !alreadyFreshDuringMotion && (structural || isNew || isActive || refreshAllVisible) || frontWrap && frontWrap.dataset.renderedKey !== frontRenderKey;
         if (frontWrap && shouldRenderFront) {
           const frontDoc = buildSingleCardSvg({
             card: cItem,
@@ -5194,8 +5598,9 @@
             renderBack: renderCardBack
           });
           frontWrap.innerHTML = frontDoc.svg;
+          frontWrap.dataset.renderedKey = frontRenderKey;
         }
-        if (isActive) {
+        if (isActive && !alreadyFreshDuringMotion) {
           const backWrap = slide.querySelector(".mc-card-back .mc-card-svg-wrap");
           if (backWrap) {
             const backDoc = buildSingleCardSvg({
@@ -5212,7 +5617,7 @@
           }
         }
         if (!newlyEntered.some((item) => item.slide === slide)) {
-          applyCoverflowSlidePose(slide, rel);
+          applyCoverflowSlidePose(slide, rel + deckMotion.offset, deckMotion.fanBlend);
         }
       }
       if (newlyEntered.length) {
@@ -5232,6 +5637,8 @@
     if ($("mc-deck-count")) $("mc-deck-count").textContent = `${list.length} card${list.length === 1 ? "" : "s"}`;
     if ($("mc-deck-meta")) $("mc-deck-meta").textContent = `${lay.cardSize} · ${state.sourceLabel}`;
     if ($("mc-index-pill")) $("mc-index-pill").textContent = `${index + 1} / ${list.length}`;
+    if ($("mc-zen-index")) $("mc-zen-index").textContent = `${index + 1} / ${list.length}`;
+    if (state.viewMode === "binder") renderBinderSheet();
     if ($("mc-card-label")) $("mc-card-label").textContent = card.title || `Card #${index + 1}`;
     if ($("mc-card-subline")) $("mc-card-subline").textContent = `${themeName} · ${card.stx || settings.stamp || "Stamp"}`;
     if ($("mc-prev-card")) $("mc-prev-card").disabled = list.length <= 1;
@@ -5308,6 +5715,10 @@
     if ($("mc-bulk-count")) $("mc-bulk-count").textContent = `${count} selected`;
     if ($("mc-bulk-clear")) $("mc-bulk-clear").disabled = count === 0;
     if ($("mc-bulk-dup")) $("mc-bulk-dup").disabled = count === 0;
+    if ($("mc-bulk-print")) $("mc-bulk-print").disabled = count === 0;
+    if ($("mc-bulk-pdf")) $("mc-bulk-pdf").disabled = count === 0;
+    if ($("mc-bulk-zip")) $("mc-bulk-zip").disabled = count === 0;
+    if ($("mc-bulk-json")) $("mc-bulk-json").disabled = count === 0;
     if ($("mc-bulk-del")) $("mc-bulk-del").disabled = count === 0 || count >= list.length;
     syncStyleClipboardButtons();
   }
@@ -5523,14 +5934,140 @@
     persistLocalCompanionState();
     setStatus(`Removed ${label} (${state.project.cards.length} remaining).`);
   }
+  function setZoomInspect(enabled) {
+    state.zoomInspect = Boolean(enabled) && state.viewMode === "showcase";
+    if ($("mc-stage")) $("mc-stage").dataset.zoomed = state.zoomInspect ? "true" : "false";
+    ["mc-zoom-btn", "mc-zen-zoom"].forEach((id) => {
+      const btn = $(id);
+      if (!btn) return;
+      btn.classList.toggle("is-ready", state.zoomInspect);
+      btn.setAttribute("aria-pressed", String(state.zoomInspect));
+    });
+    if (state.zoomInspect) stopDeckInertia({ snapToCenter: true });
+  }
+  function setZenMode(enabled) {
+    state.zenMode = Boolean(enabled);
+    if (state.zenMode && state.viewMode !== "showcase") {
+      setViewMode("showcase");
+    }
+    const shell = $("mc-shell");
+    if (shell) shell.dataset.zen = state.zenMode ? "true" : "false";
+    if ($("mc-zen-hud")) $("mc-zen-hud").hidden = !state.zenMode;
+    if ($("mc-zen-btn")) {
+      $("mc-zen-btn").classList.toggle("is-ready", state.zenMode);
+      $("mc-zen-btn").setAttribute("aria-pressed", String(state.zenMode));
+    }
+    if (state.zenMode) setEditorOpen(false);
+  }
+  function renderBinderSheet({ turnDir = 0 } = {}) {
+    const sheetEl = $("mc-binder-sheet");
+    const stageEl = $("mc-binder-stage");
+    if (!sheetEl) return;
+    let turnGhost = null;
+    if (stageEl) {
+      stageEl.querySelectorAll(".mc-binder-sheet-ghost").forEach((el) => el.remove());
+      sheetEl.classList.remove("is-turning-in-next", "is-turning-in-prev");
+      if (turnDir !== 0 && sheetEl.childElementCount > 0) {
+        turnGhost = sheetEl.cloneNode(true);
+        turnGhost.removeAttribute("id");
+        turnGhost.setAttribute("aria-hidden", "true");
+        turnGhost.classList.add("mc-binder-sheet-ghost", turnDir > 0 ? "is-turn-out-next" : "is-turn-out-prev");
+        stageEl.append(turnGhost);
+      }
+    }
+    const list = getActiveCards();
+    const settings = state.project.settings || {};
+    const lay = computeCompanionCardLayout(settings);
+    const perPage = 9;
+    const totalPages = Math.max(1, Math.ceil(list.length / perPage));
+    state.binderPage = Math.max(0, Math.min(totalPages - 1, Number(state.binderPage) || 0));
+    if ($("mc-binder-page-info")) {
+      $("mc-binder-page-info").textContent = `Page ${state.binderPage + 1} of ${totalPages} · ${list.length} card${list.length === 1 ? "" : "s"}`;
+    }
+    if ($("mc-binder-prev")) $("mc-binder-prev").disabled = state.binderPage <= 0;
+    if ($("mc-binder-next")) $("mc-binder-next").disabled = state.binderPage >= totalPages - 1;
+    if ($("mc-binder-flip-page")) {
+      $("mc-binder-flip-page").classList.toggle("is-active", state.binderFlipAll);
+      $("mc-binder-flip-page").setAttribute("aria-pressed", String(state.binderFlipAll));
+    }
+    const start = state.binderPage * perPage;
+    sheetEl.replaceChildren();
+    const showBack = Boolean(state.binderFlipAll && settings.cardBack);
+    for (let slot = 0; slot < perPage; slot++) {
+      const cardIdx = start + slot;
+      const pocket = document.createElement("div");
+      pocket.className = "mc-binder-pocket";
+      pocket.setAttribute("role", "listitem");
+      pocket.style.setProperty("--mc-aspect", `${lay.CW} / ${lay.CH}`);
+      if (cardIdx >= list.length) {
+        pocket.classList.add("is-empty");
+        pocket.innerHTML = `<span class="mc-pocket-empty">Empty Slot</span>`;
+        sheetEl.append(pocket);
+        continue;
+      }
+      const card = list[cardIdx];
+      const isActive = cardIdx === state.activeIndex;
+      pocket.classList.toggle("is-active", isActive);
+      pocket.tabIndex = 0;
+      pocket.dataset.mcBinderIdx = String(cardIdx);
+      const cacheKey = `${cardIdx}|${showBack ? "b" : "f"}|${card.theme || settings.style || ""}|${settings.cardSize || ""}|${state.renderStamp}`;
+      let svgMarkup;
+      if (!showBack) {
+        const cached = gridThumbCache.get(card);
+        if (cached && cached.key === cacheKey) svgMarkup = cached.svg;
+      }
+      if (!svgMarkup) {
+        svgMarkup = buildSingleCardSvg({
+          card,
+          cardIndex: cardIdx,
+          settings: showBack ? { ...settings, cardBack: true } : settings,
+          side: showBack ? "back" : "front",
+          includeBleed: false,
+          fontCss: FONTCSS,
+          renderFront: renderCard,
+          renderBack: renderCardBack
+        }).svg;
+        if (!showBack) gridThumbCache.set(card, { key: cacheKey, svg: svgMarkup });
+      }
+      pocket.innerHTML = `
+      <div class="mc-pocket-card">${svgMarkup}</div>
+      <div class="mc-pocket-glare" aria-hidden="true"></div>
+      <span class="mc-pocket-label">#${cardIdx + 1} ${escapeHtml2(card.title || `Card ${cardIdx + 1}`)}</span>`;
+      sheetEl.append(pocket);
+    }
+    if (turnDir !== 0) {
+      void sheetEl.offsetWidth;
+      sheetEl.classList.add(turnDir > 0 ? "is-turning-in-next" : "is-turning-in-prev");
+      const timerTarget = turnGhost;
+      setTimeout(() => {
+        sheetEl.classList.remove("is-turning-in-next", "is-turning-in-prev");
+        if (timerTarget?.parentNode) timerTarget.remove();
+      }, 480);
+    }
+  }
+  function turnBinderPage(delta) {
+    const totalPages = Math.max(1, Math.ceil(getActiveCards().length / 9));
+    const nextPage = Math.max(0, Math.min(totalPages - 1, state.binderPage + delta));
+    if (nextPage === state.binderPage) return;
+    const dir = nextPage > state.binderPage ? 1 : -1;
+    state.binderPage = nextPage;
+    renderBinderSheet({ turnDir: dir });
+  }
   function setViewMode(mode = "showcase") {
-    state.viewMode = mode === "collection" ? "collection" : "showcase";
+    stopDeckInertia({ snapToCenter: true });
+    setZoomInspect(false);
+    if (mode === "binder") state.viewMode = "binder";
+    else if (mode === "collection") state.viewMode = "collection";
+    else state.viewMode = "showcase";
+    const isShowcase = state.viewMode === "showcase";
+    const isBinder = state.viewMode === "binder";
     const isCollection = state.viewMode === "collection";
     if ($("mc-stage")) $("mc-stage").dataset.mcView = state.viewMode;
-    if ($("mc-showcase-view")) $("mc-showcase-view").hidden = isCollection;
+    if ($("mc-showcase-view")) $("mc-showcase-view").hidden = !isShowcase;
+    if ($("mc-binder-view")) $("mc-binder-view").hidden = !isBinder;
     if ($("mc-collection-view")) $("mc-collection-view").hidden = !isCollection;
     if ($("mc-pager-dots")) {
-      $("mc-pager-dots").hidden = isCollection || getActiveCards().length > 24;
+      $("mc-pager-dots").hidden = !isShowcase || getActiveCards().length > 24;
     }
     document.querySelectorAll("[data-mc-view-btn]").forEach((btn) => {
       const active = btn.dataset.mcViewBtn === state.viewMode;
@@ -5539,11 +6076,20 @@
     });
     if (isCollection) {
       renderCollectionGrid();
+    } else if (isBinder) {
+      state.binderPage = Math.floor(state.activeIndex / 9);
+      renderBinderSheet();
     } else {
       renderStage({ structural: true, refreshAllVisible: true });
     }
   }
   function selectCard(idx, explicitDir = 0) {
+    stopDeckInertia({ snapToCenter: false });
+    setZoomInspect(false);
+    deckMotion.offset = 0;
+    deckMotion.fanBlend = 0;
+    const track = $("mc-coverflow");
+    if (track) delete track.dataset.dragging;
     const list = getActiveCards();
     if (!list.length) return;
     history.endCoalescing();
@@ -5736,6 +6282,11 @@
     $("mc-in-cardback").checked = Boolean(settings.cardBack);
     $("mc-in-nfc").checked = card.nfc !== void 0 ? Boolean(card.nfc) : Boolean(settings.nfc);
     $("mc-in-nfc-style").value = card.nfcStyle || settings.nfcStyle || "ytmusic";
+    if ($("mc-in-nfc-url")) {
+      $("mc-in-nfc-url").value = card.nfcUrl || "";
+      const resolved = resolveCardNfcUrl(card, settings);
+      if (resolved) $("mc-in-nfc-url").placeholder = resolved;
+    }
     $("mc-in-card-size").value = settings.cardSize || "ticket";
     $("mc-in-bleed").checked = Boolean(state.includeBleed);
     $("mc-in-punch").checked = card.punchHole !== void 0 ? Boolean(card.punchHole) : Boolean(settings.punchHole);
@@ -6089,15 +6640,37 @@ ${doc.svg}`], { type: "image/svg+xml" });
     window.print();
   }
   function bindEvents() {
-    if ((isNativeCapacitor() || window.location?.protocol === "file:") && $("mc-studio-link")) {
+    const isMobileRuntime = isNativeCapacitor() || window.location?.protocol === "file:";
+    document.documentElement.dataset.mcPlatform = isMobileRuntime ? "mobile" : "desktop";
+    if (isMobileRuntime && $("mc-studio-link")) {
       $("mc-studio-link").hidden = true;
     }
+    if (isMobileRuntime && $("mc-sync-sheet")) {
+      $("mc-sync-sheet").hidden = true;
+    }
+    $("mc-sync-sheet")?.addEventListener("click", async () => {
+      hideAlertBanner();
+      const gen = ++state.projectGeneration;
+      const loaded = await loadSheetSessionIntoCompanion({ notifyEmpty: true });
+      if (!loaded) return;
+      renderStage({ structural: true, resetTrack: true });
+      if (!$("mc-editor")?.hidden) syncEditorInputs();
+      history.initialize(captureHistorySnapshot());
+      await persistLocalCompanionState();
+      setStatus(`Loaded ${getActiveCards().length} cards from Sheet Editor.`);
+      await hydrateProjectImages(gen);
+    });
     const shareSupported = Boolean(
       isNativeCapacitor() && window.Capacitor?.Plugins?.Share || typeof navigator !== "undefined" && typeof navigator.share === "function"
     );
     if ($("mc-share-btn")) {
       $("mc-share-btn").hidden = !shareSupported;
     }
+    document.addEventListener("click", (event) => {
+      document.querySelectorAll(".mc-nav-dropdown[open]").forEach((el) => {
+        if (!event.target.closest?.(".mc-nav-dropdown")) el.open = false;
+      });
+    });
     document.querySelectorAll("[data-mc-view-btn]").forEach((btn) => {
       btn.addEventListener("click", () => setViewMode(btn.dataset.mcViewBtn));
     });
@@ -6168,6 +6741,36 @@ ${doc.svg}`], { type: "image/svg+xml" });
     $("mc-bulk-dup")?.addEventListener("click", () => {
       duplicateCardsAtIndices(state.selectedIndices);
     });
+    $("mc-bulk-print")?.addEventListener("click", () => {
+      if (!state.selectedIndices.length) return;
+      openPrintPreviewModal();
+    });
+    $("mc-bulk-pdf")?.addEventListener("click", () => {
+      if (!state.selectedIndices.length) return;
+      exportBatchPdf(state.selectedIndices);
+    });
+    $("mc-bulk-zip")?.addEventListener("click", () => {
+      if (!state.selectedIndices.length) return;
+      exportBatchZip(state.selectedIndices);
+    });
+    $("mc-bulk-json")?.addEventListener("click", async () => {
+      const list = getActiveCards();
+      const selectedCards = state.selectedIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < list.length).map((i) => cloneSnapshotValue(list[i]));
+      if (!selectedCards.length) return;
+      const slug = String(state.project.name || "ticket-deck").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ticket-deck";
+      const baseName = `${slug}-selected-${selectedCards.length}.json`;
+      const subsetProject = {
+        ...state.project,
+        name: `${state.project.name || "Deck"} (Selected ${selectedCards.length})`,
+        count: selectedCards.length,
+        cards: selectedCards
+      };
+      const jsonText = serializeCompanionProject(subsetProject);
+      const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+      setStatus(`Exporting ${selectedCards.length} selected cards JSON…`);
+      const outcome = await deliverExportBlob(blob, baseName, subsetProject.name, { mode: "save" });
+      setStatus(outcome.savedLabel ? `Saved ${selectedCards.length} selected cards to ${outcome.savedLabel}` : `Saved ${baseName}`);
+    });
     $("mc-bulk-del")?.addEventListener("click", () => {
       deleteCardsAtIndices(state.selectedIndices);
     });
@@ -6209,6 +6812,59 @@ ${doc.svg}`], { type: "image/svg+xml" });
         setExportMenuOpen(false);
       }
     });
+    $("mc-library-btn")?.addEventListener("click", openDeckShelfModal);
+    $("mc-library-close")?.addEventListener("click", closeDeckShelfModal);
+    $("mc-library-modal")?.addEventListener("click", (e) => {
+      if (e.target === $("mc-library-modal")) closeDeckShelfModal();
+    });
+    $("mc-library-save-current")?.addEventListener("click", async () => {
+      const entry = await upsertCurrentDeckToShelf();
+      setStatus(`Saved "${entry.name}" (${entry.count} cards) to offline shelf.`);
+      await renderDeckShelfModal();
+    });
+    $("mc-library-list")?.addEventListener("click", async (e) => {
+      const loadId = e.target.closest("[data-shelf-load]")?.dataset?.shelfLoad;
+      const delId = e.target.closest("[data-shelf-del]")?.dataset?.shelfDel;
+      const shelf = await loadDeckShelf();
+      if (delId) {
+        await saveDeckShelf(shelf.filter((d) => d.id !== delId));
+        await renderDeckShelfModal();
+        return;
+      }
+      if (loadId) {
+        const target = shelf.find((d) => d.id === loadId);
+        if (!target?.project) return;
+        if (state.isDirty) {
+          const ok = await showConfirmModal({
+            title: "Switch Deck?",
+            message: `Replace current unsaved edits with "${target.name}"?`,
+            confirmLabel: "Switch Deck",
+            danger: true
+          });
+          if (!ok) return;
+        }
+        const check = validateCompanionProjectInput(target.project, target.name);
+        if (!check.ok) {
+          showAlertBanner(`Could not load "${target.name}": ${check.error}`, "error");
+          return;
+        }
+        const gen = ++state.projectGeneration;
+        state.project = check.project;
+        state.activeIndex = 0;
+        state.flipped = false;
+        state.selectedIndices = [];
+        state.selectMode = false;
+        state.sourceLabel = "Saved Shelf";
+        setDirty(false);
+        closeDeckShelfModal();
+        renderStage({ structural: true, resetTrack: true });
+        if (!$("mc-editor")?.hidden) syncEditorInputs();
+        history.initialize(captureHistorySnapshot());
+        persistLocalCompanionState();
+        setStatus(`Loaded "${check.project.name}" (${getActiveCards().length} cards) from shelf.`);
+        hydrateProjectImages(gen);
+      }
+    });
     $("mc-prev-card")?.addEventListener("click", () => selectCard(state.activeIndex - 1, -1));
     $("mc-next-card")?.addEventListener("click", () => selectCard(state.activeIndex + 1, 1));
     document.addEventListener("keydown", (e) => {
@@ -6217,8 +6873,24 @@ ${doc.svg}`], { type: "image/svg+xml" });
           resolveConfirmModal(false);
           return;
         }
+        if ($("mc-nfc-modal") && !$("mc-nfc-modal").hidden) {
+          $("mc-nfc-modal-cancel")?.click();
+          return;
+        }
+        if ($("mc-library-modal") && !$("mc-library-modal").hidden) {
+          closeDeckShelfModal();
+          return;
+        }
         if ($("mc-print-modal") && !$("mc-print-modal").hidden) {
           closePrintPreviewModal();
+          return;
+        }
+        if (state.zoomInspect) {
+          setZoomInspect(false);
+          return;
+        }
+        if (state.zenMode) {
+          setZenMode(false);
           return;
         }
         setExportMenuOpen(false);
@@ -6243,12 +6915,89 @@ ${doc.svg}`], { type: "image/svg+xml" });
       if (state.viewMode === "showcase") {
         if (e.key === "ArrowLeft") selectCard(state.activeIndex - 1, -1);
         else if (e.key === "ArrowRight") selectCard(state.activeIndex + 1, 1);
+      } else if (state.viewMode === "binder") {
+        if (e.key === "ArrowLeft") turnBinderPage(-1);
+        else if (e.key === "ArrowRight") turnBinderPage(1);
       }
     });
     $("mc-flip-btn")?.addEventListener("click", () => {
       state.flipped = !state.flipped;
       if ($("mc-card-3d")) $("mc-card-3d").dataset.flipped = String(state.flipped);
     });
+    $("mc-zen-flip")?.addEventListener("click", () => $("mc-flip-btn")?.click());
+    $("mc-zoom-btn")?.addEventListener("click", () => setZoomInspect(!state.zoomInspect));
+    $("mc-zen-zoom")?.addEventListener("click", () => setZoomInspect(!state.zoomInspect));
+    $("mc-zen-btn")?.addEventListener("click", () => setZenMode(!state.zenMode));
+    $("mc-zen-exit")?.addEventListener("click", () => setZenMode(false));
+    $("mc-binder-prev")?.addEventListener("click", () => turnBinderPage(-1));
+    $("mc-binder-next")?.addEventListener("click", () => turnBinderPage(1));
+    $("mc-binder-flip-page")?.addEventListener("click", () => {
+      state.binderFlipAll = !state.binderFlipAll;
+      renderBinderSheet();
+    });
+    let binderSwipeStart = null;
+    let suppressBinderClickUntil = 0;
+    $("mc-binder-stage")?.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      binderSwipeStart = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    });
+    $("mc-binder-stage")?.addEventListener("pointerup", (e) => {
+      if (!binderSwipeStart || e.pointerId && e.pointerId !== binderSwipeStart.id) return;
+      const dx = e.clientX - binderSwipeStart.x;
+      const dy = e.clientY - binderSwipeStart.y;
+      binderSwipeStart = null;
+      if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        suppressBinderClickUntil = Date.now() + 200;
+        turnBinderPage(dx < 0 ? 1 : -1);
+      }
+    });
+    $("mc-binder-stage")?.addEventListener("pointercancel", () => {
+      binderSwipeStart = null;
+    });
+    $("mc-binder-sheet")?.addEventListener("click", (e) => {
+      if (Date.now() < suppressBinderClickUntil) return;
+      const pocket = e.target.closest("[data-mc-binder-idx]");
+      if (!pocket) return;
+      const idx = Number(pocket.dataset.mcBinderIdx);
+      if (!Number.isInteger(idx)) return;
+      selectCard(idx);
+      setViewMode("showcase");
+    });
+    $("mc-binder-sheet")?.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const pocket = e.target.closest("[data-mc-binder-idx]");
+      if (!pocket) return;
+      e.preventDefault();
+      const idx = Number(pocket.dataset.mcBinderIdx);
+      if (!Number.isInteger(idx)) return;
+      selectCard(idx);
+      setViewMode("showcase");
+    });
+    let gyroBase = null;
+    let lastPointerTiltAt = 0;
+    $("mc-card-touch-zone")?.addEventListener("pointermove", () => {
+      lastPointerTiltAt = Date.now();
+    }, { passive: true });
+    $("mc-card-touch-zone")?.addEventListener("dblclick", (e) => {
+      if (!e.target.closest(".mc-cf-slide.is-active") && state.viewMode === "showcase") return;
+      setZoomInspect(!state.zoomInspect);
+    });
+    if (typeof window !== "undefined" && "DeviceOrientationEvent" in window) {
+      window.addEventListener("deviceorientation", (event) => {
+        if (state.viewMode !== "showcase" || deckMotion.spinning || state.zoomInspect) return;
+        if (Date.now() - lastPointerTiltAt < 1200) return;
+        if (!Number.isFinite(event.beta) || !Number.isFinite(event.gamma)) return;
+        if (!gyroBase) gyroBase = { beta: event.beta, gamma: event.gamma };
+        const card3d = $("mc-card-3d");
+        if (!card3d || card3d.dataset.tilting === "true") return;
+        const nx = Math.max(-1, Math.min(1, (event.gamma - gyroBase.gamma) / 26));
+        const ny = Math.max(-1, Math.min(1, (event.beta - gyroBase.beta) / 26));
+        card3d.style.setProperty("--mc-ry", `${(nx * 11).toFixed(2)}deg`);
+        card3d.style.setProperty("--mc-rx", `${(-ny * 9).toFixed(2)}deg`);
+        card3d.style.setProperty("--mc-gx", `${Math.round((nx + 1) * 50)}%`);
+        card3d.style.setProperty("--mc-gy", `${Math.round((ny + 1) * 50)}%`);
+      }, { passive: true });
+    }
     $("mc-edit-btn")?.addEventListener("click", () => {
       const editor = $("mc-editor");
       if (!editor) return;
@@ -6309,15 +7058,30 @@ ${doc.svg}`], { type: "image/svg+xml" });
     let suppressSlideClickUntil = 0;
     touchZone?.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
-      pointerStart = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), dragActive: false };
+      const wasSpinning = deckMotion.spinning || Math.abs(deckMotion.offset) > 0.01;
+      if (wasSpinning) {
+        stopDeckInertia({ snapToCenter: false });
+        suppressSlideClickUntil = Date.now() + 180;
+      }
+      const now = performance.now();
+      pointerStart = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        t: now,
+        baseOffset: deckMotion.offset,
+        dragActive: wasSpinning,
+        caughtFromSpin: wasSpinning,
+        samples: [{ x: e.clientX, t: now }]
+      };
       const card3d = $("mc-card-3d");
-      if (card3d) card3d.dataset.tilting = "true";
+      if (card3d) card3d.dataset.tilting = wasSpinning ? "false" : "true";
     });
     touchZone?.addEventListener("pointermove", (e) => {
       if (pointerStart && e.pointerId === pointerStart.id && getActiveCards().length > 1) {
         const dx = e.clientX - pointerStart.x;
         const dy = e.clientY - pointerStart.y;
-        if (!pointerStart.dragActive && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        if (!pointerStart.dragActive && Math.abs(dx) > 9 && Math.abs(dx) > Math.abs(dy) * 1.1) {
           pointerStart.dragActive = true;
           if (coverflow) coverflow.dataset.dragging = "true";
           const card3d2 = $("mc-card-3d");
@@ -6332,9 +7096,31 @@ ${doc.svg}`], { type: "image/svg+xml" });
           }
         }
         if (pointerStart.dragActive) {
-          const stepPx = Math.max(150, (touchZone.clientWidth || 320) * 0.54);
-          const dragNorm = Math.max(-1.35, Math.min(1.35, dx / stepPx));
-          updateCoverflowDrag(dragNorm);
+          const now = performance.now();
+          pointerStart.samples.push({ x: e.clientX, t: now });
+          const cutoff = now - 110;
+          while (pointerStart.samples.length > 2 && pointerStart.samples[0].t < cutoff) {
+            pointerStart.samples.shift();
+          }
+          const stepPx = Math.max(128, (touchZone.clientWidth || 320) * 0.42);
+          let nextOffset = pointerStart.baseOffset + dx / stepPx;
+          while (nextOffset <= -0.5) {
+            nextOffset += 1;
+            pointerStart.baseOffset += 1;
+            stepActiveCardDuringMotion(1);
+          }
+          while (nextOffset >= 0.5) {
+            nextOffset -= 1;
+            pointerStart.baseOffset -= 1;
+            stepActiveCardDuringMotion(-1);
+          }
+          deckMotion.offset = nextOffset;
+          const dragDist = Math.abs(dx);
+          deckMotion.fanBlend = Math.max(
+            deckMotion.fanBlend * 0.92,
+            Math.min(1, dragDist / 52 + (pointerStart.caughtFromSpin ? 0.35 : 0.25))
+          );
+          updateCoverflowDrag(deckMotion.offset, deckMotion.fanBlend);
           return;
         }
       }
@@ -6357,21 +7143,39 @@ ${doc.svg}`], { type: "image/svg+xml" });
         card3d.style.setProperty("--mc-ry", "0deg");
       }
       if (pointerStart && (!e.pointerId || e.pointerId === pointerStart.id)) {
-        const wasDragging = pointerStart.dragActive;
-        const dx = (e.clientX ?? pointerStart.x) - pointerStart.x;
-        const dt = Date.now() - pointerStart.t;
+        const ps = pointerStart;
+        const wasDragging = ps.dragActive;
+        const dx = (e.clientX ?? ps.x) - ps.x;
+        const now = performance.now();
+        const dt = now - ps.t;
         pointerStart = null;
         if (wasDragging) {
-          if (coverflow) delete coverflow.dataset.dragging;
           try {
             if (e.pointerId) touchZone.releasePointerCapture?.(e.pointerId);
           } catch {
           }
           suppressSlideClickUntil = Date.now() + 180;
-          if (Math.abs(dx) > 48 || Math.abs(dx) > 22 && dt < 240) {
-            selectCard(dx < 0 ? state.activeIndex + 1 : state.activeIndex - 1, dx < 0 ? 1 : -1);
+          const stepPx = Math.max(128, (touchZone.clientWidth || 320) * 0.42);
+          const samples = ps.samples || [];
+          let vx = 0;
+          if (samples.length >= 2) {
+            const first = samples[0];
+            const last = samples[samples.length - 1];
+            const spanSec = Math.max(0.012, (last.t - first.t) / 1e3);
+            if (now - last.t < 90) {
+              vx = (last.x - first.x) / spanSec;
+            }
+          } else if (dt > 0 && dt < 180) {
+            vx = dx / Math.max(0.02, dt / 1e3);
+          }
+          const rawCardsPerSec = vx / stepPx;
+          if (Math.abs(rawCardsPerSec) >= 2.2) {
+            const launchVel = Math.sign(rawCardsPerSec) * Math.min(24, Math.abs(rawCardsPerSec) * 1.35);
+            startDeckSpin({ velocity: launchVel, settleOnly: false });
+          } else if (!ps.caughtFromSpin && Math.abs(dx) > 28 && dt < 240 && Math.abs(deckMotion.offset) < 0.25) {
+            startDeckSpin({ velocity: Math.sign(dx) * 3.4, settleOnly: false });
           } else {
-            updateCoverflowDrag(0);
+            startDeckSpin({ velocity: 0, settleOnly: true });
           }
         }
       }
@@ -6422,6 +7226,7 @@ ${doc.svg}`], { type: "image/svg+xml" });
         state.selectMode = false;
         state.sourceLabel = file.name;
         setDirty(false);
+        await upsertCurrentDeckToShelf(state.project.name || file.name.replace(/\.json$/i, ""));
         renderStage({ structural: true, resetTrack: true });
         if (!$("mc-editor")?.hidden) syncEditorInputs();
         history.initialize(captureHistorySnapshot());
@@ -6829,6 +7634,89 @@ ${doc.svg}`], { type: "image/svg+xml" });
     });
     bindChange("mc-in-nfc-style", (c, el) => {
       c.nfcStyle = el.value;
+    });
+    $("mc-in-nfc-url")?.addEventListener("input", (e) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      const val = String(e.target.value || "").trim();
+      if (val) card.nfcUrl = val;
+      else delete card.nfcUrl;
+      commitEdit("Change card NFC link", "card:nfcUrl");
+    });
+    $("mc-nfc-open-btn")?.addEventListener("click", () => {
+      const { card } = getActiveCard();
+      const url = resolveCardNfcUrl(card, state.project.settings);
+      if (!url) {
+        setStatus("Enter a song/band title or NFC URL first.");
+        return;
+      }
+      window.open(url, "_blank", "noopener,noreferrer");
+    });
+    const closeNfcWriteModal = async (cancelPlugin = false) => {
+      const modal = $("mc-nfc-modal");
+      if (modal) modal.hidden = true;
+      if (cancelPlugin) {
+        try {
+          await window.Capacitor?.Plugins?.NfcWriter?.cancelWrite?.();
+        } catch {
+        }
+      }
+    };
+    $("mc-nfc-modal-cancel")?.addEventListener("click", () => closeNfcWriteModal(true));
+    $("mc-nfc-modal")?.addEventListener("click", (e) => {
+      if (e.target === $("mc-nfc-modal")) closeNfcWriteModal(true);
+    });
+    $("mc-nfc-write-btn")?.addEventListener("click", async () => {
+      const { card } = getActiveCard();
+      const url = resolveCardNfcUrl(card, state.project.settings);
+      if (!url) {
+        showAlertBanner("Enter a card title or paste a valid https:// URL before writing NFC.", "warn");
+        return;
+      }
+      const nfcWriter = window.Capacitor?.Plugins?.NfcWriter;
+      if (nfcWriter && isNativeCapacitor()) {
+        const modal = $("mc-nfc-modal");
+        if ($("mc-nfc-target-preview")) $("mc-nfc-target-preview").textContent = url;
+        if ($("mc-nfc-modal-msg")) {
+          $("mc-nfc-modal-msg").textContent = "Hold your blank or rewritable NTAG213 NFC card against the back of your phone…";
+        }
+        if (modal) modal.hidden = false;
+        setStatus("Waiting for NTAG213 card tap…");
+        try {
+          await nfcWriter.writeUri({ url });
+          if (modal) modal.hidden = true;
+          setStatus(`Written to NTAG213 tag: ${url}`);
+          showAlertBanner(`NFC tag programmed successfully (${url}).`, "info", 5e3);
+        } catch (err) {
+          if (modal) modal.hidden = true;
+          const msg = err?.message || String(err || "NFC write cancelled or failed.");
+          if (!/cancel/i.test(msg)) {
+            showAlertBanner(`NFC Write failed: ${msg}`, "error");
+          }
+          setStatus(msg);
+        }
+        return;
+      }
+      if (typeof window !== "undefined" && "NDEFReader" in window) {
+        try {
+          const ndef = new window.NDEFReader();
+          setStatus("Tap an NTAG213 card to your device…");
+          await ndef.write({ records: [{ recordType: "url", data: url }] });
+          setStatus(`Written to NTAG213 tag: ${url}`);
+          showAlertBanner(`NFC tag programmed (${url}).`, "info", 5e3);
+        } catch (err) {
+          const msg = err?.message || String(err || "Web NFC write failed.");
+          showAlertBanner(`Web NFC error: ${msg}`, "warn");
+          setStatus(msg);
+        }
+        return;
+      }
+      try {
+        await navigator.clipboard?.writeText?.(url);
+        setStatus(`Copied link for NFC tagger (${url}) — tap Write NFC inside Android APK to flash directly.`);
+      } catch {
+        setStatus(`Ready link (${url}) — use the Android Companion APK to flash physical NTAG213 tags.`);
+      }
     });
     $("mc-in-card-size")?.addEventListener("change", (e) => {
       history.endCoalescing();
