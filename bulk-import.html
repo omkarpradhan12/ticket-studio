@@ -72,27 +72,37 @@
         </div>
       </div>
 
-      <!-- Option B: Batch URL Paste -->
+      <!-- Option B: Batch URL / Structured Import Tabs -->
       <div class="url-column">
-        <label class="fld">
-          <span>Paste image URLs (one per line)</span>
-          <textarea id="url-textarea" rows="5" placeholder="https://example.com/band1.jpg&#10;Linkin Park | Nu Metal | California | 1996 | https://example.com/lp.jpg"></textarea>
-        </label>
-        <div class="ctrl-flex import-format-row">
-          <span class="hint">Format: <code>URL</code> or <code>Name | Genre | Place | Year | URL</code></span>
-          <button class="g" type="button" id="parse-urls-btn"><span data-icon="download"></span> Fetch URLs to staging</button>
+        <div class="data-tabs bulk-source-tabs" role="tablist" aria-label="Text or file import mode">
+          <button class="data-tab is-active" id="bulk-tab-urls" type="button" role="tab" aria-selected="true" aria-controls="bulk-panel-urls" data-bulk-tab="urls">Paste URLs</button>
+          <button class="data-tab" id="bulk-tab-structured" type="button" role="tab" aria-selected="false" aria-controls="bulk-panel-structured" data-bulk-tab="structured">CSV / JSON</button>
         </div>
-        <label class="fld">
-          <span>Or paste card JSON / CSV</span>
-          <textarea id="card-data-textarea" rows="5" placeholder='[{"name":"Band Name","year":"2026","genre":"Rock","place":"City","photo":"https://..."}]&#10;or name,year,genre,place,photo'></textarea>
-        </label>
-        <div class="ctrl-flex import-align-end">
-          <button class="g" type="button" id="parse-card-data-btn"><span data-icon="upload"></span> Parse pasted card data</button>
+
+        <div class="bulk-tab-panel" id="bulk-panel-urls" role="tabpanel" aria-labelledby="bulk-tab-urls" data-bulk-panel="urls">
+          <label class="fld">
+            <span>Paste image URLs (one per line)</span>
+            <textarea id="url-textarea" rows="6" placeholder="https://example.com/band1.jpg&#10;Linkin Park | Nu Metal | California | 1996 | https://example.com/lp.jpg"></textarea>
+          </label>
+          <div class="ctrl-flex import-format-row">
+            <span class="hint">Format: <code>URL</code> or <code>Name | Genre | Place | Year | URL</code></span>
+            <button class="g" type="button" id="parse-urls-btn"><span data-icon="download"></span> Fetch URLs to staging</button>
+          </div>
         </div>
-        <div class="ctrl-flex">
-          <button class="g" type="button" id="import-data-btn"><span data-icon="upload"></span> Import CSV / JSON</button>
-          <input type="file" id="import-data-file" accept=".csv,.json,text/csv,application/json" hidden>
-          <span class="hint">Maps rows with name, year, genre, place and photo / photoUrl columns.</span>
+
+        <div class="bulk-tab-panel" id="bulk-panel-structured" role="tabpanel" aria-labelledby="bulk-tab-structured" data-bulk-panel="structured" hidden>
+          <label class="fld">
+            <span>Paste card JSON / CSV</span>
+            <textarea id="card-data-textarea" rows="6" placeholder='[{"name":"Band Name","year":"2026","genre":"Rock","place":"City","photo":"https://..."}]&#10;or name,year,genre,place,photo'></textarea>
+          </label>
+          <div class="ctrl-flex import-format-row">
+            <span class="hint">Maps rows with name, year, genre, place and photo / photoUrl columns.</span>
+            <div class="ctrl-flex">
+              <button class="g" type="button" id="import-data-btn"><span data-icon="upload"></span> Upload CSV / JSON</button>
+              <button class="g" type="button" id="parse-card-data-btn"><span data-icon="upload"></span> Parse pasted data</button>
+            </div>
+            <input type="file" id="import-data-file" accept=".csv,.json,text/csv,application/json" hidden>
+          </div>
         </div>
       </div>
     </div>

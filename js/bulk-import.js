@@ -342,6 +342,19 @@ function bind() {
   });
   $("parse-urls-btn").addEventListener("click", loadUrlBatch);
   $("parse-card-data-btn").addEventListener("click", parsePastedCardData);
+  document.querySelectorAll("[data-bulk-tab]").forEach(tab => {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.bulkTab;
+      document.querySelectorAll("[data-bulk-tab]").forEach(btn => {
+        const active = btn.dataset.bulkTab === target;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-selected", String(active));
+      });
+      document.querySelectorAll("[data-bulk-panel]").forEach(panel => {
+        panel.hidden = panel.dataset.bulkPanel !== target;
+      });
+    });
+  });
   $("import-data-btn").addEventListener("click", () => $("import-data-file").click());
   $("import-data-file").addEventListener("change", async event => {
     const file = event.target.files?.[0];

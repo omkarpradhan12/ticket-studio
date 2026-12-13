@@ -238,15 +238,17 @@
           <span class="sc-audio-badge" id="sc-audio-status" aria-live="polite">Ready</span>
           <a class="g xs sc-ytm-link" id="sc-ytm-link" href="#" target="_blank" rel="noopener noreferrer" hidden>YT Music ↗</a>
         </div>
-        <div class="sc-seek-row">
-          <span class="sc-time" id="sc-time-cur">0:00</span>
-          <input type="range" id="sc-seek-bar" min="0" max="1000" value="0" disabled aria-label="Playback seek">
-          <span class="sc-time" id="sc-time-dur">0:00</span>
-        </div>
-        <div class="sc-vol-row">
-          <button class="g xs sc-mute-btn" type="button" id="sc-mute-btn" aria-pressed="false" title="Mute or unmute (M)">Vol</button>
-          <input type="range" id="sc-volume" min="0" max="100" value="82" aria-label="Turntable volume">
-          <span class="sc-vol-pct" id="sc-vol-pct">82%</span>
+        <div class="sc-transport-sliders">
+          <div class="sc-seek-row">
+            <span class="sc-time" id="sc-time-cur">0:00</span>
+            <input type="range" id="sc-seek-bar" min="0" max="1000" value="0" disabled aria-label="Playback seek">
+            <span class="sc-time" id="sc-time-dur">0:00</span>
+          </div>
+          <div class="sc-vol-row">
+            <button class="g xs sc-mute-btn" type="button" id="sc-mute-btn" aria-pressed="false" title="Mute or unmute (M)">Vol</button>
+            <input type="range" id="sc-volume" min="0" max="100" value="82" aria-label="Turntable volume">
+            <span class="sc-vol-pct" id="sc-vol-pct">82%</span>
+          </div>
         </div>
       </div>
 

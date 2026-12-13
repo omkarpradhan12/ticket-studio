@@ -1531,17 +1531,41 @@
   border-color: rgba(255, 90, 54, 0.45);
 }
 
+.sc-transport-sliders {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
 .sc-seek-row,
 .sc-vol-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+.sc-vol-row {
+  width: 138px;
 }
 
 .sc-seek-row input[type="range"],
 .sc-vol-row input[type="range"] {
   flex: 1 1 0;
+  min-width: 56px;
   accent-color: var(--accent);
+}
+
+@media (max-width: 560px) {
+  .sc-transport-sliders {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .sc-vol-row {
+    width: 100%;
+  }
 }
 
 .sc-transport[data-state="loading"] #sc-seek-bar {

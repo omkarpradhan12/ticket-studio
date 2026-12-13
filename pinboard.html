@@ -79,11 +79,16 @@
     </div>
 
     <div class="pb-toolbar-group">
-      <button class="g xs" type="button" data-pb-arrange="gallery">Wall Grid</button>
-      <button class="g xs" type="button" data-pb-arrange="fan">Fan Hand</button>
-      <button class="g xs" type="button" data-pb-arrange="scatter">Scatter</button>
-      <button class="g xs" type="button" data-pb-arrange="stack">Stack Deck</button>
-      <button class="g xs" type="button" data-pb-arrange="themes">Theme Piles</button>
+      <details class="pb-arrange-menu" id="pb-arrange-menu">
+        <summary class="g xs"><span data-icon="cards"></span> Arrange ▾</summary>
+        <div class="menu-panel pb-arrange-panel" role="menu" aria-label="Board arrangement layouts">
+          <button class="g xs" type="button" role="menuitem" data-pb-arrange="gallery">Wall Grid</button>
+          <button class="g xs" type="button" role="menuitem" data-pb-arrange="fan">Fan Hand</button>
+          <button class="g xs" type="button" role="menuitem" data-pb-arrange="scatter">Scatter</button>
+          <button class="g xs" type="button" role="menuitem" data-pb-arrange="stack">Stack Deck</button>
+          <button class="g xs" type="button" role="menuitem" data-pb-arrange="themes">Theme Piles</button>
+        </div>
+      </details>
       <button class="g xs" type="button" id="pb-shuffle-btn"><span data-icon="randomise"></span> Shuffle</button>
       <button class="g xs" type="button" id="pb-flip-all-btn">Flip All</button>
       <label class="switch-row" title="Drop a card onto another card to stack them together">
