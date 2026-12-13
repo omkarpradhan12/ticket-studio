@@ -6,7 +6,7 @@ import { FONTCSS } from "./fonts.js?v=phase12c-fix3";
 import { compressImageToCardData, hexToHS, hslToHex, processImageUrl } from "./image-utils.js?v=phase12c-fix3";
 import { PAPER_PATTERNS } from "./paper-patterns.mjs?v=phase12c-fix3";
 import { STAMPS } from "./stamps.mjs?v=phase12c-fix3";
-import { SAMPLE_CARDS, SET0 } from "./storage.js?v=phase12c-fix3";
+import { SAMPLE_CARDS, SET0, loadSession } from "./storage.js?v=phase12c-fix3";
 import { renderCard, renderCardBack } from "./svg-engine.js?v=phase12c-fix3";
 import { THEMES, TF, populateThemeSelect } from "./themes.js?v=phase12c-fix3";
 import { CARD_STYLE_OVERRIDE_KEYS, MAX_CARDS_LIMIT } from "./card-styles.mjs?v=phase12c-fix3";
@@ -421,6 +421,54 @@ async function persistLocalCompanionState() {
   }
 }
 
+async function loadSheetSessionIntoCompanion({ preserveIndex = false, notifyEmpty = false } = {}) {
+  try {
+    const session = await loadSession();
+    if (!session || !Array.isArray(session.cards) || !session.cards.length) {
+      if (notifyEmpty) {
+        showAlertBanner("No saved Sheet Editor deck found yet — edit cards in Studio or Open JSON.", "info");
+      }
+      return false;
+    }
+    const count = Math.max(1, Math.min(session.cards.length, Number(session.count) || session.cards.length));
+    const cards = session.cards.slice(0, count);
+    const hasMeaningfulContent = cards.some(c =>
+      Boolean(c && (c.title || c.img || c.imgUrl || c.genre || c.loc || c.role || c.company))
+    );
+    if (!hasMeaningfulContent && !notifyEmpty) {
+      return false;
+    }
+    const rawSettings = session.settings && typeof session.settings === "object" ? session.settings : {};
+    const deckTitle = String(rawSettings.sheetTitle || "").trim() || "Current Sheet";
+    const check = validateCompanionProjectInput(
+      {
+        v: 1,
+        name: deckTitle,
+        count,
+        settings: { ...SET0, ...rawSettings },
+        cards
+      },
+      deckTitle
+    );
+    if (!check.ok) {
+      if (notifyEmpty) showAlertBanner(`Could not load sheet cards: ${check.error}`, "warn");
+      return false;
+    }
+    state.project = check.project;
+    state.activeIndex = preserveIndex
+      ? Math.max(0, Math.min(getActiveCards().length - 1, state.activeIndex))
+      : 0;
+    state.flipped = false;
+    state.selectedIndices = [];
+    state.selectMode = false;
+    state.sourceLabel = "Sheet Editor";
+    setDirty(false);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function loadLocalCompanionState() {
   let raw = null;
   try {
@@ -431,6 +479,18 @@ async function loadLocalCompanionState() {
       raw = JSON.parse(localStorage.getItem(COMPANION_STORAGE_KEY) || "null");
     } catch {}
   }
+
+  const preferDesktopSheet = !isNativeCapacitor() && window.location?.protocol !== "file:";
+  if (preferDesktopSheet && !raw?.isDirty) {
+    const loadedSheet = await loadSheetSessionIntoCompanion();
+    if (loadedSheet) {
+      if (Number.isFinite(Number(raw?.includeBleed)) || typeof raw?.includeBleed === "boolean") {
+        state.includeBleed = Boolean(raw.includeBleed);
+      }
+      return;
+    }
+  }
+
   try {
     if (raw && typeof raw === "object" && raw.project) {
       const check = validateCompanionProjectInput(raw.project, raw.project.name || "Saved Companion Deck");
@@ -1763,9 +1823,35 @@ function printSingleCard() {
 }
 
 function bindEvents() {
-  if ((isNativeCapacitor() || window.location?.protocol === "file:") && $("mc-studio-link")) {
+  const isMobileRuntime = isNativeCapacitor() || window.location?.protocol === "file:";
+  document.documentElement.dataset.mcPlatform = isMobileRuntime ? "mobile" : "desktop";
+  if (isMobileRuntime && $("mc-studio-link")) {
     $("mc-studio-link").hidden = true;
   }
+  if (isMobileRuntime && $("mc-sync-sheet")) {
+    $("mc-sync-sheet").hidden = true;
+  }
+
+  $("mc-sync-sheet")?.addEventListener("click", async () => {
+    if (state.isDirty) {
+      const ok = await showConfirmModal({
+        title: "Reload Current Sheet?",
+        message: "You have unsaved edits in Card Binder. Reloading from Sheet Editor will replace them.",
+        confirmLabel: "Load Sheet",
+        danger: true
+      });
+      if (!ok) return;
+    }
+    const gen = ++state.projectGeneration;
+    const loaded = await loadSheetSessionIntoCompanion({ notifyEmpty: true });
+    if (!loaded) return;
+    renderStage({ structural: true, resetTrack: true });
+    if (!$("mc-editor")?.hidden) syncEditorInputs();
+    history.initialize(captureHistorySnapshot());
+    persistLocalCompanionState();
+    setStatus(`Loaded ${getActiveCards().length} cards from Sheet Editor.`);
+    await hydrateProjectImages(gen);
+  });
   const shareSupported = Boolean(
     (isNativeCapacitor() && window.Capacitor?.Plugins?.Share) ||
     (typeof navigator !== "undefined" && typeof navigator.share === "function")
@@ -1773,6 +1859,12 @@ function bindEvents() {
   if ($("mc-share-btn")) {
     $("mc-share-btn").hidden = !shareSupported;
   }
+
+  document.addEventListener("click", event => {
+    document.querySelectorAll(".mc-nav-dropdown[open]").forEach(el => {
+      if (!event.target.closest?.(".mc-nav-dropdown")) el.open = false;
+    });
+  });
 
   document.querySelectorAll("[data-mc-view-btn]").forEach(btn => {
     btn.addEventListener("click", () => setViewMode(btn.dataset.mcViewBtn));

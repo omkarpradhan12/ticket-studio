@@ -3721,6 +3721,9 @@
   }
 
   // js/storage.js
+  var DB_NAME = "ticketgen_db";
+  var STORE_NAME = "sessions";
+  var SESSION_KEY = "ticketgen.v1";
   var SEED_DATA = [
     ["Three Days Grace", "Alt-Rock", "Canada", "1997", "TDG", 345, 0.8],
     ["Linkin Park", "Nu Metal", "California", "1996", "LP", 325, 0.8],
@@ -3852,6 +3855,36 @@
     year: "",
     code: ""
   }));
+  function idbOp(mode, fn) {
+    return new Promise((res, rej) => {
+      if (typeof window === "undefined" || !window.indexedDB) {
+        return rej(new Error("No IndexedDB"));
+      }
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(STORE_NAME);
+      req.onsuccess = () => {
+        const tx = req.result.transaction(STORE_NAME, mode);
+        const out = fn(tx.objectStore(STORE_NAME));
+        tx.oncomplete = () => res(out.result);
+        tx.onerror = () => rej(tx.error);
+      };
+      req.onerror = () => rej(req.error);
+    });
+  }
+  async function loadSession() {
+    let restored = null;
+    try {
+      restored = await idbOp("readonly", (st) => st.get(SESSION_KEY));
+    } catch {
+    }
+    if (!restored) {
+      try {
+        restored = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      } catch {
+      }
+    }
+    return restored;
+  }
 
   // js/card-styles.mjs
   var VALID_CORNER_HARDWARE_IDS = new Set(CORNER_HARDWARE_OPTIONS.map((o) => o.id));
@@ -4961,6 +4994,51 @@
       }
     }
   }
+  async function loadSheetSessionIntoCompanion({ preserveIndex = false, notifyEmpty = false } = {}) {
+    try {
+      const session = await loadSession();
+      if (!session || !Array.isArray(session.cards) || !session.cards.length) {
+        if (notifyEmpty) {
+          showAlertBanner("No saved Sheet Editor deck found yet — edit cards in Studio or Open JSON.", "info");
+        }
+        return false;
+      }
+      const count = Math.max(1, Math.min(session.cards.length, Number(session.count) || session.cards.length));
+      const cards = session.cards.slice(0, count);
+      const hasMeaningfulContent = cards.some(
+        (c) => Boolean(c && (c.title || c.img || c.imgUrl || c.genre || c.loc || c.role || c.company))
+      );
+      if (!hasMeaningfulContent && !notifyEmpty) {
+        return false;
+      }
+      const rawSettings = session.settings && typeof session.settings === "object" ? session.settings : {};
+      const deckTitle = String(rawSettings.sheetTitle || "").trim() || "Current Sheet";
+      const check = validateCompanionProjectInput(
+        {
+          v: 1,
+          name: deckTitle,
+          count,
+          settings: { ...SET0, ...rawSettings },
+          cards
+        },
+        deckTitle
+      );
+      if (!check.ok) {
+        if (notifyEmpty) showAlertBanner(`Could not load sheet cards: ${check.error}`, "warn");
+        return false;
+      }
+      state.project = check.project;
+      state.activeIndex = preserveIndex ? Math.max(0, Math.min(getActiveCards().length - 1, state.activeIndex)) : 0;
+      state.flipped = false;
+      state.selectedIndices = [];
+      state.selectMode = false;
+      state.sourceLabel = "Sheet Editor";
+      setDirty(false);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   async function loadLocalCompanionState() {
     let raw = null;
     try {
@@ -4971,6 +5049,16 @@
       try {
         raw = JSON.parse(localStorage.getItem(COMPANION_STORAGE_KEY) || "null");
       } catch {
+      }
+    }
+    const preferDesktopSheet = !isNativeCapacitor() && window.location?.protocol !== "file:";
+    if (preferDesktopSheet && !raw?.isDirty) {
+      const loadedSheet = await loadSheetSessionIntoCompanion();
+      if (loadedSheet) {
+        if (Number.isFinite(Number(raw?.includeBleed)) || typeof raw?.includeBleed === "boolean") {
+          state.includeBleed = Boolean(raw.includeBleed);
+        }
+        return;
       }
     }
     try {
@@ -6195,15 +6283,45 @@ ${doc.svg}`], { type: "image/svg+xml" });
     window.print();
   }
   function bindEvents() {
-    if ((isNativeCapacitor() || window.location?.protocol === "file:") && $("mc-studio-link")) {
+    const isMobileRuntime = isNativeCapacitor() || window.location?.protocol === "file:";
+    document.documentElement.dataset.mcPlatform = isMobileRuntime ? "mobile" : "desktop";
+    if (isMobileRuntime && $("mc-studio-link")) {
       $("mc-studio-link").hidden = true;
     }
+    if (isMobileRuntime && $("mc-sync-sheet")) {
+      $("mc-sync-sheet").hidden = true;
+    }
+    $("mc-sync-sheet")?.addEventListener("click", async () => {
+      if (state.isDirty) {
+        const ok = await showConfirmModal({
+          title: "Reload Current Sheet?",
+          message: "You have unsaved edits in Card Binder. Reloading from Sheet Editor will replace them.",
+          confirmLabel: "Load Sheet",
+          danger: true
+        });
+        if (!ok) return;
+      }
+      const gen = ++state.projectGeneration;
+      const loaded = await loadSheetSessionIntoCompanion({ notifyEmpty: true });
+      if (!loaded) return;
+      renderStage({ structural: true, resetTrack: true });
+      if (!$("mc-editor")?.hidden) syncEditorInputs();
+      history.initialize(captureHistorySnapshot());
+      persistLocalCompanionState();
+      setStatus(`Loaded ${getActiveCards().length} cards from Sheet Editor.`);
+      await hydrateProjectImages(gen);
+    });
     const shareSupported = Boolean(
       isNativeCapacitor() && window.Capacitor?.Plugins?.Share || typeof navigator !== "undefined" && typeof navigator.share === "function"
     );
     if ($("mc-share-btn")) {
       $("mc-share-btn").hidden = !shareSupported;
     }
+    document.addEventListener("click", (event) => {
+      document.querySelectorAll(".mc-nav-dropdown[open]").forEach((el) => {
+        if (!event.target.closest?.(".mc-nav-dropdown")) el.open = false;
+      });
+    });
     document.querySelectorAll("[data-mc-view-btn]").forEach((btn) => {
       btn.addEventListener("click", () => setViewMode(btn.dataset.mcViewBtn));
     });

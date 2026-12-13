@@ -32,12 +32,31 @@
     </div>
 
     <div class="mc-top-controls">
+      <nav class="mc-desktop-nav" aria-label="Workspace pages">
+        <a class="mc-nav-pill" href="index.html">Sheet Editor</a>
+        <a class="mc-nav-pill" href="theme-studio.html">Theme Studio</a>
+        <details class="mc-nav-dropdown">
+          <summary class="mc-nav-pill">Import ▾</summary>
+          <div class="mc-nav-menu">
+            <a href="band-lookup.html">Band Lookup</a>
+            <a href="album-lookup.html">Album Lookup</a>
+            <a href="bulk-import.html">Bulk Upload</a>
+          </div>
+        </details>
+        <a class="mc-nav-pill" href="pinboard.html">PinBoard</a>
+        <a class="mc-nav-pill is-active" href="companion.html" aria-current="page">Card Binder</a>
+        <a class="mc-nav-pill" href="spincrate.html">SpinCrate</a>
+      </nav>
+
       <div class="mc-view-switch" role="tablist" aria-label="Browsing mode">
         <button type="button" role="tab" class="mc-view-tab is-active" id="mc-view-showcase" data-mc-view-btn="showcase" aria-selected="true">Showcase</button>
         <button type="button" role="tab" class="mc-view-tab" id="mc-view-collection" data-mc-view-btn="collection" aria-selected="false">Binder Grid</button>
       </div>
 
       <div class="mc-top-actions">
+        <button class="mc-btn mc-desktop-only" type="button" id="mc-sync-sheet" title="Reload the current cards from Sheet Editor">
+          <span data-icon="sheet"></span><span>Load Sheet</span>
+        </button>
         <button class="mc-btn" type="button" id="mc-import-btn" title="Load an exported Ticket Card Studio .json file">
           <span data-icon="upload"></span><span>Open JSON</span>
         </button>

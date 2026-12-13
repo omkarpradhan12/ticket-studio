@@ -6521,6 +6521,17 @@ details.sec > summary {
     }
   }
 
+  /* Collapse horizontal nav into mobile menu cleanly when desktop window narrows */
+  @media (max-width: 1120px) {
+    .nav-tabs {
+      display: none;
+    }
+
+    .mobile-nav {
+      display: block;
+    }
+  }
+
   /* Tablet / Small Desktop (<= 920px): collapse inspector on demand or stack cleanly */
   @media (max-width: 920px) {
     body.editor-body {
@@ -6531,14 +6542,6 @@ details.sec > summary {
     .topbar-inner {
       padding: 0 10px;
       gap: 8px;
-    }
-
-    .nav-tabs {
-      display: none;
-    }
-
-    .mobile-nav {
-      display: block;
     }
 
     .app.studio-workspace {
