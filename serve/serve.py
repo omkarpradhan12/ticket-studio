@@ -34,6 +34,23 @@ class TicketStudioHandler(SimpleHTTPRequestHandler):
 
     saves_dir: Path = SAVES_DIR
 
+    def send_header(self, keyword: str, value: str) -> None:
+        if keyword.lower() == "cache-control":
+            self._has_cache_control = True
+        super().send_header(keyword, value)
+
+    def end_headers(self) -> None:
+        """Prevent WebView2 and browsers from reusing stale local assets across upgrades."""
+        if not getattr(self, "_has_cache_control", False):
+            self.send_header("Cache-Control", "no-store")
+        self._has_cache_control = False
+        super().end_headers()
+
+    def _strip_conditional_headers(self) -> None:
+        for header in ("If-Modified-Since", "If-None-Match"):
+            if header in self.headers:
+                del self.headers[header]
+
     def log_message(self, format: str, *args) -> None:  # noqa: A002
         """Skip stderr logging cleanly when running under `--noconsole` (`sys.stderr is None`)."""
         if getattr(sys, "stderr", None) is None:
@@ -51,12 +68,14 @@ class TicketStudioHandler(SimpleHTTPRequestHandler):
             return
         if dispatch_saves_route("GET", parsed_path, self, saves_dir):
             return
+        self._strip_conditional_headers()
         super().do_GET()
 
     def do_HEAD(self) -> None:
         parsed_path = urlparse(self.path).path
         if dispatch_yt_audio_route("HEAD", parsed_path, self):
             return
+        self._strip_conditional_headers()
         super().do_HEAD()
 
     def do_POST(self) -> None:
