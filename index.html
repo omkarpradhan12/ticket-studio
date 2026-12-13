@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12c-fix3">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
 <script defer src="js/vendor/jspdf.umd.min.js?v=phase12c-fix3"></script>
+<script>try{if(localStorage.getItem("ticketStudioUiTheme")==="light")document.documentElement.dataset.uiTheme="light";}catch{}</script>
 <link rel="stylesheet" href="css/tokens.css?v=phase12c-fix3">
 <link rel="stylesheet" href="css/app.css?v=phase12c-fix3">
 </head>
@@ -21,13 +22,20 @@
     <nav class="nav-tabs" aria-label="Workspace pages">
       <a class="nav-tab active" href="index.html" aria-current="page"><span data-icon="sheet"></span> Sheet Editor</a>
       <a class="nav-tab" href="theme-studio.html"><span data-icon="palette"></span> Theme Studio</a>
-      <a class="nav-tab" href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
-      <a class="nav-tab" href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
-      <a class="nav-tab" href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
+      <details class="nav-dropdown">
+        <summary class="nav-tab"><span data-icon="bulkUpload"></span> Import <span class="nav-dropdown-caret" data-icon="chevron"></span></summary>
+        <div class="menu-panel">
+          <a href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
+          <a href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
+          <a href="bulk-import.html"><span data-icon="bulkUpload"></span> Bulk Upload</a>
+        </div>
+      </details>
       <a class="nav-tab" href="pinboard.html"><span data-icon="pin"></span> PinBoard</a>
+      <a class="nav-tab" href="companion.html"><span data-icon="cards"></span> Card Binder</a>
       <a class="nav-tab" href="spincrate.html"><span data-icon="vinyl"></span> SpinCrate</a>
     </nav>
     <div class="topbar-actions">
+      <button class="g sm top-save-pill" id="top-sv-pill" type="button" data-state="saved" data-tooltip="Open Save Library &amp; JSON">Saved</button>
       <details class="action-menu export-menu">
         <summary aria-label="Advanced export options">Advanced</summary>
         <div class="menu-panel">
@@ -59,6 +67,7 @@
         <a href="band-lookup.html"><span data-icon="search"></span> Band Lookup</a>
         <a href="album-lookup.html"><span data-icon="album"></span> Album Lookup</a>
         <a href="pinboard.html"><span data-icon="pin"></span> PinBoard</a>
+        <a href="companion.html"><span data-icon="cards"></span> Card Binder</a>
         <a href="spincrate.html"><span data-icon="vinyl"></span> SpinCrate</a>
       </div>
     </details>

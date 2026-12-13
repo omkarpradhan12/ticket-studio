@@ -217,6 +217,18 @@
         tooltipTimers.delete(trigger);
       }, 1400));
     }, true);
+    root.addEventListener("click", (event) => {
+      const insideMenu = event.target.closest?.(".nav-dropdown, .action-menu, .mobile-nav");
+      root.querySelectorAll?.(".nav-dropdown[open], .action-menu[open], .mobile-nav[open]").forEach((el) => {
+        if (el !== insideMenu) el.open = false;
+      });
+    });
+    root.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      root.querySelectorAll?.(".nav-dropdown[open], .action-menu[open], .mobile-nav[open]").forEach((el) => {
+        el.open = false;
+      });
+    });
   }
 
   // js/borders.mjs

@@ -3944,9 +3944,18 @@ function setGradientAngle(angle, snap = true) {
 
 function saveSoon() {
   clearTimeout(saveTimer);
+  const topPill = $("top-sv-pill");
+  if (topPill) {
+    topPill.textContent = "Saving…";
+    topPill.dataset.state = "dirty";
+  }
   saveTimer = setTimeout(async () => {
     const result = await persistSession({ v: 1, count: studioState.count, settings: readSettings(), cards: studioState.cards });
     $("sv").textContent = result;
+    if (topPill) {
+      topPill.textContent = result || "Saved";
+      topPill.dataset.state = "saved";
+    }
   }, 450);
 }
 
@@ -6901,6 +6910,7 @@ function bindEvents() {
   $("export-png-btn")?.addEventListener("click", () => $("png")?.click());
   $("export-cut-btn")?.addEventListener("click", () => $("cut")?.click());
   $("export-data-btn")?.addEventListener("click", () => $("data-open")?.click());
+  $("top-sv-pill")?.addEventListener("click", () => $("data-open")?.click());
   $("studio-tabs")?.addEventListener("click", event => {
     const btn = event.target.closest?.("[data-tab]");
     if (btn) switchStudioTab(btn.dataset.tab);
