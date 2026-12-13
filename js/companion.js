@@ -1833,22 +1833,14 @@ function bindEvents() {
   }
 
   $("mc-sync-sheet")?.addEventListener("click", async () => {
-    if (state.isDirty) {
-      const ok = await showConfirmModal({
-        title: "Reload Current Sheet?",
-        message: "You have unsaved edits in Card Binder. Reloading from Sheet Editor will replace them.",
-        confirmLabel: "Load Sheet",
-        danger: true
-      });
-      if (!ok) return;
-    }
+    hideAlertBanner();
     const gen = ++state.projectGeneration;
     const loaded = await loadSheetSessionIntoCompanion({ notifyEmpty: true });
     if (!loaded) return;
     renderStage({ structural: true, resetTrack: true });
     if (!$("mc-editor")?.hidden) syncEditorInputs();
     history.initialize(captureHistorySnapshot());
-    persistLocalCompanionState();
+    await persistLocalCompanionState();
     setStatus(`Loaded ${getActiveCards().length} cards from Sheet Editor.`);
     await hydrateProjectImages(gen);
   });
