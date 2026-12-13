@@ -10226,3 +10226,219 @@ details.sec > summary {
   border-color: rgba(255, 138, 76, 0.85);
   color: #fff;
 }
+
+/* Light Mode & UI Theme Toggle */
+.topbar-actions > button.ui-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--ctrl-h);
+  min-height: var(--ctrl-h);
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ui-theme-toggle .icon {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 640px) {
+  .topbar-actions > button.ui-theme-toggle {
+    display: inline-flex;
+    width: var(--icon-btn-h);
+    min-width: var(--icon-btn-h);
+    padding: 0;
+    justify-content: center;
+  }
+
+  .topbar-actions > button.ui-theme-toggle .theme-toggle-label {
+    display: none;
+  }
+}
+
+:root[data-ui-theme="light"] body {
+  background:
+    radial-gradient(circle at 82% 12%, rgba(224, 77, 47, 0.08), transparent 24rem),
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px),
+    var(--bg);
+  background-size: auto, 26px 26px, 26px 26px, auto;
+}
+
+:root[data-ui-theme="light"] .topbar {
+  background: var(--glass-bar);
+  border-bottom-color: var(--line);
+}
+
+:root[data-ui-theme="light"] .brand-badge {
+  color: var(--accent-ink);
+  border-color: var(--ink);
+  box-shadow: 4px 4px 0 rgba(27, 24, 21, 0.22);
+}
+
+:root[data-ui-theme="light"] .nav-tabs {
+  background: var(--surface-1);
+  border-color: var(--line);
+}
+
+:root[data-ui-theme="light"] .nav-tab:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .nav-tab.active {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: transparent;
+  box-shadow: 0 2px 8px rgba(224, 77, 47, 0.28);
+}
+
+:root[data-ui-theme="light"] .panel,
+:root[data-ui-theme="light"] .tool-rail,
+:root[data-ui-theme="light"] .sidebar-drawer,
+:root[data-ui-theme="light"] .inspector-panel,
+:root[data-ui-theme="light"] .canvas-toolbar,
+:root[data-ui-theme="light"] .canvas-subbar,
+:root[data-ui-theme="light"] .mobile-view-toggle,
+:root[data-ui-theme="light"] .lk-search-panel,
+:root[data-ui-theme="light"] .ts-nav,
+:root[data-ui-theme="light"] .ts-inspector {
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+:root[data-ui-theme="light"] .action-menu .menu-panel,
+:root[data-ui-theme="light"] .mobile-nav .menu-panel,
+:root[data-ui-theme="light"] .card-menu .menu-panel,
+:root[data-ui-theme="light"] .ctrl-search-results,
+:root[data-ui-theme="light"] .history-toast,
+:root[data-ui-theme="light"] .pvbox,
+:root[data-ui-theme="light"] .modal-box,
+:root[data-ui-theme="light"] .data-dialog-card,
+:root[data-ui-theme="light"] .svg-code-dialog-card {
+  background: var(--panel-elevated);
+  border-color: var(--line);
+  color: var(--ink);
+  box-shadow: var(--elevated-shadow);
+}
+
+:root[data-ui-theme="light"] #pv,
+:root[data-ui-theme="light"] .pv-modal,
+:root[data-ui-theme="light"] .modal-backdrop {
+  background: var(--scrim);
+}
+
+:root[data-ui-theme="light"] .pvbar,
+:root[data-ui-theme="light"] .pv-editor-top,
+:root[data-ui-theme="light"] .inspector-header,
+:root[data-ui-theme="light"] .contextual-header {
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+:root[data-ui-theme="light"] .canvas-desk {
+  background-color: var(--canvas-well);
+  background-image:
+    radial-gradient(circle at 50% 25%, rgba(255, 255, 255, 0.35), transparent 68%),
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+}
+
+:root[data-ui-theme="light"] .canvas-desk #sheets .sheet {
+  border-color: var(--line-strong);
+}
+
+:root[data-ui-theme="light"] .dropzone,
+:root[data-ui-theme="light"] .stage-card,
+:root[data-ui-theme="light"] .saved-theme-item,
+:root[data-ui-theme="light"] .adj,
+:root[data-ui-theme="light"] .lk-result-card,
+:root[data-ui-theme="light"] .ts-theme-card,
+:root[data-ui-theme="light"] .save-row,
+:root[data-ui-theme="light"] .card-item,
+:root[data-ui-theme="light"] .rail-btn.is-active,
+:root[data-ui-theme="light"] .rail-btn[aria-selected="true"] {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+:root[data-ui-theme="light"] .preview-card-box,
+:root[data-ui-theme="light"] .stage-thumb,
+:root[data-ui-theme="light"] .box-3d-stage,
+:root[data-ui-theme="light"] .studio-preview {
+  background: var(--surface-1);
+  border-color: var(--line);
+}
+
+:root[data-ui-theme="light"] input[type="text"],
+:root[data-ui-theme="light"] input[type="url"],
+:root[data-ui-theme="light"] input[type="number"],
+:root[data-ui-theme="light"] input[type="search"],
+:root[data-ui-theme="light"] select,
+:root[data-ui-theme="light"] textarea {
+  background: var(--input-bg);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+:root[data-ui-theme="light"] button.g,
+:root[data-ui-theme="light"] .btn.g,
+:root[data-ui-theme="light"] .tool-tile,
+:root[data-ui-theme="light"] .action-menu > summary {
+  background: var(--panel-elevated);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+:root[data-ui-theme="light"] button.g:hover,
+:root[data-ui-theme="light"] .btn.g:hover,
+:root[data-ui-theme="light"] .tool-tile:hover,
+:root[data-ui-theme="light"] .action-menu > summary:hover {
+  background: var(--surface-1);
+  border-color: var(--line-strong);
+}
+
+:root[data-ui-theme="light"] button.accent,
+:root[data-ui-theme="light"] .btn.accent {
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+
+:root[data-ui-theme="light"] button.danger,
+:root[data-ui-theme="light"] .btn.danger {
+  color: #a51f33;
+  border-color: rgba(201, 52, 74, 0.35);
+}
+
+:root[data-ui-theme="light"] button.danger:hover:not(:disabled),
+:root[data-ui-theme="light"] .btn.danger:hover:not(:disabled) {
+  color: #ffffff;
+}
+
+:root[data-ui-theme="light"] .pv-tab[aria-selected="true"],
+:root[data-ui-theme="light"] .data-tab.is-active,
+:root[data-ui-theme="light"] .lk-mode-pill.is-active {
+  background: var(--panel-elevated);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+:root[data-ui-theme="light"] .app-update-pill {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: #b43218;
+}
+
+:root[data-ui-theme="light"] .app-update-pill:hover {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+:root[data-ui-theme="light"] .save-row-meta code,
+:root[data-ui-theme="light"] code {
+  background: var(--surface-1);
+  color: var(--ink);
+}

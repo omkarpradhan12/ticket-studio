@@ -1,4 +1,5 @@
 import { initAppUpdateBadge } from "./app-updates.mjs?v=phase12c-fix3";
+import { initUiTheme } from "./ui-theme.mjs?v=phase12c-fix3";
 
 const PATHS = Object.freeze({
   undo: '<path d="M3 7v6h6"/><path d="M21 18a9 9 0 0 0-15-6L3 13"/>',
@@ -63,6 +64,7 @@ export function hydrateIcons(root = document) {
     slot.setAttribute("aria-hidden", "true");
   }
   if (typeof document !== "undefined" && root === document) {
+    initUiTheme(document);
     initAppUpdateBadge(document);
   }
 }

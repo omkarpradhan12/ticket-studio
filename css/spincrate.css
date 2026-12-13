@@ -1974,3 +1974,66 @@
     width: 100%;
   }
 }
+
+/* Light Mode — Warm Daylight Record Shop */
+:root[data-ui-theme="light"] .sc-toolbar,
+:root[data-ui-theme="light"] .sc-reveal-panel,
+:root[data-ui-theme="light"] .sc-album-drawer,
+:root[data-ui-theme="light"] .sc-transport,
+:root[data-ui-theme="light"] .sc-modal-card {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-collection-pane {
+  background: radial-gradient(circle at 28% 35%, #f6f2eb 0%, #e7e0d4 75%, #dbd3c6 100%);
+}
+
+:root[data-ui-theme="light"] .sc-pane-hint {
+  color: var(--ink-secondary);
+}
+
+:root[data-ui-theme="light"] .sc-seg,
+:root[data-ui-theme="light"] .sc-topbar-meta,
+:root[data-ui-theme="light"] .sc-search-box,
+:root[data-ui-theme="light"] .sc-artist-popover,
+:root[data-ui-theme="light"] .sc-modal-tabs,
+:root[data-ui-theme="light"] .sc-manage-row,
+:root[data-ui-theme="light"] .sc-album-track-row {
+  background: var(--surface-1);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-seg button.is-active,
+:root[data-ui-theme="light"] .sc-modal-tabs button.is-active {
+  background: var(--panel-elevated);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(24, 20, 15, 0.1);
+}
+
+:root[data-ui-theme="light"] .sc-search-box input,
+:root[data-ui-theme="light"] .sc-inline-fld select,
+:root[data-ui-theme="light"] .sc-manage-search,
+:root[data-ui-theme="light"] .sc-modal-body input,
+:root[data-ui-theme="light"] .sc-modal-body select,
+:root[data-ui-theme="light"] .sc-modal-body textarea {
+  background: var(--input-bg);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-crate-divider {
+  background: linear-gradient(90deg, #e2d8ca 0%, #eee7dc 48%, #d7ccbc 100%);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-crate-divider::after {
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .sc-modal {
+  background: var(--scrim);
+}

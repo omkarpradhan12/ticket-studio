@@ -1910,3 +1910,129 @@
     box-shadow: none !important;
   }
 }
+
+/* Light Mode — Warm Archival Binder Studio */
+:root[data-ui-theme="light"] .mc-page {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .mc-topbar,
+:root[data-ui-theme="light"] .mc-toolbar,
+:root[data-ui-theme="light"] .mc-drawer,
+:root[data-ui-theme="light"] .mc-drawer-head,
+:root[data-ui-theme="light"] .mc-print-modal-head,
+:root[data-ui-theme="light"] .mc-print-modal-foot {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .mc-sep {
+  color: var(--line-strong);
+}
+
+:root[data-ui-theme="light"] .mc-view-switch,
+:root[data-ui-theme="light"] .mc-tabs,
+:root[data-ui-theme="light"] .mc-col-select,
+:root[data-ui-theme="light"] .mc-collection-search-wrap {
+  background: var(--surface-1);
+  border-color: var(--line);
+}
+
+:root[data-ui-theme="light"] .mc-view-tab.is-active,
+:root[data-ui-theme="light"] .mc-tabs button[aria-selected="true"] {
+  background: var(--panel-elevated);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(24, 20, 15, 0.1);
+}
+
+:root[data-ui-theme="light"] .mc-btn {
+  background: var(--panel-elevated);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .mc-btn:hover:not(:disabled) {
+  background: var(--surface-1);
+  border-color: var(--line-strong);
+}
+
+:root[data-ui-theme="light"] .mc-btn-ghost {
+  background: transparent;
+  border-color: var(--line);
+}
+
+:root[data-ui-theme="light"] .mc-btn-save {
+  background: rgba(185, 124, 16, 0.14);
+  border-color: rgba(185, 124, 16, 0.45);
+  color: #8b5904;
+}
+
+:root[data-ui-theme="light"] .mc-dirty-badge {
+  border-color: rgba(185, 124, 16, 0.48);
+  background: rgba(185, 124, 16, 0.14);
+  color: #8b5904;
+}
+
+:root[data-ui-theme="light"] .mc-stage {
+  background: radial-gradient(circle at 50% 24%, #faf8f4 0%, #e5dfd5 76%);
+}
+
+:root[data-ui-theme="light"] .mc-nav-arrow {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .mc-nav-arrow:hover {
+  background: #ffffff;
+}
+
+:root[data-ui-theme="light"] .mc-card-frame,
+:root[data-ui-theme="light"] .mc-collection-card {
+  box-shadow: 0 18px 40px rgba(24, 20, 15, 0.18), 0 0 0 1px rgba(24, 20, 15, 0.08);
+  background: var(--panel-elevated);
+}
+
+:root[data-ui-theme="light"] .mc-collection-card {
+  border-color: var(--line);
+}
+
+:root[data-ui-theme="light"] .mc-drawer-body input[type="text"],
+:root[data-ui-theme="light"] .mc-drawer-body input[type="url"],
+:root[data-ui-theme="light"] .mc-drawer-body input[type="number"],
+:root[data-ui-theme="light"] .mc-drawer-body input[type="search"],
+:root[data-ui-theme="light"] .mc-drawer-body select,
+:root[data-ui-theme="light"] .mc-drawer-body textarea,
+:root[data-ui-theme="light"] .mc-collection-search-wrap input,
+:root[data-ui-theme="light"] .mc-col-select {
+  background: var(--input-bg);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .mc-subsec,
+:root[data-ui-theme="light"] .mc-card-meta-bar,
+:root[data-ui-theme="light"] .mc-export-popover,
+:root[data-ui-theme="light"] .mc-print-modal {
+  background: var(--panel-elevated);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+:root[data-ui-theme="light"] .mc-modal-backdrop {
+  background: var(--scrim);
+}
+
+:root[data-ui-theme="light"] .mc-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+:root[data-ui-theme="light"] .mc-theme-toggle svg,
+.mc-theme-toggle svg {
+  width: 14px;
+  height: 14px;
+}
