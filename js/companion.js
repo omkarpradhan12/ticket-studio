@@ -4,9 +4,9 @@ import { CORNER_HARDWARE_OPTIONS } from "./corners.mjs?v=phase12c-fix3";
 import { rasterizeSvg, triggerDownload } from "./export.js?v=phase12c-fix3";
 import { FONTCSS } from "./fonts.js?v=phase12c-fix3";
 import { compressImageToCardData, hexToHS, hslToHex, processImageUrl } from "./image-utils.js?v=phase12c-fix3";
-import { PAPER_PATTERNS } from "./paper-patterns.mjs?v=phase12c-fix3";
-import { STAMPS } from "./stamps.mjs?v=phase12c-fix3";
-import { SAMPLE_CARDS, SET0, loadSession } from "./storage.js?v=phase12c-fix3";
+import { PAPER_PATTERNS, isIntermittentPattern } from "./paper-patterns.mjs?v=phase12c-fix3";
+import { STAMPS, resolveStampStyle } from "./stamps.mjs?v=phase12c-fix3";
+import { SAMPLE_CARDS, SET0, loadSession, persistSession } from "./storage.js?v=phase12c-fix3";
 import { renderCard, renderCardBack } from "./svg-engine.js?v=phase12c-fix3";
 import { THEMES, TF, populateThemeSelect } from "./themes.js?v=phase12c-fix3";
 import { CARD_STYLE_OVERRIDE_KEYS, MAX_CARDS_LIMIT } from "./card-styles.mjs?v=phase12c-fix3";
@@ -19,6 +19,7 @@ import {
   ensureCardBorderObject,
   ensureCardExtraStamps,
   normalizeCompanionCard,
+  normalizeHex,
   parseCompanionProject,
   serializeCompanionProject,
   validateCompanionProjectInput
@@ -232,7 +233,7 @@ function syncStyleClipboardButtons() {
 const SECTION_OVERRIDE_KEYS = Object.freeze({
   content: ["photoMounts", "photoFilter", "halftone", "doors", "side", "leftMargin", "admitText", "passText"],
   appearance: ["theme", "palette", "accent", "gradMode", "gradStops", "gradStopOffsets", "gradientAngle", "gradientSpread", "titleFont", "titleScale", "subFont", "subScale", "centerTitle", "yearBadge", "yearBadgeWashed"],
-  decoration: ["border", "borderStyle", "cornerHardware", "paperPattern", "paperPatternOpacity", "grain", "edgeWear", "scuffs", "scuffRotation", "tearStyle", "tearNotches", "sk", "stx", "stampYear", "stampStyle", "stampColor", "stampAuto", "stampSize", "stampWear", "stampPos", "stamp2", "stamp2Pos", "extraStamps", "tape"],
+  decoration: ["border", "borderStyle", "cornerHardware", "paperPattern", "paperPatternOpacity", "paperPatternScale", "paperPatternColorMode", "paperPatternColor", "paperPatternSeed", "grain", "edgeWear", "scuffs", "scuffRotation", "tearStyle", "tearNotches", "sk", "stx", "stampYear", "stampStyle", "stampColor", "stampAuto", "stampSize", "stampWear", "stampPos", "stamp2", "stamp2Pos", "extraStamps", "tape"],
   production: ["nfc", "nfcStyle", "nfcWithYt", "nfcScale", "punchHole", "vcBadge"]
 });
 
@@ -400,7 +401,69 @@ function companionIdbOp(mode, fn) {
   });
 }
 
-async function persistLocalCompanionState() {
+const COMPANION_SYNC_CHANNEL = "ticket-studio-sync";
+const COMPANION_SYNC_TS_KEY = "ticketStudioCompanionSyncTs";
+let sheetSyncChannel = null;
+try {
+  if (typeof BroadcastChannel !== "undefined") {
+    sheetSyncChannel = new BroadcastChannel(COMPANION_SYNC_CHANNEL);
+  }
+} catch {
+  sheetSyncChannel = null;
+}
+
+function cloneCardsForSheet(cards = []) {
+  return cards.map(c => {
+    try {
+      return typeof structuredClone === "function" ? structuredClone(c) : JSON.parse(JSON.stringify(c));
+    } catch {
+      return { ...c };
+    }
+  });
+}
+
+async function pushCompanionStateToSheet({ force = false, quiet = true } = {}) {
+  if (isNativeCapacitor() || window.location?.protocol === "file:") return false;
+  if (!force && state.sourceLabel !== "Sheet Editor") return false;
+  try {
+    const prev = await loadSession().catch(() => null);
+    const cards = cloneCardsForSheet(getActiveCards());
+    if (!cards.length) return false;
+    const prevSettings = prev?.settings && typeof prev.settings === "object" ? prev.settings : {};
+    const nextSettings = {
+      ...SET0,
+      ...prevSettings,
+      ...(state.project.settings || {}),
+      sheetTitle: String(state.project.name || prevSettings.sheetTitle || SET0.sheetTitle)
+    };
+    const result = await persistSession({
+      v: 1,
+      count: cards.length,
+      settings: nextSettings,
+      cards
+    });
+    const ts = Date.now();
+    try {
+      localStorage.setItem(COMPANION_SYNC_TS_KEY, String(ts));
+    } catch {}
+    try {
+      sheetSyncChannel?.postMessage({ type: "sheet-updated", from: "companion", ts });
+    } catch {}
+    if (force) {
+      state.sourceLabel = "Sheet Editor";
+      setDirty(false);
+    }
+    if (!quiet) {
+      setStatus(`Synced ${cards.length} card${cards.length === 1 ? "" : "s"} to Sheet Editor (${result}).`);
+    }
+    return true;
+  } catch {
+    if (!quiet) setStatus("Could not sync changes to Sheet Editor.");
+    return false;
+  }
+}
+
+async function persistLocalCompanionState({ syncSheet = true } = {}) {
   const payload = {
     project: state.project,
     activeIndex: state.activeIndex,
@@ -425,6 +488,9 @@ async function persistLocalCompanionState() {
     } catch {
       // Ignore quota overflow
     }
+  }
+  if (syncSheet && state.sourceLabel === "Sheet Editor") {
+    await pushCompanionStateToSheet({ force: false, quiet: true });
   }
 }
 
@@ -1166,7 +1232,7 @@ function renderStage({ structural = true, moveDir = 0, resetTrack = false, refre
           const backDoc = buildSingleCardSvg({
             card: cItem,
             cardIndex: cIdx,
-            settings: { ...settings, cardBack: true },
+            settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
             side: "back",
             includeBleed: false,
             fontCss: FONTCSS,
@@ -1843,6 +1909,72 @@ function renderExtraStampsEditor() {
   });
 }
 
+const COMPANION_COLOR_SWATCHES = Object.freeze([
+  ["#d9322f", "Crimson"],
+  ["#ff5a36", "Ember"],
+  ["#eab308", "Gold"],
+  ["#10b981", "Emerald"],
+  ["#06b6d4", "Cyan"],
+  ["#3b82f6", "Cobalt"],
+  ["#a855f7", "Violet"],
+  ["#18181b", "Ink Black"]
+]);
+
+function syncCompanionSwatchGroup(containerId, modeOrCustom, hexValue) {
+  const wrap = $(containerId);
+  if (!wrap) return;
+  const isCustom = modeOrCustom === true || modeOrCustom === "custom";
+  const isRainbow = modeOrCustom === "rainbow";
+  const cleanHex = normalizeHex(hexValue, "").toLowerCase();
+  wrap.querySelectorAll(".mc-wash-swatch").forEach(btn => {
+    const special = btn.dataset.washSpecial || "";
+    const act = special === "rainbow"
+      ? isRainbow
+      : (Boolean(isCustom) && String(btn.dataset.washHex || "").toLowerCase() === cleanHex);
+    btn.classList.toggle("is-active", act);
+    btn.setAttribute("aria-pressed", String(act));
+  });
+  const resetBtn = wrap.querySelector(".wash-match-btn");
+  if (resetBtn) {
+    const isResetActive = !isCustom && !isRainbow;
+    resetBtn.classList.toggle("is-active", isResetActive);
+    resetBtn.setAttribute("aria-pressed", String(isResetActive));
+  }
+}
+
+function mountCompanionSwatchGroup(containerId, { resetLabel = "Auto", resetTitle = "Use automatic colour", onPick, onRainbow, onReset }) {
+  const swWrap = $(containerId);
+  if (!swWrap || swWrap.childElementCount) return;
+  for (const [hex, label] of COMPANION_COLOR_SWATCHES) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "mc-wash-swatch";
+    b.dataset.washHex = hex;
+    b.style.background = hex;
+    b.title = `${label} (${hex})`;
+    b.setAttribute("aria-label", `Use ${label} colour`);
+    b.addEventListener("click", () => onPick(hex, label));
+    swWrap.append(b);
+  }
+  if (typeof onRainbow === "function") {
+    const rb = document.createElement("button");
+    rb.type = "button";
+    rb.className = "mc-wash-swatch wash-swatch-rainbow";
+    rb.dataset.washSpecial = "rainbow";
+    rb.title = "Use Rainbow colours";
+    rb.setAttribute("aria-label", "Use Rainbow pattern colours");
+    rb.addEventListener("click", () => onRainbow());
+    swWrap.append(rb);
+  }
+  const mb = document.createElement("button");
+  mb.type = "button";
+  mb.className = "mc-btn mc-btn-xs wash-match-btn";
+  mb.textContent = resetLabel;
+  mb.title = resetTitle;
+  mb.addEventListener("click", () => onReset());
+  swWrap.append(mb);
+}
+
 function syncEditorInputs() {
   const { card, index } = getActiveCard();
   if (!card) return;
@@ -1866,6 +1998,15 @@ function syncEditorInputs() {
   $("mc-in-email").value = card.email || "";
   $("mc-in-qr").value = card.qrText || "";
   $("mc-in-address").value = card.address || "";
+  if ($("mc-lbl-qr")) {
+    $("mc-lbl-qr").textContent = isVisiting
+      ? "QR Link / Text"
+      : (settings.cardBack ? "QR Code Link (Card Back)" : "QR Code Link (Card Front)");
+  }
+  if ($("mc-in-qr")) {
+    $("mc-in-qr").placeholder = isVisiting ? "https://..." : "https://… (Spotify / YT Music / link)";
+  }
+  if ($("mc-qr-clear")) $("mc-qr-clear").disabled = !String(card.qrText || "").trim();
 
   $("mc-in-zm").value = String(card.zm || 1);
   $("mc-val-zm").textContent = `${Number(card.zm || 1).toFixed(2)}×`;
@@ -1916,10 +2057,28 @@ function syncEditorInputs() {
   $("mc-val-bwear").textContent = String(b.wear ?? 0);
   $("mc-in-border-inner").checked = Boolean(b.inner);
   $("mc-in-corner-hw").value = card.cornerHardware || settings.cornerHardware || "none";
-  $("mc-in-paper-pat").value = card.paperPattern || settings.paperPattern || "none";
+  const effPat = card.paperPattern || settings.paperPattern || "none";
+  $("mc-in-paper-pat").value = effPat;
   const ppOp = card.paperPatternOpacity ?? settings.paperPatternOpacity ?? 24;
   $("mc-in-paper-op").value = String(ppOp);
   $("mc-val-ppop").textContent = String(ppOp);
+  const ppScale = Math.max(50, Math.min(250, Number(card.paperPatternScale ?? settings.paperPatternScale ?? 100) || 100));
+  if ($("mc-in-paper-scale")) $("mc-in-paper-scale").value = String(ppScale);
+  if ($("mc-val-ppscale")) $("mc-val-ppscale").textContent = String(Math.round(ppScale));
+  const ppColorMode = card.paperPatternColorMode || settings.paperPatternColorMode || "auto";
+  const ppColor = normalizeHex(card.paperPatternColor || settings.paperPatternColor, "#ff5a36");
+  if ($("mc-in-paper-color-mode")) $("mc-in-paper-color-mode").value = ppColorMode;
+  if ($("mc-in-paper-color")) $("mc-in-paper-color").value = ppColor;
+  if ($("mc-in-paper-hex") && document.activeElement !== $("mc-in-paper-hex")) {
+    $("mc-in-paper-hex").value = ppColor;
+  }
+  syncCompanionSwatchGroup("mc-paper-swatches", ppColorMode, ppColor);
+  const sheetSeed = Math.max(1, Math.round(Number(settings.paperPatternSeed) || 101));
+  const hasCustomSeed = Number.isFinite(Number(card.paperPatternSeed)) && Number(card.paperPatternSeed) > 0;
+  const effSeed = hasCustomSeed ? Math.round(Number(card.paperPatternSeed)) : sheetSeed;
+  if ($("mc-paper-seed-wrap")) $("mc-paper-seed-wrap").hidden = !isIntermittentPattern(effPat);
+  if ($("mc-paper-seed-val")) $("mc-paper-seed-val").textContent = hasCustomSeed ? `Card #${effSeed}` : `Shared #${effSeed}`;
+  if ($("mc-paper-seed-reset")) $("mc-paper-seed-reset").hidden = !hasCustomSeed;
   const grainVal = card.grain ?? settings.grain ?? 0;
   $("mc-in-grain").value = String(grainVal);
   if ($("mc-val-grain")) $("mc-val-grain").textContent = String(grainVal);
@@ -1934,7 +2093,21 @@ function syncEditorInputs() {
   $("mc-in-stamp-shape").value = card.sk || settings.stampShape || "round";
   $("mc-in-stamp-text").value = card.stx ?? settings.stamp ?? "Soul Fuel";
   $("mc-in-stamp-year").value = card.stampYear ?? settings.stampYear ?? "2026";
-  $("mc-in-stamp-fill").value = card.stampStyle?.fillMode || settings.stampStyle?.fillMode || "ink";
+  const resolvedStamp = resolveStampStyle(settings, card);
+  const effFill = card.stampStyle?.fillMode || settings.stampStyle?.fillMode || "ink";
+  $("mc-in-stamp-fill").value = effFill === "outline" ? "ink" : effFill;
+  const effWashLevel = card.stampStyle?.washLevel ?? resolvedStamp.washLevel ?? 14;
+  const effWashMode = card.stampStyle?.washColorMode || resolvedStamp.washColorMode || "same";
+  const effWashColor = normalizeHex(card.stampStyle?.washColor || resolvedStamp.washColor, "#d9322f");
+  if ($("mc-stamp-wash-controls")) $("mc-stamp-wash-controls").hidden = effFill !== "tinted";
+  if ($("mc-in-stamp-wash-level")) $("mc-in-stamp-wash-level").value = String(effWashLevel);
+  if ($("mc-val-stwl")) $("mc-val-stwl").textContent = String(Math.round(effWashLevel));
+  if ($("mc-in-stamp-wash-mode")) $("mc-in-stamp-wash-mode").value = effWashMode;
+  if ($("mc-in-stamp-wash-color")) $("mc-in-stamp-wash-color").value = effWashColor;
+  if ($("mc-in-stamp-wash-hex") && document.activeElement !== $("mc-in-stamp-wash-hex")) {
+    $("mc-in-stamp-wash-hex").value = effWashColor;
+  }
+  syncCompanionSwatchGroup("mc-stamp-wash-swatches", effWashMode === "custom", effWashColor);
   const stSz = card.stampSize ?? settings.stampSize ?? 100;
   $("mc-in-stamp-size").value = String(stSz);
   $("mc-val-stsz").textContent = String(stSz);
@@ -1980,7 +2153,7 @@ async function exportSinglePng(mode = "save") {
   const doc = buildSingleCardSvg({
     card,
     cardIndex: index,
-    settings: { ...state.project.settings, ...(side === "back" ? { cardBack: true } : {}) },
+    settings: { ...state.project.settings, ...(side === "back" ? { cardBack: true, qrBackAllowed: Boolean(state.project.settings?.cardBack) } : {}) },
     side,
     includeBleed: state.includeBleed,
     fontCss: FONTCSS,
@@ -2011,7 +2184,7 @@ async function exportSingleSvg() {
   const doc = buildSingleCardSvg({
     card,
     cardIndex: index,
-    settings: { ...state.project.settings, ...(side === "back" ? { cardBack: true } : {}) },
+    settings: { ...state.project.settings, ...(side === "back" ? { cardBack: true, qrBackAllowed: Boolean(state.project.settings?.cardBack) } : {}) },
     side,
     includeBleed: state.includeBleed,
     fontCss: FONTCSS,
@@ -2037,7 +2210,7 @@ async function exportSinglePdf() {
   const firstDoc = buildSingleCardSvg({
     card,
     cardIndex: index,
-    settings: { ...settings, cardBack: true },
+    settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
     side: sides[0],
     includeBleed: state.includeBleed,
     fontCss: FONTCSS,
@@ -2053,7 +2226,7 @@ async function exportSinglePdf() {
     const d = s === 0 ? firstDoc : buildSingleCardSvg({
       card,
       cardIndex: index,
-      settings: { ...settings, cardBack: true },
+      settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
       side: sides[s],
       includeBleed: state.includeBleed,
       fontCss: FONTCSS,
@@ -2098,7 +2271,7 @@ function getPrintPlanItems(scope = "active", sidesMode = "both") {
       const doc = buildSingleCardSvg({
         card,
         cardIndex: idx,
-        settings: { ...settings, cardBack: true },
+        settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
         side,
         includeBleed: state.includeBleed,
         fontCss: FONTCSS,
@@ -2217,7 +2390,7 @@ async function exportBatchPdf(indices = getBatchTargetIndices(), sidesMode = "au
       docs.push(buildSingleCardSvg({
         card,
         cardIndex: idx,
-        settings: { ...settings, cardBack: true },
+        settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
         side,
         includeBleed: state.includeBleed,
         fontCss: FONTCSS,
@@ -2325,7 +2498,7 @@ function printSingleCard() {
   sheet.innerHTML = sides.map(side => buildSingleCardSvg({
     card,
     cardIndex: index,
-    settings: { ...settings, cardBack: true },
+    settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
     side,
     includeBleed: state.includeBleed,
     fontCss: FONTCSS,
@@ -2344,6 +2517,9 @@ function bindEvents() {
   if (isMobileRuntime && $("mc-sync-sheet")) {
     $("mc-sync-sheet").hidden = true;
   }
+  if (isMobileRuntime && $("mc-push-sheet")) {
+    $("mc-push-sheet").hidden = true;
+  }
 
   $("mc-sync-sheet")?.addEventListener("click", async () => {
     hideAlertBanner();
@@ -2353,9 +2529,18 @@ function bindEvents() {
     renderStage({ structural: true, resetTrack: true });
     if (!$("mc-editor")?.hidden) syncEditorInputs();
     history.initialize(captureHistorySnapshot());
-    await persistLocalCompanionState();
+    await persistLocalCompanionState({ syncSheet: false });
     setStatus(`Loaded ${getActiveCards().length} cards from Sheet Editor.`);
     await hydrateProjectImages(gen);
+  });
+
+  $("mc-push-sheet")?.addEventListener("click", async () => {
+    hideAlertBanner();
+    const ok = await pushCompanionStateToSheet({ force: true, quiet: false });
+    if (ok) {
+      renderStage({ structural: false });
+      await persistLocalCompanionState({ syncSheet: false });
+    }
   });
   const shareSupported = Boolean(
     (isNativeCapacitor() && window.Capacitor?.Plugins?.Share) ||
@@ -3132,6 +3317,38 @@ function bindEvents() {
     }
   });
 
+  const applyQrFromInput = (clear = false) => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    const input = $("mc-in-qr");
+    const clean = clear ? "" : String(input?.value || "").trim();
+    if (!clear && !clean) {
+      setStatus("Paste a link first, then tap Generate QR.");
+      input?.focus();
+      return;
+    }
+    history.endCoalescing();
+    card.qrText = clean;
+    if (input) input.value = clean;
+    const settings = state.project.settings || {};
+    const isVisiting = computeCompanionCardLayout(settings).isVisiting || card.kind === "visiting";
+    const hasBacks = !isVisiting && Boolean(settings.cardBack);
+    state.flipped = clean ? hasBacks : false;
+    if (state.viewMode === "binder") state.binderFlipAll = Boolean(clean && hasBacks);
+    syncEditorInputs();
+    commitEdit(clean ? "Generate card QR" : "Clear card QR");
+    if ($("mc-card-3d")) $("mc-card-3d").dataset.flipped = String(state.flipped);
+    setStatus(!clean ? "Removed QR code from card." : (hasBacks ? "QR code generated on Card Back." : "QR code generated on Card Front."));
+  };
+  $("mc-qr-generate")?.addEventListener("click", () => applyQrFromInput(false));
+  $("mc-qr-clear")?.addEventListener("click", () => applyQrFromInput(true));
+  $("mc-in-qr")?.addEventListener("keydown", e => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      applyQrFromInput(false);
+    }
+  });
+
   bindVal("mc-in-doors", (c, el) => { c.doors = el.value; });
   bindVal("mc-in-side", (c, el) => { c.side = el.value; });
   bindVal("mc-in-admit", (c, el) => { c.admitText = el.value; });
@@ -3193,8 +3410,95 @@ function bindEvents() {
   bindVal("mc-in-border-wear", (c, el) => mutateBorder(c, b => { b.wear = Number(el.value); $("mc-val-bwear").textContent = el.value; }));
   bindChange("mc-in-border-inner", (c, el) => mutateBorder(c, b => { b.inner = Boolean(el.checked); }));
   bindChange("mc-in-corner-hw", (c, el) => { c.cornerHardware = el.value; });
-  bindChange("mc-in-paper-pat", (c, el) => { c.paperPattern = el.value; });
+  bindChange("mc-in-paper-pat", (c, el) => { c.paperPattern = el.value; syncEditorInputs(); });
   bindVal("mc-in-paper-op", (c, el) => { c.paperPatternOpacity = Number(el.value); $("mc-val-ppop").textContent = el.value; });
+  bindVal("mc-in-paper-scale", (c, el) => {
+    c.paperPatternScale = Number(el.value) || 100;
+    if ($("mc-val-ppscale")) $("mc-val-ppscale").textContent = String(c.paperPatternScale);
+  });
+  bindChange("mc-in-paper-color-mode", (c, el) => { c.paperPatternColorMode = el.value; syncEditorInputs(); });
+  bindVal("mc-in-paper-color", (c, el) => {
+    c.paperPatternColorMode = "custom";
+    c.paperPatternColor = el.value;
+    if ($("mc-in-paper-color-mode")) $("mc-in-paper-color-mode").value = "custom";
+    if ($("mc-in-paper-hex")) $("mc-in-paper-hex").value = el.value.toLowerCase();
+    syncEditorInputs();
+  });
+  $("mc-in-paper-hex")?.addEventListener("input", e => {
+    const clean = normalizeHex(e.target.value, "");
+    if (!clean) return;
+    const { card } = getActiveCard();
+    if (!card) return;
+    card.paperPatternColorMode = "custom";
+    card.paperPatternColor = clean;
+    if ($("mc-in-paper-color")) $("mc-in-paper-color").value = clean;
+    if ($("mc-in-paper-color-mode")) $("mc-in-paper-color-mode").value = "custom";
+    syncEditorInputs();
+    commitEdit("Change pattern colour", "mc-in-paper-hex");
+  });
+  const nextCompanionPatternSeed = cur => {
+    let n = 101;
+    for (let i = 0; i < 8; i++) {
+      n = 1000 + Math.floor(Math.random() * 9000);
+      if (n !== Number(cur)) break;
+    }
+    return n;
+  };
+  mountCompanionSwatchGroup("mc-paper-swatches", {
+    resetLabel: "Auto",
+    resetTitle: "Use auto-contrast pattern colour",
+    onPick: (hex, label) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      card.paperPatternColorMode = "custom";
+      card.paperPatternColor = hex;
+      syncEditorInputs();
+      commitEdit(`Set pattern colour ${label}`);
+    },
+    onRainbow: () => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      card.paperPatternColorMode = "rainbow";
+      syncEditorInputs();
+      commitEdit("Set pattern colour to rainbow");
+    },
+    onReset: () => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      card.paperPatternColorMode = "auto";
+      syncEditorInputs();
+      commitEdit("Reset pattern colour to auto");
+    }
+  });
+  $("mc-paper-seed-btn")?.addEventListener("click", () => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    history.endCoalescing();
+    card.paperPatternSeed = nextCompanionPatternSeed(card.paperPatternSeed || state.project.settings?.paperPatternSeed || 101);
+    syncEditorInputs();
+    commitEdit("Randomise card pattern layout");
+    setStatus(`Randomised layout seed for this card (#${card.paperPatternSeed}).`);
+  });
+  $("mc-paper-sheet-seed-btn")?.addEventListener("click", () => {
+    history.endCoalescing();
+    state.project.settings = state.project.settings || {};
+    state.project.settings.paperPatternSeed = nextCompanionPatternSeed(state.project.settings.paperPatternSeed || 101);
+    syncEditorInputs();
+    commitEdit("Randomise shared pattern layout");
+    setStatus(`Updated shared pattern layout seed (#${state.project.settings.paperPatternSeed}).`);
+  });
+  $("mc-paper-seed-reset")?.addEventListener("click", () => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    history.endCoalescing();
+    delete card.paperPatternSeed;
+    syncEditorInputs();
+    commitEdit("Use shared pattern seed");
+    setStatus("Restored shared sheet pattern layout.");
+  });
   bindVal("mc-in-grain", (c, el) => { c.grain = Number(el.value); if ($("mc-val-grain")) $("mc-val-grain").textContent = el.value; });
   bindVal("mc-in-edge-wear", (c, el) => { c.edgeWear = Number(el.value); if ($("mc-val-edgewear")) $("mc-val-edgewear").textContent = el.value; });
   bindVal("mc-in-scuffs", (c, el) => { c.scuffs = Number(el.value); if ($("mc-val-scuffs")) $("mc-val-scuffs").textContent = el.value; });
@@ -3206,6 +3510,55 @@ function bindEvents() {
   bindVal("mc-in-stamp-year", (c, el) => { c.stampYear = el.value; });
   bindChange("mc-in-stamp-fill", (c, el) => {
     c.stampStyle = { ...(c.stampStyle || {}), fillMode: el.value };
+    syncEditorInputs();
+  });
+  const mutateCompanionStampWash = (c, patch) => {
+    c.stampStyle = { ...(c.stampStyle || {}), fillMode: c.stampStyle?.fillMode || "tinted", ...patch };
+  };
+  bindVal("mc-in-stamp-wash-level", (c, el) => {
+    mutateCompanionStampWash(c, { washLevel: Number(el.value) || 14 });
+    if ($("mc-val-stwl")) $("mc-val-stwl").textContent = String(Math.round(Number(el.value) || 14));
+  });
+  bindChange("mc-in-stamp-wash-mode", (c, el) => {
+    mutateCompanionStampWash(c, { washColorMode: el.value });
+    syncEditorInputs();
+  });
+  bindVal("mc-in-stamp-wash-color", (c, el) => {
+    mutateCompanionStampWash(c, { washColorMode: "custom", washColor: el.value });
+    if ($("mc-in-stamp-wash-mode")) $("mc-in-stamp-wash-mode").value = "custom";
+    if ($("mc-in-stamp-wash-hex")) $("mc-in-stamp-wash-hex").value = el.value.toLowerCase();
+    syncEditorInputs();
+  });
+  $("mc-in-stamp-wash-hex")?.addEventListener("input", e => {
+    const clean = normalizeHex(e.target.value, "");
+    if (!clean) return;
+    const { card } = getActiveCard();
+    if (!card) return;
+    mutateCompanionStampWash(card, { washColorMode: "custom", washColor: clean });
+    if ($("mc-in-stamp-wash-color")) $("mc-in-stamp-wash-color").value = clean;
+    if ($("mc-in-stamp-wash-mode")) $("mc-in-stamp-wash-mode").value = "custom";
+    syncEditorInputs();
+    commitEdit("Change stamp wash color", "mc-in-stamp-wash-hex");
+  });
+  mountCompanionSwatchGroup("mc-stamp-wash-swatches", {
+    resetLabel: "Match ink",
+    resetTitle: "Match wash colour to stamp ink",
+    onPick: (hex, label) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      mutateCompanionStampWash(card, { washColorMode: "custom", washColor: hex });
+      syncEditorInputs();
+      commitEdit(`Set stamp wash ${label}`);
+    },
+    onReset: () => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      mutateCompanionStampWash(card, { washColorMode: "same" });
+      syncEditorInputs();
+      commitEdit("Match stamp wash to ink");
+    }
   });
   bindVal("mc-in-stamp-size", (c, el) => { c.stampSize = Number(el.value); $("mc-val-stsz").textContent = el.value; });
   bindVal("mc-in-stamp-wear", (c, el) => { c.stampWear = Number(el.value); $("mc-val-stw").textContent = el.value; });
@@ -3277,6 +3630,7 @@ function bindEvents() {
   // Back / Size / Reset
   $("mc-in-cardback")?.addEventListener("change", e => {
     state.project.settings.cardBack = Boolean(e.target.checked);
+    syncEditorInputs();
     commitEdit();
   });
   bindChange("mc-in-nfc", (c, el) => { c.nfc = Boolean(el.checked); });

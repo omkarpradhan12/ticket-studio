@@ -7,12 +7,139 @@ import { BORDER_STYLES, renderBorder } from "../js/borders.mjs";
 import { clearCardStylingRecord, hasCustomCardStyling, sanitizeCardStyleOverrides } from "../js/card-styles.mjs";
 import { CORNER_HARDWARE_OPTIONS } from "../js/corners.mjs";
 import { sanitizeExtraStamps } from "../js/stamps.mjs";
+import { computeLayout, renderCard, renderCardBack } from "../js/svg-engine.js";
 
-// 1. QR matrix structure and SVG generation
+// 1. QR matrix structure, ISO format/data round-trip decoding, and SVG generation
 {
+  const decodeAndVerifyQr = (text) => {
+    const mat = encodeQrMatrix(text);
+    const n = mat.length;
+    const version = (n - 17) / 4;
+    // Check no unassigned modules
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        assert.ok(mat[r][c] === 0 || mat[r][c] === 1, `unassigned cell (${r},${c})=${mat[r][c]}`);
+      }
+    }
+    // Check Dark Module (4*V + 9, 8) === 1
+    assert.equal(mat[4 * version + 9][8], 1, "dark module must be 1");
+    // Read both format strips per ISO/IEC 18004 Figure 25
+    let fmtA = 0;
+    let fmtB = 0;
+    for (let i = 0; i < 15; i++) {
+      const bitA = i < 6 ? mat[i][8] : (i === 6 ? mat[7][8] : (i === 7 ? mat[8][8] : (i === 8 ? mat[8][7] : mat[8][14 - i])));
+      const bitB = i < 8 ? mat[8][n - 1 - i] : mat[n - 15 + i][8];
+      fmtA |= (bitA << i);
+      fmtB |= (bitB << i);
+    }
+    assert.equal(fmtA, fmtB, "format strips A and B must match");
+    const rawFmt = fmtA ^ 0x5412;
+    const eccLevel = (rawFmt >> 13) & 3;
+    const maskId = (rawFmt >> 10) & 7;
+    assert.equal(eccLevel, 0, "ECC Level M indicator must be 0b00");
+    // Verify BCH(15,5) remainder is 0
+    let chk = rawFmt;
+    for (let b = 14; b >= 10; b--) if ((chk >> b) & 1) chk ^= 0x537 << (b - 10);
+    assert.equal(chk, 0, "format BCH check must be 0");
+
+    // Verify finder, timing, version info, and alignment function reservation when reading data stream
+    const fn = Array.from({ length: n }, () => new Uint8Array(n));
+    const reserveBox = (r0, c0, h, w) => {
+      for (let dr = 0; dr < h; dr++) for (let dc = 0; dc < w; dc++) {
+        const r = r0 + dr, c = c0 + dc;
+        if (r >= 0 && c >= 0 && r < n && c < n) fn[r][c] = 1;
+      }
+    };
+    reserveBox(0, 0, 9, 9);
+    reserveBox(0, n - 8, 9, 8);
+    reserveBox(n - 8, 0, 8, 9);
+    for (let i = 8; i < n - 8; i++) { fn[6][i] = 1; fn[i][6] = 1; }
+    fn[8][8] = 1;
+    fn[4 * version + 9][8] = 1;
+    const alignMap = { 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34], 7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46] };
+    for (const r of alignMap[version] || []) {
+      for (const c of alignMap[version] || []) {
+        if ((r === 6 && c === 6) || (r === 6 && c === n - 7) || (r === n - 7 && c === 6)) continue;
+        reserveBox(r - 2, c - 2, 5, 5);
+      }
+    }
+    if (version >= 7) {
+      reserveBox(0, n - 11, 6, 3);
+      reserveBox(n - 11, 0, 3, 6);
+    }
+    const maskFns = [
+      (r, c) => (r + c) % 2 === 0,
+      r => r % 2 === 0,
+      (_, c) => c % 3 === 0,
+      (r, c) => (r + c) % 3 === 0,
+      (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0,
+      (r, c) => ((r * c) % 2 + (r * c) % 3) === 0,
+      (r, c) => (((r * c) % 2 + (r * c) % 3) % 2) === 0,
+      (r, c) => (((r + c) % 2 + (r * c) % 3) % 2) === 0
+    ];
+    const bits = [];
+    let dir = -1;
+    for (let col = n - 1; col > 0; col -= 2) {
+      if (col === 6) col--;
+      for (let step = 0; step < n; step++) {
+        const row = dir === -1 ? n - 1 - step : step;
+        for (let dx = 0; dx < 2; dx++) {
+          const c = col - dx;
+          if (fn[row][c]) continue;
+          bits.push(maskFns[maskId](row, c) ? (mat[row][c] ^ 1) : mat[row][c]);
+        }
+      }
+      dir = -dir;
+    }
+    // Extract first data block (v1..v9 Byte mode header)
+    const specs = {
+      1: { g1: [1, 16], g2: [0, 0] }, 2: { g1: [1, 28], g2: [0, 0] }, 3: { g1: [1, 44], g2: [0, 0] },
+      4: { g1: [2, 32], g2: [0, 0] }, 5: { g1: [2, 43], g2: [0, 0] }, 6: { g1: [4, 27], g2: [0, 0] },
+      7: { g1: [4, 31], g2: [0, 0] }, 8: { g1: [2, 38], g2: [2, 39] }, 9: { g1: [3, 36], g2: [2, 37] }
+    }[version];
+    const codewords = [];
+    for (let i = 0; i + 8 <= bits.length; i += 8) {
+      let w = 0;
+      for (let k = 0; k < 8; k++) w = (w << 1) | bits[i + k];
+      codewords.push(w);
+    }
+    const blocks = [
+      ...Array.from({ length: specs.g1[0] }, () => []),
+      ...Array.from({ length: specs.g2[0] }, () => [])
+    ];
+    let wi = 0;
+    const maxLen = Math.max(specs.g1[1], specs.g2[1]);
+    for (let i = 0; i < maxLen; i++) {
+      for (let b = 0; b < blocks.length; b++) {
+        const cap = b < specs.g1[0] ? specs.g1[1] : specs.g2[1];
+        if (i < cap) blocks[b].push(codewords[wi++]);
+      }
+    }
+    const stream = blocks.flat();
+    const flatBits = [];
+    for (const w of stream) for (let b = 7; b >= 0; b--) flatBits.push((w >> b) & 1);
+    const readInt = (pos, len) => {
+      let v = 0;
+      for (let i = 0; i < len; i++) v = (v << 1) | flatBits[pos + i];
+      return v;
+    };
+    assert.equal(readInt(0, 4), 0b0100, "mode must be Byte (0100)");
+    const byteLen = readInt(4, 8);
+    const outBytes = new Uint8Array(byteLen);
+    for (let i = 0; i < byteLen; i++) outBytes[i] = readInt(12 + i * 8, 8);
+    assert.equal(new TextDecoder().decode(outBytes), text);
+    return mat;
+  };
+
+  for (const sampleUrl of [
+    "https://northlightsound.co",
+    "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+    "https://music.youtube.com/playlist?list=OLAK5uy_lraLChzzuPSOpqkgOtCFp3zAi-lGJm0vw&si=1p9BjXNF9b29Ls0_&shared=123"
+  ]) {
+    decodeAndVerifyQr(sampleUrl);
+  }
   const mat = encodeQrMatrix("https://northlightsound.co");
   assert.ok(mat.length >= 25 && mat.length <= 41);
-  // Top-left, top-right, bottom-left 7x7 finder centers
   assert.equal(mat[3][3], 1);
   assert.equal(mat[3][mat.length - 4], 1);
   assert.equal(mat[mat.length - 4][3], 1);
@@ -129,6 +256,47 @@ import { sanitizeExtraStamps } from "../js/stamps.mjs";
   assert.equal(xs[0].color, "#123456");
   assert.equal(xs[1].shape, "rect", "invalid extra stamp shape falls back cleanly to rect");
   assert.equal(xs[1].scale, 200, "extra stamp scale clamps to max 200");
+}
+
+// 7. Full-URL QR encoding (Versions 7-9) and adaptive Front/Back QR placement on non-visiting cards
+{
+  const longMusicUrl = "https://music.youtube.com/playlist?list=OLAK5uy_lraLChzzuPSOpqkgOtCFp3zAi-lGJm0vw&si=1p9BjXNF9b29Ls0_&feature=shared_from_ticket_card_studio_long_link_test";
+  const longMat = encodeQrMatrix(longMusicUrl);
+  assert.ok(longMat.length >= 45 && longMat.length <= 53, `expected V7-V9 matrix, got ${longMat.length}`);
+  assert.equal(longMat[3][3], 1);
+  assert.equal(longMat[3][longMat.length - 4], 1);
+  assert.equal(longMat[longMat.length - 4][3], 1);
+
+  const lay = computeLayout("a4", "ticket", "portrait");
+  const sampleCard = { title: "Radiohead", genre: "Alt-Rock", loc: "Oxford", year: "1991", code: "RADI", h: 12, s: 0.7, qrText: longMusicUrl };
+
+  // Fronts only -> QR on Front (replacing NFC badge), NOT on synthetic back
+  const frontOnlyCfg = { lay, one: true, style: "cream", cardBack: false, nfc: true };
+  const frontWithQr = renderCard(sampleCard, 0, frontOnlyCfg);
+  const backSuppressedQr = renderCardBack(0, { ...frontOnlyCfg, cardBack: true, qrBackAllowed: false }, sampleCard);
+  assert.ok(frontWithQr.includes('class="card-qr card-qr-front"'), "fronts-only renders QR on front");
+  assert.equal(frontWithQr.includes("nfc-badge"), false, "front QR replaces NFC badge cleanly");
+  assert.equal(backSuppressedQr.includes("card-qr-back"), false, "synthetic flip back omits QR when backs are disabled");
+
+  // With backs -> QR on Card Back, Front keeps clean artwork + NFC badge
+  const duplexCfg = { lay, one: true, style: "cream", cardBack: true, nfc: true };
+  const frontDuplex = renderCard(sampleCard, 0, duplexCfg);
+  const backWithQr = renderCardBack(0, duplexCfg, sampleCard);
+  assert.equal(frontDuplex.includes("card-qr-front"), false, "duplex card omits QR from front");
+  assert.ok(frontDuplex.includes("nfc-badge"), "duplex front retains NFC badge");
+  assert.ok(backWithQr.includes('class="card-qr card-qr-back"'), "duplex card renders QR on back");
+  assert.equal(backWithQr.includes("NaN"), false);
+
+  // Empty qrText renders no QR on front or back
+  const noQrCard = { ...sampleCard, qrText: "" };
+  assert.equal(renderCard(noQrCard, 0, frontOnlyCfg).includes("card-qr"), false);
+  assert.equal(renderCardBack(0, duplexCfg, noQrCard).includes("card-qr"), false);
+
+  // Polaroid & Minimal themes also render front QR cleanly without NaN when fronts-only
+  const polaroidFront = renderCard(sampleCard, 0, { ...frontOnlyCfg, style: "polaroid" });
+  const minimalFront = renderCard(sampleCard, 0, { ...frontOnlyCfg, style: "minimal" });
+  assert.ok(polaroidFront.includes('class="card-qr card-qr-front"') && !polaroidFront.includes("NaN"));
+  assert.ok(minimalFront.includes('class="card-qr card-qr-front"') && !minimalFront.includes("NaN"));
 }
 
 console.log("Phase 10 visiting card, QR, borders 16-17, and card back prep tests passed.");

@@ -38,6 +38,10 @@ export const CARD_STYLE_OVERRIDE_KEYS = Object.freeze([
   "scuffRotation",
   "paperPattern",
   "paperPatternOpacity",
+  "paperPatternScale",
+  "paperPatternColorMode",
+  "paperPatternColor",
+  "paperPatternSeed",
   "photoFilter",
   "halftone",
   "gradMode",
@@ -91,6 +95,10 @@ export const SURPRISE_MANAGED_STYLE_KEYS = Object.freeze([
   "scuffRotation",
   "paperPattern",
   "paperPatternOpacity",
+  "paperPatternScale",
+  "paperPatternColorMode",
+  "paperPatternColor",
+  "paperPatternSeed",
   "photoFilter",
   "halftone",
   "gradMode",
@@ -304,6 +312,19 @@ export function sanitizeCardStyleOverrides(raw, validThemes = null, validStamps 
   }
   if (raw.paperPatternOpacity !== undefined && Number.isFinite(Number(raw.paperPatternOpacity))) {
     out.paperPatternOpacity = clampInt(raw.paperPatternOpacity, 0, 100, 24);
+  }
+  if (raw.paperPatternScale !== undefined && Number.isFinite(Number(raw.paperPatternScale))) {
+    out.paperPatternScale = clampInt(raw.paperPatternScale, 50, 250, 100);
+  }
+  if (typeof raw.paperPatternColorMode === "string" && ["auto", "accent", "custom", "rainbow"].includes(raw.paperPatternColorMode)) {
+    out.paperPatternColorMode = raw.paperPatternColorMode;
+  }
+  if (typeof raw.paperPatternColor === "string") {
+    const patCol = normalizeHex(raw.paperPatternColor, "");
+    if (patCol) out.paperPatternColor = patCol;
+  }
+  if (raw.paperPatternSeed !== undefined && Number.isFinite(Number(raw.paperPatternSeed)) && Number(raw.paperPatternSeed) > 0) {
+    out.paperPatternSeed = clampInt(raw.paperPatternSeed, 1, 999999, 101);
   }
   if (raw.photoFilter !== undefined && Number.isFinite(Number(raw.photoFilter))) {
     out.photoFilter = clampInt(raw.photoFilter, 0, 5, 0);

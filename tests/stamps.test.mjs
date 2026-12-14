@@ -17,6 +17,9 @@ import {
   snapStampNorm,
   uniqueStampPresetName
 } from "../js/stamps.mjs";
+import { PAPER_PATTERNS, isIntermittentPattern, renderIntermittentPatternMarkup, renderPaperPatternMarkup } from "../js/paper-patterns.mjs";
+import { computeLayout, renderCard, renderCardBack, renderPaperPatternSwatchSvg, resolvePatternStrokeColor } from "../js/svg-engine.js";
+import { sanitizeCardStyleOverrides } from "../js/card-styles.mjs";
 
 // 1. Auto placement matches legacy deterministic math
 {
@@ -182,6 +185,121 @@ import {
   });
   assert.ok(altWash.includes('<g fill="#ff9900" fill-opacity=".42" stroke="none">'));
   assert.ok(altWash.includes('stroke="#112233"'));
+}
+
+// 7. Paper patterns: intermittent scattered Vinyl grooves + Music notes & clefs + Hearts
+{
+  assert.ok(PAPER_PATTERNS.some(p => p.id === "music_notes"));
+  assert.ok(PAPER_PATTERNS.some(p => p.id === "hearts"));
+  assert.equal(isIntermittentPattern("grooves"), true);
+  assert.equal(isIntermittentPattern("music_notes"), true);
+  assert.equal(isIntermittentPattern("linen"), false);
+  const vinylA = renderIntermittentPatternMarkup("grooves", { width: 170, height: 239, strokeColor: "#ffffff", seed: 0 });
+  const vinylB = renderIntermittentPatternMarkup("grooves", { width: 170, height: 239, strokeColor: "#ffffff", seed: 1 });
+  assert.notEqual(vinylA, vinylB, "vinyl scatter varies organically by card index");
+  assert.ok(vinylA.includes("<circle") && vinylA.includes("<path"), "vinyl scatter renders multi-ring discs");
+  const vinylPat = renderPaperPatternMarkup("grooves", "p-grooves", "#ffffff", 1);
+  assert.ok(vinylPat.includes('width="150" height="190"'), "vinyl fallback pattern uses large non-grid cell");
+  const notes = renderIntermittentPatternMarkup("music_notes", { width: 170, height: 239, strokeColor: "#111111", seed: 2 });
+  assert.ok(notes.includes("<ellipse") && notes.includes("<path"), "music_notes scatter renders geometric clef + notes");
+  const hearts = renderPaperPatternMarkup("hearts", "p-hearts", "#d9322f", 1);
+  assert.ok(hearts.includes("<path"), "hearts pattern renders SVG hearts");
+  for (const pat of PAPER_PATTERNS) {
+    const sw = renderPaperPatternSwatchSvg(pat.id, { bg: "#181412" }, "test", pat.id === "hearts" ? "#10b981" : "");
+    assert.ok(sw.startsWith("<svg ") && !sw.includes("NaN"), `pattern swatch valid for ${pat.id}`);
+    if (pat.id === "hearts") assert.ok(sw.includes('stroke="#10b981"'), "pattern swatch honours explicit colour");
+  }
+
+  // Full-card bleed-extended coverage across margins & corners
+  for (const patId of ["grooves", "music_notes"]) {
+    const fullScatter = renderIntermittentPatternMarkup(patId, {
+      xOffset: -8, yOffset: -8, width: 186, height: 255, strokeColor: "#10b981", seed: 101
+    });
+    const re = patId === "grooves"
+      ? /cx="([-\d.]+)" cy="([-\d.]+)"/g
+      : /translate\(([-\d.]+)\s+([-\d.]+)\)/g;
+    const coords = [...fullScatter.matchAll(re)].map(m => [Number(m[1]), Number(m[2])]);
+    assert.ok(coords.some(([x]) => x < 30), `${patId} reaches left edge (min x < 30)`);
+    assert.ok(coords.some(([x]) => x > 135), `${patId} reaches right edge (max x > 135)`);
+    assert.ok(coords.some(([, y]) => y < 35), `${patId} reaches top edge (min y < 35)`);
+    assert.ok(coords.some(([, y]) => y > 195), `${patId} reaches bottom edge (max y > 195)`);
+  }
+
+  // Shared sheet seed vs per-card seed override + pattern colour resolution
+  assert.equal(resolvePatternStrokeColor({ mode: "auto", bgHex: "#111111" }), "#ffffff");
+  assert.equal(resolvePatternStrokeColor({ mode: "accent", accent: "#06b6d4", bgHex: "#f2eadb" }), "#06b6d4");
+  assert.equal(resolvePatternStrokeColor({ mode: "custom", customColor: "#10b981", bgHex: "#f2eadb" }), "#10b981");
+
+  const sanitizedPatternOverrides = sanitizeCardStyleOverrides({
+    paperPatternColorMode: "rainbow",
+    paperPatternColor: "#10b981",
+    paperPatternScale: 175,
+    paperPatternSeed: 4321
+  });
+  assert.deepEqual(sanitizedPatternOverrides, {
+    paperPatternColorMode: "rainbow",
+    paperPatternColor: "#10b981",
+    paperPatternScale: 175,
+    paperPatternSeed: 4321
+  });
+
+  // Scale modifier & Rainbow colour mode across tiled & intermittent patterns
+  const scaledTiled = renderPaperPatternMarkup("hearts", "p-scale-hearts", "#111111", 1, 1.8);
+  assert.ok(scaledTiled.includes('patternTransform="scale(1.80)"'), "tiled pattern injects patternTransform scale");
+  const rotatedScaled = renderPaperPatternMarkup("hatching", "p-scale-hatch", "#111111", 1, 1.5);
+  assert.ok(rotatedScaled.includes('patternTransform="rotate(45) scale(1.50)"'), "rotated pattern composes scale transform");
+
+  const smallGrooves = renderIntermittentPatternMarkup("grooves", { width: 170, height: 239, patternScale: 0.6, seed: 101 });
+  const largeGrooves = renderIntermittentPatternMarkup("grooves", { width: 170, height: 239, patternScale: 2.0, seed: 101 });
+  const maxR = svg => Math.max(...[...svg.matchAll(/ r="([\d.]+)"/g)].map(m => Number(m[1])));
+  assert.ok(maxR(largeGrooves) > maxR(smallGrooves) * 1.8, "grooves scale modifier scales vinyl disc radii");
+
+  const rainbowNotes = renderIntermittentPatternMarkup("music_notes", { width: 170, height: 239, rainbow: true, seed: 101 });
+  const uniqueRainbowHexes = new Set([...rainbowNotes.matchAll(/(?:stroke|fill)="(#[0-9a-f]{6})"/gi)].map(m => m[1].toLowerCase()));
+  assert.ok(uniqueRainbowHexes.size >= 4, "rainbow music_notes uses multiple spectrum colours");
+
+  const rainbowSwatch = renderPaperPatternSwatchSvg("hearts", { bg: "#181412" }, "rb-test", "rainbow");
+  assert.ok(rainbowSwatch.includes("<linearGradient") && rainbowSwatch.includes("url(#pp-rb-test-hearts-d-rb)"), "swatch renders rainbow linearGradient");
+  assert.equal(resolvePatternStrokeColor({ mode: "rainbow", bgHex: "#111111" }), "rainbow");
+
+  const lay = computeLayout("a4", "ticket", "portrait");
+  const extractPatternTranslates = svg => {
+    const match = svg.match(/<g opacity="[\d.]+" pointer-events="none">([\s\S]*?)<\/g>(?=<\/g>)/);
+    return match ? (match[1].match(/translate\([-\d.]+\s+[-\d.]+\)\s*rotate\(/g) || []) : [];
+  };
+  const sharedCfgA = {
+    lay, style: "cream", one: true,
+    paperPattern: "music_notes", paperPatternOpacity: 32,
+    paperPatternColorMode: "custom", paperPatternColor: "#10b981",
+    paperPatternSeed: 101,
+    cardBack: true, cardBackPaperPattern: "grooves", cardBackPaperPatternOpacity: 28,
+    cardBackPaperPatternColorMode: "custom", cardBackPaperPatternColor: "#3b82f6",
+    cardBackPaperPatternSeed: 202
+  };
+  const card0SvgA = renderCard({ title: "Artist A", genre: "Rock", loc: "NYC", year: "2026" }, 0, sharedCfgA);
+  const card1SvgA = renderCard({ title: "Artist B", genre: "Jazz", loc: "LA", year: "2026" }, 1, sharedCfgA);
+  assert.ok(card0SvgA.includes('stroke="#10b981"'), "front card renders custom pattern stroke colour");
+  assert.ok(extractPatternTranslates(card0SvgA).length >= 12, "renders full-card scattered music notes");
+  assert.deepEqual(
+    extractPatternTranslates(card0SvgA),
+    extractPatternTranslates(card1SvgA),
+    "uncustomised cards share exact intermittent layout from sheet seed"
+  );
+
+  const sharedCfgB = { ...sharedCfgA, paperPatternSeed: 777 };
+  const card0SvgB = renderCard({ title: "Artist A", genre: "Rock", loc: "NYC", year: "2026" }, 0, sharedCfgB);
+  const card1SvgB = renderCard({ title: "Artist B", genre: "Jazz", loc: "LA", year: "2026" }, 1, sharedCfgB);
+  assert.deepEqual(extractPatternTranslates(card0SvgB), extractPatternTranslates(card1SvgB));
+  assert.notDeepEqual(extractPatternTranslates(card0SvgA), extractPatternTranslates(card0SvgB), "sheet randomise updates uncustomised cards together");
+
+  const card1CustomSvg = renderCard({ title: "Artist B", genre: "Jazz", loc: "LA", year: "2026", paperPatternSeed: 555 }, 1, sharedCfgA);
+  assert.notDeepEqual(extractPatternTranslates(card0SvgA), extractPatternTranslates(card1CustomSvg), "card seed override diverges only that card");
+
+  const backSvg = renderCardBack(0, sharedCfgA, { title: "Artist A" });
+  assert.ok(backSvg.includes('stroke="#3b82f6"'), "card back renders custom pattern stroke colour");
+
+  const rainbowTiledFront = renderCard({ title: "Rainbow Tiled", paperPattern: "waves" in {} ? "waves" : "wave", paperPatternColorMode: "rainbow", paperPatternScale: 165, paperPatternOpacity: 40 }, 0, sharedCfgA);
+  assert.ok(rainbowTiledFront.includes("<linearGradient id=\"pprb0\"") && rainbowTiledFront.includes('patternTransform="scale(1.65)"'), "front card renders scaled rainbow gradient pattern");
 }
 
 console.log("Stamp module tests passed.");

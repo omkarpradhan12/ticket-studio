@@ -45,7 +45,7 @@ function rsEncode(data, ecCount) {
   return Array.from(res.slice(data.length));
 }
 
-// Version 1..6 specs for ECC Level M: [totalCodewords, ecPerBlock, blocksG1, dataG1, blocksG2, dataG2, alignCenters]
+// Version 1..9 specs for ECC Level M: [totalCodewords, ecPerBlock, blocksG1, dataG1, blocksG2, dataG2, alignCenters]
 const QR_SPECS_M = [
   null,
   { total: 26, ec: 10, g1: [1, 16], g2: [0, 0], align: [] },
@@ -53,7 +53,10 @@ const QR_SPECS_M = [
   { total: 70, ec: 26, g1: [1, 44], g2: [0, 0], align: [6, 22] },
   { total: 100, ec: 18, g1: [2, 32], g2: [0, 0], align: [6, 26] },
   { total: 134, ec: 24, g1: [2, 43], g2: [0, 0], align: [6, 30] },
-  { total: 172, ec: 16, g1: [4, 27], g2: [0, 0], align: [6, 34] }
+  { total: 172, ec: 16, g1: [4, 27], g2: [0, 0], align: [6, 34] },
+  { total: 196, ec: 18, g1: [4, 31], g2: [0, 0], align: [6, 22, 38] },
+  { total: 242, ec: 22, g1: [2, 38], g2: [2, 39], align: [6, 24, 42] },
+  { total: 292, ec: 22, g1: [3, 36], g2: [2, 37], align: [6, 26, 46] }
 ];
 
 function encodeUtf8Bytes(str) {
@@ -75,7 +78,7 @@ function chooseVersion(byteLen) {
     const headerBits = 4 + 8; // Mode (0100) + char count (8 bits for v1..9)
     if (headerBits + byteLen * 8 <= dataCapBytes * 8) return v;
   }
-  return 6;
+  return QR_SPECS_M.length - 1;
 }
 
 function buildCodewords(text) {
@@ -115,11 +118,13 @@ function buildCodewords(text) {
   const dataBlocks = [];
   const ecBlocks = [];
   let offset = 0;
-  for (let b = 0; b < spec.g1[0]; b++) {
-    const slice = dataWords.slice(offset, offset + spec.g1[1]);
-    offset += spec.g1[1];
-    dataBlocks.push(slice);
-    ecBlocks.push(rsEncode(slice, spec.ec));
+  for (const grp of [spec.g1, spec.g2]) {
+    for (let b = 0; b < grp[0]; b++) {
+      const slice = dataWords.slice(offset, offset + grp[1]);
+      offset += grp[1];
+      dataBlocks.push(slice);
+      ecBlocks.push(rsEncode(slice, spec.ec));
+    }
   }
   const finalWords = [];
   const maxDataLen = Math.max(...dataBlocks.map(b => b.length));
@@ -186,6 +191,22 @@ function reserveFormatAndTiming(mat, fn, version) {
   }
   mat[4 * version + 9][8] = 1; // Dark module
   fn[4 * version + 9][8] = 1;
+  if (version >= 7) {
+    let rem = version << 12;
+    for (let bit = 17; bit >= 12; bit--) {
+      if ((rem >> bit) & 1) rem ^= 0x1f25 << (bit - 12);
+    }
+    const vBits = (version << 12) | rem;
+    for (let i = 0; i < 18; i++) {
+      const bit = (vBits >> i) & 1;
+      const a = Math.floor(i / 3);
+      const b = size - 11 + (i % 3);
+      mat[a][b] = bit;
+      fn[a][b] = 1;
+      mat[b][a] = bit;
+      fn[b][a] = 1;
+    }
+  }
 }
 
 const FORMAT_BITS_M = [
@@ -198,13 +219,16 @@ function applyFormat(mat, maskId) {
   const bits = FORMAT_BITS_M[maskId];
   for (let i = 0; i < 15; i++) {
     const v = (bits >> i) & 1;
-    if (i < 6) mat[8][i] = v;
-    else if (i < 8) mat[8][i + 1] = v;
-    else mat[8][size - 15 + i] = v;
+    // Strip 1 (around top-left finder): LSB at (0, 8) .. MSB at (8, 0)
+    if (i < 6) mat[i][8] = v;
+    else if (i === 6) mat[7][8] = v;
+    else if (i === 7) mat[8][8] = v;
+    else if (i === 8) mat[8][7] = v;
+    else mat[8][14 - i] = v;
 
-    if (i < 8) mat[size - 1 - i][8] = v;
-    else if (i < 9) mat[7][8] = v;
-    else mat[14 - i][8] = v;
+    // Strip 2 (top-right & bottom-left): LSB at (8, size-1) .. MSB at (size-1, 8), keeping (size-8, 8) dark
+    if (i < 8) mat[8][size - 1 - i] = v;
+    else mat[size - 15 + i][8] = v;
   }
 }
 
@@ -288,11 +312,11 @@ export function encodeQrMatrix(text) {
   return bestMat;
 }
 
-export function renderQrSvgMarkup(text, { x = 0, y = 0, size = 24, fg = "#111111", bg = "#ffffff", radius = 1.5 } = {}) {
+export function renderQrSvgMarkup(text, { x = 0, y = 0, size = 24, fg = "#111111", bg = "#ffffff", radius = 1.5, quiet = 2 } = {}) {
   const mat = encodeQrMatrix(text);
   const n = mat.length;
-  const quiet = 1;
-  const mod = size / (n + quiet * 2);
+  const q = Math.max(1, Number(quiet) || 2);
+  const mod = size / (n + q * 2);
   let d = "";
   for (let r = 0; r < n; r++) {
     let runStart = -1;
@@ -300,8 +324,8 @@ export function renderQrSvgMarkup(text, { x = 0, y = 0, size = 24, fg = "#111111
       const on = c < n && mat[r][c] === 1;
       if (on && runStart < 0) runStart = c;
       else if (!on && runStart >= 0) {
-        const px = (x + (runStart + quiet) * mod).toFixed(2);
-        const py = (y + (r + quiet) * mod).toFixed(2);
+        const px = (x + (runStart + q) * mod).toFixed(2);
+        const py = (y + (r + q) * mod).toFixed(2);
         const rw = ((c - runStart) * mod).toFixed(2);
         const rh = (mod + 0.02).toFixed(2);
         d += `M${px} ${py}h${rw}v${rh}h-${rw}z`;
