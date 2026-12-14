@@ -219,4 +219,94 @@ assert.equal(nfcDeck.ok, true);
 assert.equal(resolveCardNfcUrl(nfcDeck.project.cards[0]), "https://music.youtube.com/watch?v=eVTXPUF4Oz4");
 assert.ok(resolveCardNfcUrl(nfcDeck.project.cards[1]).startsWith("https://open.spotify.com/search/Daft%20Punk"));
 
+// Roulette audio controller: unlock, peg tick rate-limiting, catch/settle cues, and storage mute persistence
+import { createRouletteAudioController, ROULETTE_SOUND_STORAGE_KEY } from "../js/roulette-audio.mjs";
+{
+  let clockMs = 1000;
+  let resumeCalls = 0;
+  let bufferStarts = 0;
+  let oscStarts = 0;
+  const memStore = new Map();
+  const mockStorage = {
+    getItem: k => (memStore.has(k) ? memStore.get(k) : null),
+    setItem: (k, v) => memStore.set(k, String(v))
+  };
+  const makeParam = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const mockCtx = {
+    state: "suspended",
+    sampleRate: 44100,
+    currentTime: 1.5,
+    destination: {},
+    resume() {
+      resumeCalls += 1;
+      mockCtx.state = "running";
+      return Promise.resolve();
+    },
+    createGain: () => ({ gain: makeParam(), connect() {}, disconnect() {} }),
+    createBuffer: (ch, len) => ({ getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => ({
+      buffer: null,
+      connect() {},
+      disconnect() {},
+      start() { bufferStarts += 1; },
+      stop() {}
+    }),
+    createBiquadFilter: () => ({ type: "bandpass", frequency: makeParam(), Q: makeParam(), connect() {}, disconnect() {} }),
+    createOscillator: () => ({
+      type: "triangle",
+      frequency: makeParam(),
+      connect() {},
+      disconnect() {},
+      start() { oscStarts += 1; },
+      stop() {}
+    })
+  };
+
+  const audio = createRouletteAudioController({
+    audioContextFactory: () => mockCtx,
+    storage: mockStorage,
+    now: () => clockMs,
+    minTickIntervalMs: 26
+  });
+  assert.equal(audio.isEnabled(), true);
+  assert.equal(audio.unlock(), true);
+  assert.equal(resumeCalls, 1);
+
+  assert.equal(audio.playTick(12), true);
+  assert.equal(bufferStarts, 1);
+  assert.equal(oscStarts, 1);
+
+  // Within cooldown -> suppressed
+  clockMs += 10;
+  assert.equal(audio.playTick(12), false);
+  assert.equal(bufferStarts, 1);
+
+  // Past cooldown -> fires cleanly
+  clockMs += 20;
+  assert.equal(audio.playTick(4), true);
+  assert.equal(bufferStarts, 2);
+
+  assert.equal(audio.playCatch(), true);
+  assert.equal(audio.playSettle(), true);
+  assert.equal(bufferStarts, 4);
+  assert.equal(oscStarts, 4);
+
+  // Mute persists and suppresses further sound triggers
+  assert.equal(audio.setEnabled(false), false);
+  assert.equal(memStore.get(ROULETTE_SOUND_STORAGE_KEY), "off");
+  clockMs += 50;
+  assert.equal(audio.playTick(5), false);
+  assert.equal(audio.playCatch(), false);
+  clockMs += 100;
+  assert.equal(audio.playSettle(), false);
+  assert.equal(bufferStarts, 4);
+
+  const audioReloaded = createRouletteAudioController({
+    audioContextFactory: () => mockCtx,
+    storage: mockStorage,
+    now: () => clockMs
+  });
+  assert.equal(audioReloaded.isEnabled(), false);
+}
+
 console.log("companion-utils tests passed.");

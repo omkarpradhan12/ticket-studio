@@ -4,10 +4,12 @@ import { autoStampGeometry, resolveStampTransform, snapStampNorm } from "../js/s
 import { pickSafeStampNorm, surpriseSingleCard } from "../js/randomiser.mjs";
 import { cardSearchHaystack, filterCardIndices } from "../js/search.mjs";
 import { BORDER_STYLES, renderBorder } from "../js/borders.mjs";
-import { clearCardStylingRecord, hasCustomCardStyling, sanitizeCardStyleOverrides } from "../js/card-styles.mjs";
+import { clearCardStylingRecord, compactCardBackOverrides, hasCustomCardStyling, sanitizeCardBackOverrides, sanitizeCardStyleOverrides } from "../js/card-styles.mjs";
 import { CORNER_HARDWARE_OPTIONS } from "../js/corners.mjs";
 import { sanitizeExtraStamps } from "../js/stamps.mjs";
 import { computeLayout, renderCard, renderCardBack } from "../js/svg-engine.js";
+import { THEMES } from "../js/themes.js";
+import { planCardZipEntries } from "../js/zip.mjs";
 
 // 1. QR matrix structure, ISO format/data round-trip decoding, and SVG generation
 {
@@ -297,6 +299,64 @@ import { computeLayout, renderCard, renderCardBack } from "../js/svg-engine.js";
   const minimalFront = renderCard(sampleCard, 0, { ...frontOnlyCfg, style: "minimal" });
   assert.ok(polaroidFront.includes('class="card-qr card-qr-front"') && !polaroidFront.includes("NaN"));
   assert.ok(minimalFront.includes('class="card-qr card-qr-front"') && !minimalFront.includes("NaN"));
+}
+
+// 8. Per-card back overrides (`card.back`) isolation & named ZIP export
+{
+  const lay = computeLayout("a4", "ticket", "portrait");
+  const sheetDefaults = {
+    cardBackPaperPattern: "none",
+    cardBackPaperPatternOpacity: 24,
+    cardBackPaperPatternScale: 100,
+    cardBackPaperPatternColorMode: "",
+    cardBackStampText: "Soul Fuel"
+  };
+  const backOv = compactCardBackOverrides({
+    ...sheetDefaults,
+    cardBackPaperPattern: "hearts",
+    cardBackPaperPatternColorMode: "rainbow",
+    cardBackPaperPatternScale: 150,
+    cardBackStampText: "FOR YOU"
+  }, sheetDefaults);
+  assert.deepEqual(backOv, {
+    cardBackPaperPattern: "hearts",
+    cardBackPaperPatternScale: 150,
+    cardBackPaperPatternColorMode: "rainbow",
+    cardBackStampText: "FOR YOU"
+  });
+  const sanitizedCard = sanitizeCardStyleOverrides({ back: { ...backOv, cardBackPaperPatternScale: 999 } });
+  assert.equal(sanitizedCard.back.cardBackPaperPatternScale, 250, "card.back clamps scale cleanly");
+  assert.equal(hasCustomCardStyling(sanitizedCard), true, "card.back marks card as custom styled");
+
+  const regularCardA = { title: "Standard Alpha", genre: "Rock", loc: "NYC", year: "2026", h: 35, s: 0.72 };
+  const specialCard = { title: "Special Gift", genre: "Indie", loc: "LA", year: "2026", h: 35, s: 0.72, back: backOv };
+  const regularCardB = { title: "Standard Beta", genre: "Jazz", loc: "CHI", year: "2026", h: 35, s: 0.72 };
+  const cfg = { lay, one: true, style: "cream", cardBack: true, paperPattern: "none", cardBackPaperPattern: "none" };
+
+  const regularBackMarkup = renderCardBack(0, cfg, regularCardA);
+  const specialBackMarkup = renderCardBack(1, cfg, specialCard);
+  assert.equal(regularBackMarkup.includes("patternTransform=\"scale(1.50)\""), false);
+  assert.ok(specialBackMarkup.includes("patternTransform=\"scale(1.50)\""), "only special card renders custom back scale & pattern");
+  assert.ok(specialBackMarkup.includes("FOR YOU"), "only special card renders custom back stamp text");
+  assert.equal(regularBackMarkup.includes("FOR YOU"), false, "sheet cards retain default back stamp");
+
+  const zipPlan = planCardZipEntries({
+    cards: [regularCardA, specialCard, regularCardB],
+    count: 3,
+    cfg: { style: "cream", paper: "a4", cardSize: "ticket", cardOrientation: "portrait", paperPattern: "none", cardBackPaperPattern: "none" },
+    layout: lay,
+    cardSize: "ticket",
+    themes: THEMES,
+    bleedMm: 0,
+    includeBacks: true,
+    renderFront: renderCard,
+    renderBack: renderCardBack
+  });
+  const paths = zipPlan.items.map(item => `${item.role}:${item.path}`);
+  assert.ok(paths.includes("custom-back:Customs/cust_2_Special_Gift_back.png"), "customised back exports under Customs/ with card name");
+  assert.ok(paths.includes("custom-front:Customs/cust_2_Special_Gift.png"), "customised front exports alongside custom back with card name");
+  assert.ok(paths.some(p => p.startsWith("common-back:") && p.endsWith("/cream_common_back.png")), "uncustomised cards continue sharing common back");
+  assert.equal(paths.filter(p => p.startsWith("custom-back:")).length, 1, "only the customised card gets a separate custom back");
 }
 
 console.log("Phase 10 visiting card, QR, borders 16-17, and card back prep tests passed.");

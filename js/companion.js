@@ -1,4 +1,5 @@
-import { bindTapTooltips, hydrateIcons } from "./icons.mjs?v=phase12c-fix3";
+import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12c-fix3";
+import { createRouletteAudioController } from "./roulette-audio.mjs?v=phase12c-fix3";
 import { BORDER_STYLES, COLOR_MODES, CORNER_KINDS, ORNAMENT_KINDS, PATTERN_KINDS } from "./borders.mjs?v=phase12c-fix3";
 import { CORNER_HARDWARE_OPTIONS } from "./corners.mjs?v=phase12c-fix3";
 import { rasterizeSvg, triggerDownload } from "./export.js?v=phase12c-fix3";
@@ -234,7 +235,7 @@ const SECTION_OVERRIDE_KEYS = Object.freeze({
   content: ["photoMounts", "photoFilter", "halftone", "doors", "side", "leftMargin", "admitText", "passText"],
   appearance: ["theme", "palette", "accent", "gradMode", "gradStops", "gradStopOffsets", "gradientAngle", "gradientSpread", "titleFont", "titleScale", "subFont", "subScale", "centerTitle", "yearBadge", "yearBadgeWashed"],
   decoration: ["border", "borderStyle", "cornerHardware", "paperPattern", "paperPatternOpacity", "paperPatternScale", "paperPatternColorMode", "paperPatternColor", "paperPatternSeed", "grain", "edgeWear", "scuffs", "scuffRotation", "tearStyle", "tearNotches", "sk", "stx", "stampYear", "stampStyle", "stampColor", "stampAuto", "stampSize", "stampWear", "stampPos", "stamp2", "stamp2Pos", "extraStamps", "tape"],
-  production: ["nfc", "nfcStyle", "nfcWithYt", "nfcScale", "punchHole", "vcBadge"]
+  production: ["nfc", "nfcStyle", "nfcWithYt", "nfcScale", "punchHole", "vcBadge", "back"]
 });
 
 function hasCardFieldOverride(card, key) {
@@ -864,8 +865,26 @@ const deckMotion = {
   rafId: 0,
   lastTs: 0,
   spinning: false,
-  settling: false
+  settling: false,
+  hadSpin: false,
+  crossedCards: 0
 };
+
+const rouletteAudio = createRouletteAudioController();
+
+function syncSoundToggleButton() {
+  const btn = $("mc-sound-btn");
+  if (!btn) return;
+  const on = rouletteAudio.isEnabled();
+  btn.setAttribute("aria-pressed", String(on));
+  btn.classList.toggle("is-active", on);
+  const iconWrap = btn.querySelector(".mc-sound-icon");
+  if (iconWrap) {
+    iconWrap.innerHTML = iconMarkup(on ? "volumeOn" : "volumeOff");
+  }
+  const lbl = $("mc-sound-lbl");
+  if (lbl) lbl.textContent = on ? "Sound" : "Muted";
+}
 
 function lerpValue(a, b, t) {
   return a + (b - a) * t;
@@ -949,11 +968,13 @@ function updateCoverflowDrag(dragNorm = deckMotion.offset, fanBlend = deckMotion
   });
 }
 
-function stepActiveCardDuringMotion(delta) {
+function stepActiveCardDuringMotion(delta, { speed = Math.abs(deckMotion.velocity) } = {}) {
   const list = getActiveCards();
   if (list.length <= 1 || !delta) return;
   state.activeIndex = ((state.activeIndex + delta) % list.length + list.length) % list.length;
   state.flipped = false;
+  deckMotion.crossedCards += 1;
+  rouletteAudio.playTick(speed);
   syncTrackWindowLightweight();
 }
 
@@ -1019,6 +1040,8 @@ function stopDeckInertia({ snapToCenter = false } = {}) {
   if (snapToCenter) {
     deckMotion.offset = 0;
     deckMotion.fanBlend = 0;
+    deckMotion.hadSpin = false;
+    deckMotion.crossedCards = 0;
     setMotionActiveAttr(false);
     const track = $("mc-coverflow");
     if (track) delete track.dataset.dragging;
@@ -1027,6 +1050,7 @@ function stopDeckInertia({ snapToCenter = false } = {}) {
 }
 
 function startDeckSpin({ velocity = 0, settleOnly = false } = {}) {
+  const preservedCrossed = deckMotion.crossedCards;
   stopDeckInertia({ snapToCenter: false });
   const track = $("mc-coverflow");
   if (track) track.dataset.dragging = "true";
@@ -1034,6 +1058,7 @@ function startDeckSpin({ velocity = 0, settleOnly = false } = {}) {
   deckMotion.velocity = velocity;
   deckMotion.spinning = true;
   deckMotion.settling = Boolean(settleOnly);
+  deckMotion.hadSpin = !settleOnly || preservedCrossed > 0;
   deckMotion.lastTs = performance.now();
 
   const tick = now => {
@@ -1068,7 +1093,9 @@ function startDeckSpin({ velocity = 0, settleOnly = false } = {}) {
       deckMotion.offset *= Math.pow(0.0015, dt);
       deckMotion.fanBlend *= Math.pow(0.008, dt);
       if (Math.abs(deckMotion.offset) < 0.004 && deckMotion.fanBlend < 0.012) {
+        const shouldPlaySettle = deckMotion.hadSpin;
         stopDeckInertia({ snapToCenter: true });
+        if (shouldPlaySettle) rouletteAudio.playSettle();
         renderStage({ structural: true, moveDir: 0 });
         if (!$("mc-editor")?.hidden) syncEditorInputs();
         persistLocalCompanionState();
@@ -1867,9 +1894,15 @@ function populateEditorSelects() {
   if ($("mc-in-paper-pat")) {
     $("mc-in-paper-pat").innerHTML = PAPER_PATTERNS.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join("");
   }
+  if ($("mc-in-back-pat")) {
+    $("mc-in-back-pat").innerHTML = `<option value="">Same as sheet back</option>` + PAPER_PATTERNS.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join("");
+  }
   if ($("mc-in-stamp-shape")) {
     const shapes = '<option value="none">None</option>' + Object.entries(STAMPS).map(([k, v]) => `<option value="${k}">${escapeHtml(v.name || k)}</option>`).join("");
     $("mc-in-stamp-shape").innerHTML = shapes;
+    if ($("mc-in-back-stamp-shape")) {
+      $("mc-in-back-stamp-shape").innerHTML = `<option value="">Same as sheet back</option>${shapes}`;
+    }
   }
 }
 
@@ -2129,6 +2162,37 @@ function syncEditorInputs() {
   renderExtraStampsEditor();
 
   $("mc-in-cardback").checked = Boolean(settings.cardBack);
+  const backOv = card.back && typeof card.back === "object" ? card.back : {};
+  const hasCustomBack = Object.keys(backOv).length > 0;
+  if ($("mc-back-custom-meta")) {
+    $("mc-back-custom-meta").textContent = hasCustomBack ? "Customised for this card" : "Same as sheet back";
+  }
+  if ($("mc-reset-card-back")) $("mc-reset-card-back").hidden = !hasCustomBack;
+  const effBackPat = backOv.cardBackPaperPattern ?? "";
+  const effBackPatResolved = effBackPat || settings.cardBackPaperPattern || card.paperPattern || settings.paperPattern || "none";
+  if ($("mc-in-back-pat")) $("mc-in-back-pat").value = effBackPat;
+  const bOp = backOv.cardBackPaperPatternOpacity ?? settings.cardBackPaperPatternOpacity ?? 24;
+  if ($("mc-in-back-op")) $("mc-in-back-op").value = String(bOp);
+  if ($("mc-val-backppop")) $("mc-val-backppop").textContent = String(Math.round(bOp));
+  const bScale = Math.max(50, Math.min(250, Number(backOv.cardBackPaperPatternScale ?? settings.cardBackPaperPatternScale ?? 100) || 100));
+  if ($("mc-in-back-scale")) $("mc-in-back-scale").value = String(bScale);
+  if ($("mc-val-backppscale")) $("mc-val-backppscale").textContent = String(Math.round(bScale));
+  const bColorMode = backOv.cardBackPaperPatternColorMode ?? "";
+  const bResolvedMode = bColorMode || settings.cardBackPaperPatternColorMode || "auto";
+  const bColor = normalizeHex(backOv.cardBackPaperPatternColor || settings.cardBackPaperPatternColor, "#ff5a36");
+  if ($("mc-in-back-color-mode")) $("mc-in-back-color-mode").value = bColorMode;
+  if ($("mc-in-back-color")) $("mc-in-back-color").value = bColor;
+  if ($("mc-in-back-hex") && document.activeElement !== $("mc-in-back-hex")) {
+    $("mc-in-back-hex").value = bColor;
+  }
+  syncCompanionSwatchGroup("mc-back-swatches", bResolvedMode, bColor);
+  if ($("mc-back-seed-wrap")) $("mc-back-seed-wrap").hidden = !isIntermittentPattern(effBackPatResolved);
+  const bSeed = backOv.cardBackPaperPatternSeed || settings.cardBackPaperPatternSeed || 202;
+  if ($("mc-back-seed-val")) $("mc-back-seed-val").textContent = backOv.cardBackPaperPatternSeed ? `Card #${bSeed}` : `Shared #${bSeed}`;
+  if ($("mc-in-back-stamp-shape")) $("mc-in-back-stamp-shape").value = backOv.cardBackStampShape || "";
+  if ($("mc-in-back-stamp-text") && document.activeElement !== $("mc-in-back-stamp-text")) {
+    $("mc-in-back-stamp-text").value = backOv.cardBackStampText ?? "";
+  }
   $("mc-in-nfc").checked = card.nfc !== undefined ? Boolean(card.nfc) : Boolean(settings.nfc);
   $("mc-in-nfc-style").value = card.nfcStyle || settings.nfcStyle || "ytmusic";
   $("mc-in-card-size").value = settings.cardSize || "ticket";
@@ -2171,7 +2235,9 @@ async function exportSinglePng(mode = "save") {
     const canvas = await rasterizeSvg(doc.svg, doc.pxW, doc.pxH);
     const blob = await new Promise((res, rej) => canvas.toBlob(b => (b ? res(b) : rej(new Error("Canvas tainted"))), "image/png"));
     const slug = String(card.title || `card_${index + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `card_${index + 1}`;
-    await deliverExportBlob(blob, `${slug}_${side}.png`, `${card.title || "Card"} (${side})`, { mode });
+    const hasCustomBack = side === "back" && Boolean(card.back && Object.keys(card.back).length);
+    const sideName = hasCustomBack ? "custom_back" : side;
+    await deliverExportBlob(blob, `${slug}_${sideName}.png`, `${card.title || "Card"} (${hasCustomBack ? "custom back" : side})`, { mode });
   } catch (err) {
     throw new Error(ctxExportError(card, err));
   }
@@ -2192,8 +2258,10 @@ async function exportSingleSvg() {
     renderBack: renderCardBack
   });
   const slug = String(card.title || `card_${index + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `card_${index + 1}`;
+  const hasCustomBack = side === "back" && Boolean(card.back && Object.keys(card.back).length);
+  const sideName = hasCustomBack ? "custom_back" : side;
   const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${doc.svg}`], { type: "image/svg+xml" });
-  await deliverExportBlob(blob, `${slug}_${side}.svg`, `${card.title || "Card"} SVG`);
+  await deliverExportBlob(blob, `${slug}_${sideName}.svg`, `${card.title || "Card"} SVG`);
 }
 
 async function exportSinglePdf() {
@@ -2826,6 +2894,12 @@ function bindEvents() {
   $("mc-zen-zoom")?.addEventListener("click", () => setZoomInspect(!state.zoomInspect));
   $("mc-zen-btn")?.addEventListener("click", () => setZenMode(!state.zenMode));
   $("mc-zen-exit")?.addEventListener("click", () => setZenMode(false));
+  $("mc-sound-btn")?.addEventListener("click", () => {
+    const next = rouletteAudio.setEnabled(!rouletteAudio.isEnabled());
+    syncSoundToggleButton();
+    if (next) rouletteAudio.playTick(4);
+    setStatus(next ? "Roulette spin sound enabled." : "Roulette spin sound muted.");
+  });
 
   // 9-Pocket Binder Sheet controls + Page Swipe
   $("mc-binder-prev")?.addEventListener("click", () => turnBinderPage(-1));
@@ -2962,10 +3036,13 @@ function bindEvents() {
 
   touchZone?.addEventListener("pointerdown", e => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    rouletteAudio.unlock();
     const wasSpinning = deckMotion.spinning || Math.abs(deckMotion.offset) > 0.01;
     if (wasSpinning) {
       // Grab & hold the deck mid-spin: freeze momentum immediately
+      const playHoldCue = deckMotion.spinning;
       stopDeckInertia({ snapToCenter: false });
+      if (playHoldCue) rouletteAudio.playCatch();
       suppressSlideClickUntil = Date.now() + 180;
     }
     const now = performance.now();
@@ -3010,16 +3087,20 @@ function bindEvents() {
         }
         // Full-card drag travel: keep active card locked until release or a full 1-card sweep
         const stepPx = Math.max(175, (touchZone.clientWidth || 320) * 0.62);
+        const s0 = pointerStart.samples[0];
+        const sN = pointerStart.samples[pointerStart.samples.length - 1];
+        const dragSpan = Math.max(0.016, ((sN?.t || now) - (s0?.t || now)) / 1000);
+        const dragSpeed = pointerStart.samples.length >= 2 ? Math.abs(((sN.x - s0.x) / dragSpan) / stepPx) : 3.5;
         let nextOffset = pointerStart.baseOffset + dx / stepPx;
         while (nextOffset <= -1.0) {
           nextOffset += 1;
           pointerStart.baseOffset += 1;
-          stepActiveCardDuringMotion(1);
+          stepActiveCardDuringMotion(1, { speed: dragSpeed });
         }
         while (nextOffset >= 1.0) {
           nextOffset -= 1;
           pointerStart.baseOffset -= 1;
-          stepActiveCardDuringMotion(-1);
+          stepActiveCardDuringMotion(-1, { speed: dragSpeed });
         }
         deckMotion.offset = nextOffset;
         const dragDist = Math.abs(dx);
@@ -3633,6 +3714,135 @@ function bindEvents() {
     syncEditorInputs();
     commitEdit();
   });
+  const mutateCompanionCardBack = (card, patch) => {
+    state.project.settings = state.project.settings || {};
+    state.project.settings.cardBack = true;
+    const nextBack = { ...(card.back || {}), ...patch };
+    for (const [k, v] of Object.entries(nextBack)) {
+      if (v === "" || v === undefined || v === null) delete nextBack[k];
+    }
+    if (Object.keys(nextBack).length) card.back = nextBack;
+    else delete card.back;
+    if (!state.flipped) {
+      state.flipped = true;
+      if ($("mc-card-3d")) $("mc-card-3d").dataset.flipped = "true";
+    }
+  };
+  $("mc-in-back-pat")?.addEventListener("change", e => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    history.endCoalescing();
+    mutateCompanionCardBack(card, { cardBackPaperPattern: e.target.value });
+    syncEditorInputs();
+    commitEdit("Customise card back pattern");
+  });
+  $("mc-in-back-op")?.addEventListener("input", e => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    const val = Number(e.target.value);
+    if ($("mc-val-backppop")) $("mc-val-backppop").textContent = String(val);
+    mutateCompanionCardBack(card, { cardBackPaperPatternOpacity: val });
+    syncEditorInputs();
+    commitEdit("Change card back pattern opacity", "mc-in-back-op");
+  });
+  $("mc-in-back-scale")?.addEventListener("input", e => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    const val = Number(e.target.value) || 100;
+    if ($("mc-val-backppscale")) $("mc-val-backppscale").textContent = String(val);
+    mutateCompanionCardBack(card, { cardBackPaperPatternScale: val });
+    syncEditorInputs();
+    commitEdit("Change card back pattern scale", "mc-in-back-scale");
+  });
+  $("mc-in-back-color-mode")?.addEventListener("change", e => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    history.endCoalescing();
+    mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: e.target.value });
+    syncEditorInputs();
+    commitEdit("Change card back pattern colour");
+  });
+  $("mc-in-back-color")?.addEventListener("input", e => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: "custom", cardBackPaperPatternColor: e.target.value });
+    syncEditorInputs();
+    commitEdit("Change card back pattern colour", "mc-in-back-color");
+  });
+  $("mc-in-back-hex")?.addEventListener("input", e => {
+    const clean = normalizeHex(e.target.value, "");
+    const { card } = getActiveCard();
+    if (!clean || !card) return;
+    mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: "custom", cardBackPaperPatternColor: clean });
+    syncEditorInputs();
+    commitEdit("Change card back pattern hex", "mc-in-back-hex");
+  });
+  mountCompanionSwatchGroup("mc-back-swatches", {
+    resetLabel: "Auto",
+    resetTitle: "Use auto-contrast back pattern colour",
+    onPick: (hex, label) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: "custom", cardBackPaperPatternColor: hex });
+      syncEditorInputs();
+      commitEdit(`Set card back pattern colour ${label}`);
+    },
+    onRainbow: () => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: "rainbow" });
+      syncEditorInputs();
+      commitEdit("Set card back pattern to rainbow");
+    },
+    onReset: () => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: "auto" });
+      syncEditorInputs();
+      commitEdit("Set card back pattern colour to auto");
+    }
+  });
+  $("mc-back-seed-btn")?.addEventListener("click", () => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    history.endCoalescing();
+    const curSeed = card.back?.cardBackPaperPatternSeed || state.project.settings?.cardBackPaperPatternSeed || 202;
+    let next = 202;
+    for (let i = 0; i < 8; i++) {
+      next = 1000 + Math.floor(Math.random() * 9000);
+      if (next !== Number(curSeed)) break;
+    }
+    mutateCompanionCardBack(card, { cardBackPaperPatternSeed: next });
+    syncEditorInputs();
+    commitEdit("Randomise card back pattern layout");
+  });
+  $("mc-in-back-stamp-shape")?.addEventListener("change", e => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    history.endCoalescing();
+    mutateCompanionCardBack(card, { cardBackStampShape: e.target.value });
+    syncEditorInputs();
+    commitEdit("Customise card back stamp shape");
+  });
+  $("mc-in-back-stamp-text")?.addEventListener("input", e => {
+    const { card } = getActiveCard();
+    if (!card) return;
+    mutateCompanionCardBack(card, { cardBackStampText: e.target.value });
+    syncEditorInputs();
+    commitEdit("Customise card back stamp text", "mc-in-back-stamp-text");
+  });
+  $("mc-reset-card-back")?.addEventListener("click", () => {
+    const { card } = getActiveCard();
+    if (!card || !card.back) return;
+    history.endCoalescing();
+    delete card.back;
+    syncEditorInputs();
+    commitEdit("Reset card back overrides");
+    setStatus("Reset this card's back to sheet defaults.");
+  });
   bindChange("mc-in-nfc", (c, el) => { c.nfc = Boolean(el.checked); });
   bindChange("mc-in-nfc-style", (c, el) => { c.nfcStyle = el.value; });
   $("mc-in-card-size")?.addEventListener("change", e => {
@@ -3671,6 +3881,7 @@ function bindEvents() {
 
 async function init() {
   hydrateIcons();
+  syncSoundToggleButton();
   bindTapTooltips();
   populateEditorSelects();
   bindEvents();

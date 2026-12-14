@@ -50,9 +50,11 @@ import {
   MAX_CARDS_LIMIT,
   blendHex,
   clearCardStylingRecord,
+  compactCardBackOverrides,
   hasCustomCardStyling,
   hslObjectToHex,
   normalizeHex,
+  sanitizeCardBackOverrides,
   sanitizeCardStyleOverrides
 } from "./card-styles.mjs?v=phase12c-fix3";
 import {
@@ -197,6 +199,9 @@ let pvEntryCardIndex = -1;
 let pvbSlotIndex = 0;
 let pvbEntrySnapshot = null;
 let pvbActiveGradStop = 0;
+let pvbEditScope = "sheet";
+let pvbSheetBackSnapshot = null;
+let pvbSeedCardDraft = 0;
 let previousFocus = null;
 let boxEditorEntrySnapshot = null;
 let boxEditorPreviousFocus = null;
@@ -550,6 +555,12 @@ function readSettings() {
   settings.cardBackBorderColorsByTheme = { ...studioState.cardBackBorderColorsByTheme };
   settings.paperPatternSeed = Math.max(1, Math.round(Number(studioState.paperPatternSeed) || SET0.paperPatternSeed || 101));
   settings.cardBackPaperPatternSeed = Math.max(1, Math.round(Number(studioState.cardBackPaperPatternSeed) || SET0.cardBackPaperPatternSeed || 202));
+  if (pvbEditScope === "card" && pvbSheetBackSnapshot) {
+    Object.assign(settings, pvbSheetBackSnapshot);
+    settings.cardBackBorderColorsByTheme = { ...(pvbSheetBackSnapshot.cardBackBorderColorsByTheme || {}) };
+    settings.cardBackGradStops = [...(pvbSheetBackSnapshot.cardBackGradStops || SET0.cardBackGradStops)];
+    settings.cardBackGradStopOffsets = [...(pvbSheetBackSnapshot.cardBackGradStopOffsets || SET0.cardBackGradStopOffsets)];
+  }
   settings.borderStyle = studioState.borderStyle;
   if (studioState.borderConfig) settings.border = { ...studioState.borderConfig };
   settings.stampShape = studioState.stampShape;
@@ -655,7 +666,10 @@ function syncCardBackControls() {
   if ($("card-back-paper-scale-val")) $("card-back-paper-scale-val").textContent = `${Math.round(bPatScale)}%`;
   const bPatId = $("card-back-paper-pattern")?.value || $("paper-pattern")?.value || "none";
   if ($("card-back-paper-seed-wrap")) $("card-back-paper-seed-wrap").hidden = !isIntermittentPattern(bPatId);
-  if ($("card-back-paper-seed-val")) $("card-back-paper-seed-val").textContent = `#${studioState.cardBackPaperPatternSeed || 202}`;
+  const shownBackSeed = pvbEditScope === "card"
+    ? (pvbSeedCardDraft || studioState.cards[pvbSlotIndex]?.back?.cardBackPaperPatternSeed || (pvbSheetBackSnapshot?.cardBackPaperPatternSeed ?? studioState.cardBackPaperPatternSeed) || 202)
+    : (studioState.cardBackPaperPatternSeed || 202);
+  if ($("card-back-paper-seed-val")) $("card-back-paper-seed-val").textContent = `#${shownBackSeed}`;
   const bPatColMode = $("card-back-paper-color-mode")?.value || ($("paper-pattern-color-mode")?.value || "auto");
   const bPatCol = $("card-back-paper-color")?.value || "#ff5a36";
   syncWashSwatches("back-pattern", bPatColMode, bPatCol);
@@ -1840,12 +1854,20 @@ function bindHistoryControlEvents() {
   if (backBorderThemeColor) {
     bindContinuousHistory(backBorderThemeColor, "change theme-specific back border colour", "setting:card-back-theme-border-color");
     backBorderThemeColor.addEventListener("input", () => {
+      const color = normalizeHex(backBorderThemeColor.value, "");
+      if (!color) return;
+      if (pvbEditScope === "card") {
+        if ($("card-back-border-mode")) $("card-back-border-mode").value = "custom";
+        if ($("card-back-border-color")) $("card-back-border-color").value = color;
+        commitPvbCardOverrides();
+        syncCardBackControls();
+        scheduleRender();
+        return;
+      }
       const layout = currentLayout || layoutFromControls();
       const page = Math.floor(Math.max(0, pvbSlotIndex) / Math.max(1, layout.PER));
       const card = studioState.cards[pvbSlotIndex] || null;
       const themeKey = cardVisualRenderContext(card, renderConfig(), page).cardThemeKey;
-      const color = normalizeHex(backBorderThemeColor.value, "");
-      if (!color) return;
       studioState.cardBackBorderColorsByTheme = {
         ...studioState.cardBackBorderColorsByTheme,
         [themeKey]: color
@@ -1854,6 +1876,15 @@ function bindHistoryControlEvents() {
     });
   }
   $("card-back-theme-border-reset")?.addEventListener("click", () => {
+    if (pvbEditScope === "card") {
+      if ($("card-back-border-mode")) $("card-back-border-mode").value = pvbSheetBackSnapshot?.cardBackBorderColorMode || "";
+      if ($("card-back-border-color")) $("card-back-border-color").value = pvbSheetBackSnapshot?.cardBackBorderColor || "#1b1a19";
+      commitPvbCardOverrides();
+      syncCardBackControls();
+      recordDiscrete("clear card back border colour");
+      scheduleRender();
+      return;
+    }
     const layout = currentLayout || layoutFromControls();
     const page = Math.floor(Math.max(0, pvbSlotIndex) / Math.max(1, layout.PER));
     const card = studioState.cards[pvbSlotIndex] || null;
@@ -2607,17 +2638,18 @@ function syncCardVisualPickers(scope, cardIndex = -1) {
   if (scope === "pvb") {
     const page = pvbSlotIndex >= 0 ? Math.floor(pvbSlotIndex / (currentLayout?.PER || 9)) : 0;
     const backCard = studioState.cards[pvbSlotIndex] || null;
-    const backContext = cardVisualRenderContext(backCard, cfg, page);
+    const effBackCfg = (backCard?.back && typeof backCard.back === "object") ? { ...cfg, ...backCard.back } : cfg;
+    const backContext = cardVisualRenderContext(backCard, effBackCfg, page);
     const sheetTheme = backContext.mergedTheme;
-    const backBgHex = cfg.cardBackBgMode === "custom"
-      ? toHex6(cfg.cardBackBgColor, sheetTheme.bg || "#1b1a19")
-      : (cfg.cardBackBgMode === "gradient" && Array.isArray(cfg.cardBackGradStops) && cfg.cardBackGradStops[0]
-        ? toHex6(cfg.cardBackGradStops[0], sheetTheme.bg || "#1b1a19")
+    const backBgHex = effBackCfg.cardBackBgMode === "custom"
+      ? toHex6(effBackCfg.cardBackBgColor, sheetTheme.bg || "#1b1a19")
+      : (effBackCfg.cardBackBgMode === "gradient" && Array.isArray(effBackCfg.cardBackGradStops) && effBackCfg.cardBackGradStops[0]
+        ? toHex6(effBackCfg.cardBackGradStops[0], sheetTheme.bg || "#1b1a19")
         : sheetTheme.bg);
     const backThemeObj = {
       ...sheetTheme,
       bg: backBgHex,
-      ...(cfg.cardBackUseBaseColor ? { grad: 0, gradStops: undefined, gradType: "" } : {})
+      ...(effBackCfg.cardBackUseBaseColor ? { grad: 0, gradStops: undefined, gradType: "" } : {})
     };
     const accent = sheetTheme.fixed || sheetTheme.frame || sheetTheme.ink || "#ff5a36";
     const resolveColor = (mode, customVal, fallback) => {
@@ -2625,33 +2657,39 @@ function syncCardVisualPickers(scope, cardIndex = -1) {
       if (mode === "ink") return sheetTheme.ink || fallback;
       if (mode === "frame") return sheetTheme.frame || fallback;
       if (mode === "mute") return sheetTheme.mute || fallback;
-      if (mode === "stamp") return (cfg.stampAuto ?? true) ? accent : toHex6(cfg.stampColor, fallback);
+      if (mode === "stamp") return (effBackCfg.stampAuto ?? true) ? accent : toHex6(effBackCfg.stampColor, fallback);
       return accent;
     };
-    const stampAccent = resolveColor(cfg.cardBackLogoColorMode || "theme", cfg.cardBackLogoColor, accent);
-    const inheritedBorder = resolveBorderConfig(cfg, backCard);
+    const stampAccent = resolveColor(effBackCfg.cardBackLogoColorMode || "theme", effBackCfg.cardBackLogoColor, accent);
+    const inheritedBorder = resolveBorderConfig(effBackCfg, backCard);
     const borderBaseAccent = sheetTheme.fixed || normalizeHex(backCard?.accent, "") || backContext.accentHex || accent;
     const inheritedBorderColor = resolveBorderColor(inheritedBorder.colorMode, inheritedBorder.color, borderBaseAccent, sheetTheme);
-    const themeBorderColor = normalizeHex(cfg.cardBackBorderColorsByTheme?.[backContext.cardThemeKey], "");
+    const themeBorderColor = !backCard?.back?.cardBackBorderColorMode
+      ? normalizeHex(effBackCfg.cardBackBorderColorsByTheme?.[backContext.cardThemeKey], "")
+      : "";
     const borderAccent = themeBorderColor
-      || (cfg.cardBackBorderColorMode
-        ? resolveColor(cfg.cardBackBorderColorMode, cfg.cardBackBorderColor, stampAccent)
+      || (effBackCfg.cardBackBorderColorMode
+        ? resolveColor(effBackCfg.cardBackBorderColorMode, effBackCfg.cardBackBorderColor, stampAccent)
         : inheritedBorderColor);
     const themeBorderInput = $("card-back-theme-border-color");
     if (themeBorderInput) themeBorderInput.value = borderAccent;
     if ($("card-back-theme-border-label")) {
-      $("card-back-theme-border-label").textContent = `Back border colour for ${backContext.themeName}`;
+      $("card-back-theme-border-label").textContent = pvbEditScope === "card"
+        ? `Custom border colour (#${pvbSlotIndex + 1})`
+        : `Back border colour for ${backContext.themeName}`;
     }
-    if ($("card-back-theme-border-reset")) $("card-back-theme-border-reset").disabled = !themeBorderColor;
+    if ($("card-back-theme-border-reset")) {
+      $("card-back-theme-border-reset").disabled = pvbEditScope === "card" ? !backCard?.back?.cardBackBorderColorMode : !themeBorderColor;
+    }
     if (!document.activeElement?.classList?.contains("color-hex")) syncColorHexFields($("pvb-editor"));
     const stampStyle = {
-      ...resolveStampStyle({}, cfg),
-      ...(cfg.cardBackStampFill ? { fillMode: cfg.cardBackStampFill } : {})
+      ...resolveStampStyle({}, effBackCfg),
+      ...(effBackCfg.cardBackStampFill ? { fillMode: effBackCfg.cardBackStampFill } : {})
     };
-    const sheetPatternName = (PAPER_PATTERNS.find(p => p.id === (cfg.paperPattern || "none")) || PAPER_PATTERNS[0]).name;
+    const sheetPatternName = (PAPER_PATTERNS.find(p => p.id === (effBackCfg.paperPattern || "none")) || PAPER_PATTERNS[0]).name;
     const backPatColor = resolvePatternStrokeColor({
-      mode: cfg.cardBackPaperPatternColorMode || cfg.paperPatternColorMode || "auto",
-      customColor: cfg.cardBackPaperPatternColorMode ? cfg.cardBackPaperPatternColor : cfg.paperPatternColor,
+      mode: effBackCfg.cardBackPaperPatternColorMode || effBackCfg.paperPatternColorMode || "auto",
+      customColor: effBackCfg.cardBackPaperPatternColorMode ? effBackCfg.cardBackPaperPatternColor : effBackCfg.paperPatternColor,
       bgHex: backThemeObj.bg || "#1b1a19",
       accent
     });
@@ -2661,7 +2699,9 @@ function syncCardVisualPickers(scope, cardIndex = -1) {
       fallbackLabel: sheetPatternName,
       patternColor: backPatColor
     });
-    const inheritedBorderStyle = backCard?.border?.style ?? cfg.borderStyle ?? 0;
+    const inheritedBorderStyle = effBackCfg.cardBackBorderStyle !== "" && effBackCfg.cardBackBorderStyle !== undefined
+      ? Number(effBackCfg.cardBackBorderStyle)
+      : (backCard?.border?.style ?? effBackCfg.borderStyle ?? 0);
     visualSwatchControllers.get($("card-back-border-style"))?.sync({
       themeObj: backThemeObj,
       accentHex: borderAccent,
@@ -2671,7 +2711,7 @@ function syncCardVisualPickers(scope, cardIndex = -1) {
       themeObj: backThemeObj,
       accentHex: stampAccent,
       stampStyle,
-      fallbackLabel: getStampShapeName(cfg.stampShape || "round")
+      fallbackLabel: getStampShapeName(effBackCfg.cardBackStampShape || effBackCfg.stampShape || "round")
     });
     return;
   }
@@ -5127,13 +5167,119 @@ function captureBackSettingsSnapshot() {
   };
 }
 
-function openBackPreview(slotIndex = 0) {
+function readRawBackControlsSnapshot(fallbackSeed = 202) {
+  const out = {};
+  for (const key of BACK_SETTING_KEYS) {
+    if (key === "cardBackUseBaseColor") continue;
+    const el = $(SETTINGS_FIELDS[key]);
+    if (!el) continue;
+    const val = el.value;
+    out[key] = /^-?\d+(\.\d+)?$/.test(val) ? Number(val) : val;
+  }
+  if ($("card-back-use-base-color")) out.cardBackUseBaseColor = Boolean($("card-back-use-base-color").checked);
+  out.cardBackGradStops = Array.isArray(studioState.cardBackGradStops) && studioState.cardBackGradStops.length >= 2
+    ? studioState.cardBackGradStops.slice(0, 4)
+    : SET0.cardBackGradStops.slice();
+  out.cardBackGradStopOffsets = Array.isArray(studioState.cardBackGradStopOffsets) && studioState.cardBackGradStopOffsets.length === out.cardBackGradStops.length
+    ? studioState.cardBackGradStopOffsets.slice(0, 4)
+    : out.cardBackGradStops.map((_, i) => Math.round((i / Math.max(1, out.cardBackGradStops.length - 1)) * 100));
+  out.cardBackPaperPatternSeed = Math.max(1, Math.round(Number(pvbSeedCardDraft || fallbackSeed || 202)));
+  return out;
+}
+
+function backExportFilename(slotIndex = pvbSlotIndex, ext = "png") {
+  const card = studioState.cards[slotIndex];
+  const rawTitle = String(card?.title || "").trim();
+  const slug = rawTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const suffix = card?.back ? "custom-back" : "back";
+  return slug ? `${slug}-${suffix}.${ext}` : `card-${suffix}-${slotIndex + 1}.${ext}`;
+}
+
+function syncPvbScopeUi() {
+  const card = studioState.cards[pvbSlotIndex] || null;
+  const hasCard = Boolean(card);
+  const rawTitle = String(card?.title || `Card #${pvbSlotIndex + 1}`).trim();
+  const shortTitle = rawTitle.length > 18 ? `${rawTitle.slice(0, 17)}…` : rawTitle;
+  const isCardScope = pvbEditScope === "card" && hasCard;
+  const hasOverride = Boolean(card?.back && Object.keys(card.back).length);
+  if ($("pvb-scope-sheet")) {
+    $("pvb-scope-sheet").classList.toggle("is-active", !isCardScope);
+    $("pvb-scope-sheet").setAttribute("aria-pressed", String(!isCardScope));
+  }
+  if ($("pvb-scope-card")) {
+    $("pvb-scope-card").disabled = !hasCard;
+    $("pvb-scope-card").textContent = hasCard ? `Only #${pvbSlotIndex + 1}: ${shortTitle}` : "Only This Card";
+    $("pvb-scope-card").classList.toggle("is-active", isCardScope);
+    $("pvb-scope-card").setAttribute("aria-pressed", String(isCardScope));
+  }
+  if ($("pvb-card-custom-badge")) $("pvb-card-custom-badge").hidden = !hasOverride;
+  if ($("pvb-card-back-reset")) $("pvb-card-back-reset").hidden = !hasOverride;
+  if ($("pvb-preview-hint")) {
+    if (pvbPreviewViewMode === "3d") {
+      $("pvb-preview-hint").textContent = "Drag to spin 360° — inspect how the card back pairs with its front.";
+    } else if (isCardScope) {
+      $("pvb-preview-hint").textContent = `Customising only Card #${pvbSlotIndex + 1} (${rawTitle}). Exports under Customs with this card's name.`;
+    } else {
+      $("pvb-preview-hint").textContent = "Applies across all uncustomised mirrored card backs on print & PDF exports.";
+    }
+  }
+}
+
+function commitPvbCardOverrides() {
+  if (pvbEditScope !== "card" || !pvbSheetBackSnapshot) return;
+  const cur = studioState.cards[pvbSlotIndex];
+  if (!cur) return;
+  const raw = readRawBackControlsSnapshot(pvbSheetBackSnapshot.cardBackPaperPatternSeed || 202);
+  const nextBack = compactCardBackOverrides(raw, pvbSheetBackSnapshot);
+  if (nextBack) {
+    updateCard(pvbSlotIndex, { back: nextBack });
+  } else if ("back" in cur) {
+    const nextCard = { ...cur };
+    delete nextCard.back;
+    cardIds.set(nextCard, cardIdentity(cur));
+    studioState.cards = studioState.cards.map((item, idx) => idx === pvbSlotIndex ? nextCard : item);
+  }
+  syncPvbScopeUi();
+  buildRows();
+}
+
+function setPvbEditScope(nextScope) {
+  const card = studioState.cards[pvbSlotIndex] || null;
+  const resolved = nextScope === "card" && card ? "card" : "sheet";
+  if (pvbEditScope === "card" && resolved === "sheet") {
+    commitPvbCardOverrides();
+  } else if (pvbEditScope === "sheet") {
+    pvbSheetBackSnapshot = captureBackSettingsSnapshot();
+  }
+  pvbEditScope = resolved;
+  if (resolved === "card" && card) {
+    const merged = { ...(pvbSheetBackSnapshot || {}), ...(card.back || {}) };
+    pvbSeedCardDraft = Number(card.back?.cardBackPaperPatternSeed) || 0;
+    applyBackSettings(merged);
+  } else if (pvbSheetBackSnapshot) {
+    pvbSeedCardDraft = 0;
+    applyBackSettings(pvbSheetBackSnapshot);
+  }
+  syncCardBackControls();
+  syncBackGradSliderBar({ rebuildStops: true });
+  syncPvbScopeUi();
+  refreshBackPreview();
+}
+
+function openBackPreview(slotIndex = 0, { scope = "auto" } = {}) {
   if (!$("pvb")) return;
   const wasClosed = $("pvb").hidden;
   pvbSlotIndex = Math.max(0, Number.isFinite(Number(slotIndex)) ? Number(slotIndex) : 0);
+  const targetCard = studioState.cards[pvbSlotIndex] || null;
   if (wasClosed) {
     previousFocus = document.activeElement;
-    pvbEntrySnapshot = captureBackSettingsSnapshot();
+    pvbEditScope = "sheet";
+    pvbSheetBackSnapshot = captureBackSettingsSnapshot();
+    pvbEntrySnapshot = {
+      sheet: captureBackSettingsSnapshot(),
+      slotIndex: pvbSlotIndex,
+      cardBack: targetCard?.back ? structuredClone(targetCard.back) : undefined
+    };
     pvbPreviewViewMode = "2d";
     pvb3dRotation = { rx: -10, ry: 156 };
     switchPvbTab("bg");
@@ -5142,12 +5288,21 @@ function openBackPreview(slotIndex = 0) {
   }
   populateInspectorSelects();
   $("pvb").hidden = false;
+  const wantCardScope = (scope === "card" || (scope === "auto" && Boolean(targetCard?.back && Object.keys(targetCard.back).length))) && Boolean(targetCard);
+  setPvbEditScope(wantCardScope ? "card" : "sheet");
   setPvbPreviewView(pvbPreviewViewMode);
   $("pvbx")?.focus();
 }
 
 function closeBackPreview() {
   if (!$("pvb")) return;
+  if (pvbEditScope === "card" && pvbSheetBackSnapshot) {
+    pvbEditScope = "sheet";
+    pvbSeedCardDraft = 0;
+    applyBackSettings(pvbSheetBackSnapshot);
+    readSettings();
+  }
+  pvbSheetBackSnapshot = null;
   $("pvb").hidden = true;
   pvbPreviewViewMode = "2d";
   pvb3dDragState = null;
@@ -5159,25 +5314,62 @@ function closeBackPreview() {
 
 function cancelBackPreview() {
   if (pvbEntrySnapshot) {
-    const current = captureBackSettingsSnapshot();
-    if (JSON.stringify(current) !== JSON.stringify(pvbEntrySnapshot)) {
-      applyBackSettings(pvbEntrySnapshot);
-      syncCardBackControls();
-      render();
-      message("Cancelled card back edits.");
+    const entry = pvbEntrySnapshot;
+    if (pvbEditScope === "card" && pvbSheetBackSnapshot) {
+      pvbEditScope = "sheet";
+      pvbSeedCardDraft = 0;
     }
+    pvbSheetBackSnapshot = null;
+    applyBackSettings(entry.sheet);
+    const cur = studioState.cards[entry.slotIndex];
+    if (cur) {
+      if (entry.cardBack) {
+        updateCard(entry.slotIndex, { back: sanitizeCardBackOverrides(entry.cardBack) });
+      } else if ("back" in cur) {
+        const nextCard = { ...cur };
+        delete nextCard.back;
+        cardIds.set(nextCard, cardIdentity(cur));
+        studioState.cards = studioState.cards.map((item, idx) => idx === entry.slotIndex ? nextCard : item);
+      }
+    }
+    readSettings();
+    syncCardBackControls();
+    buildRows();
+    render();
+    message("Cancelled card back edits.");
   }
   closeBackPreview();
 }
 
 function applyBackPreview() {
+  if (pvbEditScope === "card") commitPvbCardOverrides();
+  const label = pvbEditScope === "card" ? `customise card #${pvbSlotIndex + 1} back` : "edit card back";
   pvbEntrySnapshot = null;
-  recordDiscrete("edit card back");
-  render();
   closeBackPreview();
+  recordDiscrete(label);
+  render();
 }
 
 function resetBackSettings() {
+  if (pvbEditScope === "card") {
+    const cur = studioState.cards[pvbSlotIndex];
+    if (cur && "back" in cur) {
+      const nextCard = { ...cur };
+      delete nextCard.back;
+      cardIds.set(nextCard, cardIdentity(cur));
+      studioState.cards = studioState.cards.map((item, idx) => idx === pvbSlotIndex ? nextCard : item);
+    }
+    pvbSeedCardDraft = 0;
+    if (pvbSheetBackSnapshot) applyBackSettings(pvbSheetBackSnapshot);
+    syncCardBackControls();
+    syncPvbScopeUi();
+    syncCardVisualPickers("pvb", pvbSlotIndex);
+    recordDiscrete(`reset card #${pvbSlotIndex + 1} back to sheet`);
+    buildRows();
+    render();
+    refreshBackPreview();
+    return;
+  }
   applyBackSettings({
     cardBackUseBaseColor: SET0.cardBackUseBaseColor,
     cardBackBorderColorsByTheme: {},
@@ -5211,8 +5403,10 @@ function resetBackSettings() {
     cardBackStampScale: SET0.cardBackStampScale,
     cardBackStampRotation: SET0.cardBackStampRotation
   });
+  pvbSheetBackSnapshot = captureBackSettingsSnapshot();
   pvbActiveGradStop = 0;
   syncCardBackControls();
+  syncPvbScopeUi();
   syncCardVisualPickers("pvb", pvbSlotIndex);
   recordDiscrete("reset card back design");
   render();
@@ -6000,6 +6194,7 @@ function bindEvents() {
   attachDrawerSheetJump("settings-sec-box", "svg.box-template-page");
   $("card-back-use-base-color")?.addEventListener("change", () => {
     if ($("card-back-bg-mode")) $("card-back-bg-mode").value = "theme";
+    if (pvbEditScope === "card") commitPvbCardOverrides();
     syncCardBackControls();
     scheduleRender();
   });
@@ -6115,12 +6310,32 @@ function bindEvents() {
     pvb3dRotation = { rx: pvb3dRotation.rx, ry: pvb3dRotation.ry + 180 };
     updatePvb3dTransform();
   });
+  $("pvb-scope-sheet")?.addEventListener("click", () => setPvbEditScope("sheet"));
+  $("pvb-scope-card")?.addEventListener("click", () => setPvbEditScope("card"));
+  $("pvb-card-back-reset")?.addEventListener("click", () => {
+    if (pvbEditScope === "card") resetBackSettings();
+    else {
+      const cur = studioState.cards[pvbSlotIndex];
+      if (cur && "back" in cur) {
+        const nextCard = { ...cur };
+        delete nextCard.back;
+        cardIds.set(nextCard, cardIdentity(cur));
+        studioState.cards = studioState.cards.map((item, idx) => idx === pvbSlotIndex ? nextCard : item);
+        recordDiscrete(`reset card #${pvbSlotIndex + 1} back to sheet`);
+        buildRows();
+        render();
+        syncPvbScopeUi();
+        refreshBackPreview();
+      }
+    }
+  });
   ["csize", "corient", "vc-badge"].forEach(id => $(id)?.addEventListener("change", () => {
     syncCardBackControls();
     scheduleRender();
   }));
   ["card-back-bg-mode", "card-back-grad-mode", "card-back-paper-pattern", "card-back-paper-color-mode", "card-back-border-style", "card-back-border-mode", "card-back-logo-mode", "card-back-stamp-shape", "card-back-stamp-fill", "card-back-stamp-wash-mode"].forEach(id => {
     $(id)?.addEventListener("change", () => {
+      if (pvbEditScope === "card") commitPvbCardOverrides();
       syncCardBackControls();
       scheduleRender();
     });
@@ -6133,6 +6348,7 @@ function bindEvents() {
       if (id === "card-back-paper-color" && $("card-back-paper-color-mode")) {
         $("card-back-paper-color-mode").value = "custom";
       }
+      if (pvbEditScope === "card") commitPvbCardOverrides();
       syncCardBackControls();
       scheduleRender();
     });
@@ -6143,6 +6359,7 @@ function bindEvents() {
     onPick: hex => {
       if ($("card-back-paper-color-mode")) $("card-back-paper-color-mode").value = "custom";
       if ($("card-back-paper-color")) $("card-back-paper-color").value = hex;
+      if (pvbEditScope === "card") commitPvbCardOverrides();
       syncCardBackControls();
       recordDiscrete("change card back pattern colour");
       render();
@@ -6150,6 +6367,7 @@ function bindEvents() {
     },
     onRainbow: () => {
       if ($("card-back-paper-color-mode")) $("card-back-paper-color-mode").value = "rainbow";
+      if (pvbEditScope === "card") commitPvbCardOverrides();
       syncCardBackControls();
       recordDiscrete("set card back pattern colour to rainbow");
       render();
@@ -6157,6 +6375,7 @@ function bindEvents() {
     },
     onMatchInk: () => {
       if ($("card-back-paper-color-mode")) $("card-back-paper-color-mode").value = "auto";
+      if (pvbEditScope === "card") commitPvbCardOverrides();
       syncCardBackControls();
       recordDiscrete("set card back pattern colour to auto");
       render();
@@ -6164,9 +6383,15 @@ function bindEvents() {
     }
   });
   $("card-back-paper-seed-btn")?.addEventListener("click", () => {
-    studioState.cardBackPaperPatternSeed = nextPatternSeed(studioState.cardBackPaperPatternSeed);
+    if (pvbEditScope === "card") {
+      const curSeed = pvbSeedCardDraft || studioState.cards[pvbSlotIndex]?.back?.cardBackPaperPatternSeed || studioState.cardBackPaperPatternSeed || 202;
+      pvbSeedCardDraft = nextPatternSeed(curSeed);
+      commitPvbCardOverrides();
+    } else {
+      studioState.cardBackPaperPatternSeed = nextPatternSeed(studioState.cardBackPaperPatternSeed);
+      readSettings();
+    }
     syncCardBackControls();
-    readSettings();
     recordDiscrete("randomise card back pattern seed");
     render();
     refreshBackPreview();
@@ -6175,12 +6400,14 @@ function bindEvents() {
     onPick: hex => {
       if ($("card-back-stamp-wash-mode")) $("card-back-stamp-wash-mode").value = "custom";
       if ($("card-back-stamp-wash-color")) $("card-back-stamp-wash-color").value = hex;
+      if (pvbEditScope === "card") commitPvbCardOverrides();
       syncCardBackControls();
       recordDiscrete("change card back wash colour");
       render();
     },
     onMatchInk: () => {
       if ($("card-back-stamp-wash-mode")) $("card-back-stamp-wash-mode").value = "same";
+      if (pvbEditScope === "card") commitPvbCardOverrides();
       syncCardBackControls();
       recordDiscrete("match card back wash colour to ink");
       render();
@@ -6203,6 +6430,7 @@ function bindEvents() {
         const delta = pct - initialMid;
         studioState.cardBackGradStopOffsets[mIdx] = Math.max(0, Math.min(100, Math.round(startLeft + delta)));
         studioState.cardBackGradStopOffsets[mIdx + 1] = Math.max(0, Math.min(100, Math.round(startRight + delta)));
+        if (pvbEditScope === "card") commitPvbCardOverrides();
         syncBackGradSliderBar({ rebuildStops: false });
         scheduleRender();
       };
@@ -6234,6 +6462,7 @@ function bindEvents() {
       studioState.cardBackGradStops.splice(insertAt, 0, newHex);
       studioState.cardBackGradStopOffsets.splice(insertAt, 0, clickPct);
       pvbActiveGradStop = insertAt;
+      if (pvbEditScope === "card") commitPvbCardOverrides();
       syncBackGradSliderBar({ rebuildStops: true });
       recordDiscrete("add card back gradient colour");
       render();
@@ -6253,6 +6482,7 @@ function bindEvents() {
     const updatePos = clientX => {
       const pct = Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * 100)));
       studioState.cardBackGradStopOffsets[idx] = pct;
+      if (pvbEditScope === "card") commitPvbCardOverrides();
       syncBackGradSliderBar({ rebuildStops: false });
       scheduleRender();
     };
@@ -6276,6 +6506,7 @@ function bindEvents() {
     ensureBackGradState();
     studioState.cardBackGradStops[idx] = toHex6(input.value, "#111111");
     pvbActiveGradStop = idx;
+    if (pvbEditScope === "card") commitPvbCardOverrides();
     syncBackGradSliderBar({ rebuildStops: false });
     scheduleRender();
   });
@@ -6287,6 +6518,7 @@ function bindEvents() {
     studioState.cardBackGradStops.splice(stops.length - 1, 0, mid);
     studioState.cardBackGradStopOffsets.splice(offsets.length - 1, 0, newPct);
     pvbActiveGradStop = studioState.cardBackGradStops.length - 2;
+    if (pvbEditScope === "card") commitPvbCardOverrides();
     syncBackGradSliderBar({ rebuildStops: true });
     recordDiscrete("add card back gradient colour");
     render();
@@ -6298,6 +6530,7 @@ function bindEvents() {
     studioState.cardBackGradStops.splice(rmIdx, 1);
     studioState.cardBackGradStopOffsets.splice(rmIdx, 1);
     pvbActiveGradStop = Math.max(0, Math.min(studioState.cardBackGradStops.length - 1, rmIdx));
+    if (pvbEditScope === "card") commitPvbCardOverrides();
     syncBackGradSliderBar({ rebuildStops: true });
     recordDiscrete("remove card back gradient colour");
     render();
@@ -6325,7 +6558,7 @@ function bindEvents() {
   });
   $("pvbsvg")?.addEventListener("click", () => {
     const markup = backCardPreviewSvg(pvbSlotIndex);
-    triggerDownload(new Blob([markup], { type: "image/svg+xml" }), `card-back-${pvbSlotIndex + 1}.svg`);
+    triggerDownload(new Blob([markup], { type: "image/svg+xml" }), backExportFilename(pvbSlotIndex, "svg"));
   });
   $("pvbpng")?.addEventListener("click", async () => {
     try {
@@ -6336,7 +6569,7 @@ function bindEvents() {
           reject(new Error("Canvas export failed."));
           return;
         }
-        triggerDownload(blob, `card-back-${pvbSlotIndex + 1}.png`);
+        triggerDownload(blob, backExportFilename(pvbSlotIndex, "png"));
         resolve();
       }));
     } catch (error) { message("Card back PNG export failed: " + error.message); }
@@ -8052,6 +8285,16 @@ function bindEvents() {
   $("pv-wear-reset")?.addEventListener("click", () => {
     clearCardOverrideFields(["grain", "edgeWear", "scuffs", "scuffRotation", "paperPattern", "paperPatternOpacity", "paperPatternScale", "paperPatternColorMode", "paperPatternColor", "paperPatternSeed"], "reset card paper wear");
   });
+  $("pv-edit-back-btn")?.addEventListener("click", () => {
+    const idx = previewIndex;
+    if (idx < 0) return;
+    if ($("card-back") && !$("card-back").checked) {
+      $("card-back").checked = true;
+      readSettings();
+    }
+    applyPreview();
+    openBackPreview(idx, { scope: "card" });
+  });
   $("pv-stamp-style-reset")?.addEventListener("click", () => {
     clearCardOverrideFields(["sk", "stx", "stampYear", "extraStamps", "stampAuto", "stampColor", "stampStyle", "stampWear"], "reset card stamp style");
   });
@@ -9537,6 +9780,16 @@ function bindRightInspectorEvents() {
   });
   $("insp-reset-style")?.addEventListener("click", () => {
     if (studioState.selectedCard >= 0) resetSingleCardStyling(studioState.selectedCard);
+  });
+  $("insp-edit-back-btn")?.addEventListener("click", () => {
+    const idx = studioState.selectedCard;
+    if (idx < 0) return;
+    if ($("card-back") && !$("card-back").checked) {
+      $("card-back").checked = true;
+      readSettings();
+      render();
+    }
+    openBackPreview(idx, { scope: "card" });
   });
   $("insp-copy-stamp-page")?.addEventListener("click", () => {
     const idx = studioState.selectedCard;

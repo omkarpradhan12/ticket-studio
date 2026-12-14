@@ -16,6 +16,38 @@ export { PAPER_PATTERNS };
 export const CW = 170;
 const VALID_PAPER_PATTERNS = new Set(PAPER_PATTERNS.map(p => p.id));
 
+function renderTiledPatternParts({
+  patternId,
+  patId,
+  rbId,
+  maskId,
+  x = 0,
+  y = 0,
+  width,
+  height,
+  strokeCol = "#261b12",
+  strokeScale = 1,
+  patternScale = 1,
+  opacity = ".65",
+  isRainbow = false,
+  pointerNone = false
+}) {
+  const ptr = pointerNone ? ' pointer-events="none"' : "";
+  if (isRainbow) {
+    const rbDef = renderRainbowGradientDef(rbId, width, height, x, y);
+    const patDef = renderPaperPatternMarkup(patternId, patId, "#ffffff", strokeScale, patternScale);
+    const maskDef = `<mask id="${maskId}"><rect x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#${patId})"/></mask>`;
+    return {
+      def: `${rbDef}${patDef}${maskDef}`,
+      overlay: `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#${rbId})" mask="url(#${maskId})" opacity="${opacity}"${ptr}/>`
+    };
+  }
+  return {
+    def: renderPaperPatternMarkup(patternId, patId, strokeCol, strokeScale, patternScale),
+    overlay: `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#${patId})" opacity="${opacity}"${ptr}/>`
+  };
+}
+
 export function renderPaperPatternSwatchSvg(patternId, theme = {}, scope = "sw", explicitColor = "") {
   const bg = theme.bg || "#f2eadb";
   const isDark = lum(bg) < 0.45;
@@ -35,8 +67,20 @@ export function renderPaperPatternSwatchSvg(patternId, theme = {}, scope = "sw",
     const scatter = renderIntermittentPatternMarkup(patternId, { width: 48, height: 34, strokeColor: strokeCol, strokeScale: 1.35, rainbow: isRainbow, swatch: true });
     return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true"><rect width="48" height="34" rx="3" fill="${bg}"/><g opacity=".65">${scatter}</g></svg>`;
   }
-  const def = `${rbDef}${renderPaperPatternMarkup(patternId, pid, strokeCol, 1.5, 1)}`;
-  return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true"><defs>${def}</defs><rect width="48" height="34" rx="3" fill="${bg}"/><rect width="48" height="34" rx="3" fill="url(#${pid})" opacity=".65"/></svg>`;
+  const tiled = renderTiledPatternParts({
+    patternId,
+    patId: pid,
+    rbId,
+    maskId: `${pid}-m`,
+    width: 48,
+    height: 34,
+    strokeCol,
+    strokeScale: 1.5,
+    patternScale: 1,
+    opacity: ".65",
+    isRainbow
+  });
+  return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true"><defs>${tiled.def}</defs><rect width="48" height="34" rx="3" fill="${bg}"/>${tiled.overlay}</svg>`;
 }
 
 export function resolvePatternStrokeColor({ mode = "auto", customColor = "", bgHex = "#f2eadb", accent = "" }) {
@@ -62,7 +106,7 @@ function renderPaperPatternBg({
   const patScale = Math.max(0.5, Math.min(2.5, (Number(paperPatternScale) || 100) / 100));
   const isRainbow = paperPatternColorMode === "rainbow";
   const patCol = isRainbow
-    ? "#ff5a36"
+    ? "#ffffff"
     : resolvePatternStrokeColor({ mode: paperPatternColorMode, customColor: paperPatternColor, bgHex, accent });
   const bx = -bl, by = -bl, bw = CW + 2 * bl, bh = CH + 2 * bl;
   const opStr = (patOp / 100 * 0.42).toFixed(2);
@@ -83,13 +127,22 @@ function renderPaperPatternBg({
       overlay: `<g opacity="${opStr}" pointer-events="none">${scattered}</g>`
     };
   }
-  const rbId = `pprb${uid}`;
-  const rbDef = isRainbow ? renderRainbowGradientDef(rbId, bw, bh, bx, by) : "";
-  const tiledStroke = isRainbow ? `url(#${rbId})` : patCol;
-  return {
-    def: `${rbDef}${renderPaperPatternMarkup(pat, `ppat${uid}`, tiledStroke, 1, patScale)}`,
-    overlay: `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="url(#ppat${uid})" opacity="${opStr}" pointer-events="none"/>`
-  };
+  return renderTiledPatternParts({
+    patternId: pat,
+    patId: `ppat${uid}`,
+    rbId: `pprb${uid}`,
+    maskId: `ppm${uid}`,
+    x: bx,
+    y: by,
+    width: bw,
+    height: bh,
+    strokeCol: patCol,
+    strokeScale: 1,
+    patternScale: patScale,
+    opacity: opStr,
+    isRainbow,
+    pointerNone: true
+  });
 }
 
 function renderPaperSurfaceFx({ uid, CW, CH, bgHex = "#f2eadb", grain = 0, edgeWear = 0, scuffs = 0, scuffRotation = 0, seedBase = 5 }) {
@@ -1059,6 +1112,8 @@ export function renderCardBack(slotIndex, cfg, card = null) {
     ? (cfg.bleed ? (bleedMm * 2.83465 / K) : 0)
     : (cfg.one ? 0 : (cfg.bleed ? bleedMm / K : 0));
 
+  const cardBackOverride = card?.back && typeof card.back === "object" && !Array.isArray(card.back) ? card.back : null;
+  const backCfg = cardBackOverride ? { ...cfg, ...cardBackOverride } : cfg;
   const styleCard = card
     ? {
         theme: card.theme,
@@ -1070,27 +1125,27 @@ export function renderCardBack(slotIndex, cfg, card = null) {
         gradientSpread: card.gradientSpread
       }
     : { h: 35, s: 0.72 };
-  const resolved = resolveCardRenderOptions(styleCard, { ...cfg, cornerHardware: cfg.cornerHardware || "none" });
+  const resolved = resolveCardRenderOptions(styleCard, { ...backCfg, cornerHardware: backCfg.cornerHardware || "none" });
   const T = resolved.theme;
   const U = T.fixed || T.frame || T.ink;
   const uid = `bk${slotIndex}`;
 
   // Keep old custom back fills readable; the new toggle selects the card's own solid base colour.
-  const backBgMode = cfg.cardBackBgMode || "theme";
-  const useCardBaseColor = Boolean(cfg.cardBackUseBaseColor);
-  const customBgHex = HEX6_RE.test(String(cfg.cardBackBgColor || "").trim())
-    ? String(cfg.cardBackBgColor).trim().toLowerCase()
+  const backBgMode = backCfg.cardBackBgMode || "theme";
+  const useCardBaseColor = Boolean(backCfg.cardBackUseBaseColor);
+  const customBgHex = HEX6_RE.test(String(backCfg.cardBackBgColor || "").trim())
+    ? String(backCfg.cardBackBgColor).trim().toLowerCase()
     : T.bg;
-  const backGradStops = Array.isArray(cfg.cardBackGradStops) && cfg.cardBackGradStops.length >= 2
-    ? cfg.cardBackGradStops.map(s => String(s || "").trim().toLowerCase()).filter(s => HEX6_RE.test(s)).slice(0, 4)
+  const backGradStops = Array.isArray(backCfg.cardBackGradStops) && backCfg.cardBackGradStops.length >= 2
+    ? backCfg.cardBackGradStops.map(s => String(s || "").trim().toLowerCase()).filter(s => HEX6_RE.test(s)).slice(0, 4)
     : [];
   const validBackStops = backGradStops.length >= 2 ? backGradStops : [T.gs || "#0b0b10", U || "#ff5a36"];
-  const backGradOffsets = Array.isArray(cfg.cardBackGradStopOffsets) && cfg.cardBackGradStopOffsets.length === validBackStops.length
-    ? cfg.cardBackGradStopOffsets
+  const backGradOffsets = Array.isArray(backCfg.cardBackGradStopOffsets) && backCfg.cardBackGradStopOffsets.length === validBackStops.length
+    ? backCfg.cardBackGradStopOffsets
     : null;
-  const backGradMode = cfg.cardBackGradMode || "linear";
-  const backGradAngle = cfg.cardBackGradAngle ?? resolved.gradientAngle ?? 180;
-  const backGradSpread = cfg.cardBackGradSpread ?? resolved.gradientSpread ?? 32;
+  const backGradMode = backCfg.cardBackGradMode || "linear";
+  const backGradAngle = backCfg.cardBackGradAngle ?? resolved.gradientAngle ?? 180;
+  const backGradSpread = backCfg.cardBackGradSpread ?? resolved.gradientSpread ?? 32;
 
   const useCustomBg = !useCardBaseColor && backBgMode === "custom";
   const useCustomGrad = !useCardBaseColor && backBgMode === "gradient";
@@ -1115,10 +1170,10 @@ export function renderCardBack(slotIndex, cfg, card = null) {
     const cleanCustom = HEX6_RE.test(String(customVal || "").trim())
       ? String(customVal).trim().toLowerCase()
       : fallback;
-    const stampInkFallback = HEX6_RE.test(String(cfg.stampColor || "").trim())
-      ? String(cfg.stampColor).trim().toLowerCase()
+    const stampInkFallback = HEX6_RE.test(String(backCfg.stampColor || "").trim())
+      ? String(backCfg.stampColor).trim().toLowerCase()
       : U;
-    const stampModeColor = cfg.stampAuto ? (T.fixed || stampInkFallback) : stampInkFallback;
+    const stampModeColor = backCfg.stampAuto ? (T.fixed || stampInkFallback) : stampInkFallback;
     if (mode === "custom") return cleanCustom;
     if (mode === "ink") return T.ink || U;
     if (mode === "frame") return T.frame || U;
@@ -1128,24 +1183,24 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   };
 
   // Back stamp colour & independent back border colour
-  const backStampColor = resolveBackModeColor(cfg.cardBackLogoColorMode || "theme", cfg.cardBackLogoColor, U);
-  const borderMode = cfg.cardBackBorderColorMode || "";
-  const baseBorder = resolveBorderConfig(cfg, card);
-  const backBorderOverride = cfg.cardBackBorderStyle !== undefined && cfg.cardBackBorderStyle !== "" && Number.isFinite(Number(cfg.cardBackBorderStyle))
-    ? { style: Number(cfg.cardBackBorderStyle) }
+  const backStampColor = resolveBackModeColor(backCfg.cardBackLogoColorMode || "theme", backCfg.cardBackLogoColor, U);
+  const borderMode = backCfg.cardBackBorderColorMode || "";
+  const baseBorder = resolveBorderConfig(backCfg, card);
+  const backBorderOverride = backCfg.cardBackBorderStyle !== undefined && backCfg.cardBackBorderStyle !== "" && Number.isFinite(Number(backCfg.cardBackBorderStyle))
+    ? { style: Number(backCfg.cardBackBorderStyle) }
     : {};
   const uniformBorder = { ...baseBorder, ...backBorderOverride };
   const backThemeKey = card?.theme && THEMES[card.theme]
     ? card.theme
-    : (cfg.themeForce && THEMES[cfg.themeForce] ? cfg.themeForce : (THEMES[cfg.style] ? cfg.style : "cream"));
-  const themeBorderColor = cfg.cardBackBorderColorsByTheme?.[backThemeKey];
-  if (HEX6_RE.test(String(themeBorderColor || "").trim())) {
+    : (backCfg.themeForce && THEMES[backCfg.themeForce] ? backCfg.themeForce : (THEMES[backCfg.style] ? backCfg.style : "cream"));
+  const themeBorderColor = backCfg.cardBackBorderColorsByTheme?.[backThemeKey];
+  if (!cardBackOverride?.cardBackBorderColorMode && HEX6_RE.test(String(themeBorderColor || "").trim())) {
     uniformBorder.colorMode = "custom";
     uniformBorder.color = String(themeBorderColor).trim().toLowerCase();
     uniformBorder.innerColorMode = "custom";
     uniformBorder.innerColor = String(themeBorderColor).trim().toLowerCase();
   } else if (borderMode) {
-    const backBorderColor = resolveBackModeColor(borderMode, cfg.cardBackBorderColor, backStampColor);
+    const backBorderColor = resolveBackModeColor(borderMode, backCfg.cardBackBorderColor, backStampColor);
     uniformBorder.colorMode = "custom";
     uniformBorder.color = backBorderColor;
     uniformBorder.innerColorMode = "custom";
@@ -1166,20 +1221,20 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   // Fixed seed paper texture/wear & surface pattern
   const rn = k => { const v = Math.sin(43 * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
   const scAngle = resolved.scuffRotation !== null ? resolved.scuffRotation : Math.round(rn(5) * 60 - 30);
-  const backPat = VALID_PAPER_PATTERNS.has(cfg.cardBackPaperPattern) ? cfg.cardBackPaperPattern : resolved.paperPattern;
-  const backPatOp = (cfg.cardBackPaperPattern && cfg.cardBackPaperPattern !== "none" && cfg.cardBackPaperPatternOpacity !== undefined && cfg.cardBackPaperPatternOpacity !== null)
-    ? cfg.cardBackPaperPatternOpacity
+  const backPat = VALID_PAPER_PATTERNS.has(backCfg.cardBackPaperPattern) ? backCfg.cardBackPaperPattern : resolved.paperPattern;
+  const backPatOp = (backCfg.cardBackPaperPattern && backCfg.cardBackPaperPattern !== "none" && backCfg.cardBackPaperPatternOpacity !== undefined && backCfg.cardBackPaperPatternOpacity !== null)
+    ? backCfg.cardBackPaperPatternOpacity
     : resolved.paperPatternOpacity;
-  const backPatScale = (cfg.cardBackPaperPatternScale !== undefined && cfg.cardBackPaperPatternScale !== "" && (Number(cfg.cardBackPaperPatternScale) !== 100 || (cfg.cardBackPaperPattern && cfg.cardBackPaperPattern !== "none")))
-    ? Math.max(50, Math.min(250, Number(cfg.cardBackPaperPatternScale) || 100))
+  const backPatScale = (backCfg.cardBackPaperPatternScale !== undefined && backCfg.cardBackPaperPatternScale !== "" && (Number(backCfg.cardBackPaperPatternScale) !== 100 || (backCfg.cardBackPaperPattern && backCfg.cardBackPaperPattern !== "none")))
+    ? Math.max(50, Math.min(250, Number(backCfg.cardBackPaperPatternScale) || 100))
     : resolved.paperPatternScale;
-  const hasOwnBackSeed = Number.isFinite(Number(cfg.cardBackPaperPatternSeed)) && Number(cfg.cardBackPaperPatternSeed) > 0;
-  const backPatSeed = hasOwnBackSeed ? Math.round(Number(cfg.cardBackPaperPatternSeed)) : resolved.paperPatternSeed;
-  const backPatColorMode = ["auto", "accent", "custom", "rainbow"].includes(cfg.cardBackPaperPatternColorMode)
-    ? cfg.cardBackPaperPatternColorMode
+  const hasOwnBackSeed = Number.isFinite(Number(backCfg.cardBackPaperPatternSeed)) && Number(backCfg.cardBackPaperPatternSeed) > 0;
+  const backPatSeed = hasOwnBackSeed ? Math.round(Number(backCfg.cardBackPaperPatternSeed)) : resolved.paperPatternSeed;
+  const backPatColorMode = ["auto", "accent", "custom", "rainbow"].includes(backCfg.cardBackPaperPatternColorMode)
+    ? backCfg.cardBackPaperPatternColorMode
     : resolved.paperPatternColorMode;
-  const backPatColor = HEX6_RE.test(String(cfg.cardBackPaperPatternColor || "").trim())
-    ? String(cfg.cardBackPaperPatternColor).trim().toLowerCase()
+  const backPatColor = HEX6_RE.test(String(backCfg.cardBackPaperPatternColor || "").trim())
+    ? String(backCfg.cardBackPaperPatternColor).trim().toLowerCase()
     : resolved.paperPatternColor;
   const backPaperPat = renderPaperPatternBg({
     uid,
@@ -1208,31 +1263,31 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   });
 
   // Always centered stamp logo: rotatable, resizable, with configurable ink wash/wear & style
-  const rawShape = cfg.cardBackStampShape || cfg.stampShape || "round";
+  const rawShape = backCfg.cardBackStampShape || backCfg.stampShape || "round";
   const sk = rawShape === "mixed" ? "round" : rawShape;
   const baseCenterScale = Math.max(1.45, Math.min(2.85, Math.min(CW, CH) * 0.0162));
-  const scaleMult = Math.max(0.5, Math.min(2, (Number(cfg.cardBackStampScale ?? 100) || 100) / 100));
+  const scaleMult = Math.max(0.5, Math.min(2, (Number(backCfg.cardBackStampScale ?? 100) || 100) / 100));
   const centerScale = Number((baseCenterScale * scaleMult).toFixed(2));
-  const stampRot = Number.isFinite(Number(cfg.cardBackStampRotation)) ? Number(cfg.cardBackStampRotation) : -14;
-  const stampWear = Math.max(0, Math.min(100, Number(cfg.cardBackStampWear ?? 0) || 0));
-  const stampOpacity = Math.max(20, Math.min(100, Number(cfg.cardBackStampOpacity ?? 100) || 100));
-  const resolvedStyle = resolveStampStyle(cfg, null);
-  const effBackFill = cfg.cardBackStampFill || resolvedStyle.fillMode;
+  const stampRot = Number.isFinite(Number(backCfg.cardBackStampRotation)) ? Number(backCfg.cardBackStampRotation) : -14;
+  const stampWear = Math.max(0, Math.min(100, Number(backCfg.cardBackStampWear ?? 0) || 0));
+  const stampOpacity = Math.max(20, Math.min(100, Number(backCfg.cardBackStampOpacity ?? 100) || 100));
+  const resolvedStyle = resolveStampStyle(backCfg, null);
+  const effBackFill = backCfg.cardBackStampFill || resolvedStyle.fillMode;
   const cleanStyle = {
     ...resolvedStyle,
-    ...(cfg.cardBackStampFill ? { fillMode: cfg.cardBackStampFill } : {}),
+    ...(backCfg.cardBackStampFill ? { fillMode: backCfg.cardBackStampFill } : {}),
     ...(effBackFill === "tinted"
       ? {
-          ...(cfg.cardBackStampWashLevel !== undefined ? { washLevel: Number(cfg.cardBackStampWashLevel) } : {}),
-          ...(cfg.cardBackStampWashMode ? { washColorMode: cfg.cardBackStampWashMode } : {}),
-          ...(cfg.cardBackStampWashColor ? { washColor: cfg.cardBackStampWashColor } : {})
+          ...(backCfg.cardBackStampWashLevel !== undefined ? { washLevel: Number(backCfg.cardBackStampWashLevel) } : {}),
+          ...(backCfg.cardBackStampWashMode ? { washColorMode: backCfg.cardBackStampWashMode } : {}),
+          ...(backCfg.cardBackStampWashColor ? { washColor: backCfg.cardBackStampWashColor } : {})
         }
       : {}),
     wear: stampWear,
     opacity: stampOpacity
   };
-  const backStampText = (cfg.cardBackStampText !== undefined && cfg.cardBackStampText !== "") ? cfg.cardBackStampText : (cfg.stamp || "Soul Fuel");
-  const backStampYear = (cfg.cardBackStampYear !== undefined && cfg.cardBackStampYear !== "") ? cfg.cardBackStampYear : (cfg.stampYear || "2026");
+  const backStampText = (backCfg.cardBackStampText !== undefined && backCfg.cardBackStampText !== "") ? backCfg.cardBackStampText : (backCfg.stamp || "Soul Fuel");
+  const backStampYear = (backCfg.cardBackStampYear !== undefined && backCfg.cardBackStampYear !== "") ? backCfg.cardBackStampYear : (backCfg.stampYear || "2026");
   const stampWearFilterId = stampWear > 0 ? `bsw${uid}` : "";
   const stampWearFilterDef = stampWear > 0
     ? `<filter id="${stampWearFilterId}" x="-12%" y="-12%" width="124%" height="124%"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="42" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="${(stampWear / 100 * 1.4).toFixed(2)}"/></filter>`
