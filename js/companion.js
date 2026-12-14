@@ -18,6 +18,7 @@ import {
   createSampleCompanionDeck,
   ensureCardBorderObject,
   ensureCardExtraStamps,
+  normalizeCompanionCard,
   parseCompanionProject,
   serializeCompanionProject,
   validateCompanionProjectInput
@@ -1373,6 +1374,52 @@ function applyCopiedStyleToIndices(indices, label = "Paste style") {
   setStatus(`Applied "${state.copiedStyle.sourceTitle}" style to ${valid.length} card${valid.length === 1 ? "" : "s"} (kept original text & photos).`);
 }
 
+function createNewCard() {
+  const cards = Array.isArray(state.project.cards) ? state.project.cards : (state.project.cards = []);
+  if (cards.length >= MAX_CARDS_LIMIT) {
+    showAlertBanner(`Deck limit is ${MAX_CARDS_LIMIT} cards — delete a card before adding another.`, "warn");
+    return;
+  }
+
+  stopDeckInertia({ snapToCenter: true });
+  history.endCoalescing();
+
+  const settings = state.project.settings || {};
+  const lay = computeCompanionCardLayout(settings);
+  const nextNum = cards.length + 1;
+  const freshCard = normalizeCompanionCard({
+    title: `New Card ${nextNum}`,
+    year: String(new Date().getFullYear()),
+    ...(lay.isVisiting ? { kind: "visiting" } : {})
+  }, cards.length);
+
+  const insertPos = cards.length ? Math.min(cards.length, state.activeIndex + 1) : 0;
+  cards.splice(insertPos, 0, freshCard);
+  state.project.count = cards.length;
+  state.renderStamp += 1;
+  state.activeIndex = insertPos;
+  state.flipped = false;
+  state.selectedIndices = [];
+  state.selectMode = false;
+  setDirty(true);
+
+  if (state.viewMode !== "showcase") {
+    setViewMode("showcase");
+  } else {
+    renderStage({ structural: true, resetTrack: true });
+  }
+  setEditorOpen(true);
+  setActiveEditorTab("content");
+  syncEditorInputs();
+  history.record(captureHistorySnapshot(), "Create new card");
+  persistLocalCompanionState();
+  setStatus(`Created card #${insertPos + 1} (${cards.length} total).`);
+  setTimeout(() => {
+    $("mc-in-title")?.focus();
+    $("mc-in-title")?.select?.();
+  }, 40);
+}
+
 function duplicateCardsAtIndices(indices) {
   const cards = Array.isArray(state.project.cards) ? state.project.cards : [];
   const valid = [...new Set(indices)].filter(i => Number.isInteger(i) && i >= 0 && i < cards.length).sort((a, b) => a - b);
@@ -2271,6 +2318,8 @@ function bindEvents() {
   $("mc-redo-btn")?.addEventListener("click", redoLastChange);
   $("mc-copy-style-btn")?.addEventListener("click", copyActiveCardStyle);
   $("mc-paste-style-btn")?.addEventListener("click", () => applyCopiedStyleToIndices([state.activeIndex], "Paste style to card"));
+  $("mc-new-card-btn")?.addEventListener("click", createNewCard);
+  $("mc-grid-new-btn")?.addEventListener("click", createNewCard);
   $("mc-dup-card-btn")?.addEventListener("click", () => duplicateCardsAtIndices([state.activeIndex]));
   $("mc-del-card-btn")?.addEventListener("click", () => deleteCardsAtIndices([state.activeIndex]));
 
