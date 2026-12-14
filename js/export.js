@@ -2,6 +2,7 @@
 import { FONTCSS } from "./fonts.js?v=phase12c-fix3";
 import { hslToHex } from "./image-utils.js?v=phase12c-fix3";
 import { CW, abbr, renderCard, renderCardBack } from "./svg-engine.js?v=phase12c-fix3";
+import { sanitizeCardBackOverrides } from "./card-styles.mjs?v=phase12c-fix3";
 import { embedRemotePhotos, serializeJsonWithinLimit } from "./remote-images.mjs?v=phase12c-fix3";
 import { buildZipBlob, planCardZipEntries } from "./zip.mjs?v=phase12c-fix3";
 
@@ -258,6 +259,12 @@ export function buildProjectPayload(settings, cards, count, meta = {}) {
       if (c.scuffRotation !== undefined) r.scuffRotation = c.scuffRotation;
       if (c.paperPattern) r.paperPattern = c.paperPattern;
       if (c.paperPatternOpacity !== undefined) r.paperPatternOpacity = c.paperPatternOpacity;
+      if (c.paperPatternScale !== undefined) r.paperPatternScale = c.paperPatternScale;
+      if (c.paperPatternColorMode) r.paperPatternColorMode = c.paperPatternColorMode;
+      if (c.paperPatternColor) r.paperPatternColor = c.paperPatternColor;
+      if (c.paperPatternSeed !== undefined) r.paperPatternSeed = c.paperPatternSeed;
+      const cleanBack = sanitizeCardBackOverrides(c.back);
+      if (cleanBack) r.back = cleanBack;
       if (c.photoFilter !== undefined) r.photoFilter = c.photoFilter;
       if (c.halftone !== undefined) r.halftone = Boolean(c.halftone);
       if (c.gradMode) r.gradMode = c.gradMode;

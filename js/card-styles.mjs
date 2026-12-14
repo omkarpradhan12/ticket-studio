@@ -63,7 +63,8 @@ export const CARD_STYLE_OVERRIDE_KEYS = Object.freeze([
   "nfcWithYt",
   "nfcScale",
   "punchHole",
-  "vcBadge"
+  "vcBadge",
+  "back"
 ]);
 
 export const SURPRISE_MANAGED_STYLE_KEYS = Object.freeze([
@@ -120,7 +121,8 @@ export const SURPRISE_MANAGED_STYLE_KEYS = Object.freeze([
   "nfcWithYt",
   "nfcScale",
   "punchHole",
-  "vcBadge"
+  "vcBadge",
+  "back"
 ]);
 
 const HEX_RE = /^#[\da-f]{6}$/i;
@@ -240,6 +242,148 @@ const clampInt = (value, min, max, fallback) => {
   const n = Number(value);
   return Number.isFinite(n) ? Math.round(Math.max(min, Math.min(max, n))) : fallback;
 };
+
+export const CARD_BACK_OVERRIDE_KEYS = Object.freeze([
+  "cardBackUseBaseColor",
+  "cardBackBgMode",
+  "cardBackBgColor",
+  "cardBackGradStops",
+  "cardBackGradStopOffsets",
+  "cardBackGradMode",
+  "cardBackGradAngle",
+  "cardBackGradSpread",
+  "cardBackPaperPattern",
+  "cardBackPaperPatternOpacity",
+  "cardBackPaperPatternScale",
+  "cardBackPaperPatternColorMode",
+  "cardBackPaperPatternColor",
+  "cardBackPaperPatternSeed",
+  "cardBackBorderStyle",
+  "cardBackBorderColorMode",
+  "cardBackBorderColor",
+  "cardBackLogoColorMode",
+  "cardBackLogoColor",
+  "cardBackStampShape",
+  "cardBackStampText",
+  "cardBackStampYear",
+  "cardBackStampFill",
+  "cardBackStampWashLevel",
+  "cardBackStampWashMode",
+  "cardBackStampWashColor",
+  "cardBackStampWear",
+  "cardBackStampOpacity",
+  "cardBackStampScale",
+  "cardBackStampRotation"
+]);
+
+export function sanitizeCardBackOverrides(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out = {};
+  if (raw.cardBackUseBaseColor !== undefined) out.cardBackUseBaseColor = Boolean(raw.cardBackUseBaseColor);
+  if (typeof raw.cardBackBgMode === "string" && ["theme", "custom", "gradient"].includes(raw.cardBackBgMode)) {
+    out.cardBackBgMode = raw.cardBackBgMode;
+  }
+  if (typeof raw.cardBackBgColor === "string") {
+    const col = normalizeHex(raw.cardBackBgColor, "");
+    if (col) out.cardBackBgColor = col;
+  }
+  if (Array.isArray(raw.cardBackGradStops)) {
+    const stops = raw.cardBackGradStops.map(s => normalizeHex(s, "")).filter(Boolean).slice(0, 4);
+    if (stops.length >= 2) out.cardBackGradStops = stops;
+  }
+  if (Array.isArray(raw.cardBackGradStopOffsets)) {
+    const offsets = raw.cardBackGradStopOffsets.map(v => clampInt(v, 0, 100, 0)).slice(0, 4);
+    if (offsets.length >= 2) out.cardBackGradStopOffsets = offsets;
+  }
+  if (typeof raw.cardBackGradMode === "string" && ["linear", "radial", "diagonal", "wave"].includes(raw.cardBackGradMode)) {
+    out.cardBackGradMode = raw.cardBackGradMode;
+  }
+  if (raw.cardBackGradAngle !== undefined && Number.isFinite(Number(raw.cardBackGradAngle))) {
+    out.cardBackGradAngle = clampInt(raw.cardBackGradAngle, 0, 360, 180);
+  }
+  if (raw.cardBackGradSpread !== undefined && Number.isFinite(Number(raw.cardBackGradSpread))) {
+    out.cardBackGradSpread = clampInt(raw.cardBackGradSpread, 0, 100, 32);
+  }
+  if (typeof raw.cardBackPaperPattern === "string" && (raw.cardBackPaperPattern === "" || VALID_PAPER_PATTERN_IDS.has(raw.cardBackPaperPattern))) {
+    out.cardBackPaperPattern = raw.cardBackPaperPattern;
+  }
+  if (raw.cardBackPaperPatternOpacity !== undefined && Number.isFinite(Number(raw.cardBackPaperPatternOpacity))) {
+    out.cardBackPaperPatternOpacity = clampInt(raw.cardBackPaperPatternOpacity, 0, 100, 24);
+  }
+  if (raw.cardBackPaperPatternScale !== undefined && Number.isFinite(Number(raw.cardBackPaperPatternScale))) {
+    out.cardBackPaperPatternScale = clampInt(raw.cardBackPaperPatternScale, 50, 250, 100);
+  }
+  if (typeof raw.cardBackPaperPatternColorMode === "string" && ["", "auto", "accent", "custom", "rainbow"].includes(raw.cardBackPaperPatternColorMode)) {
+    out.cardBackPaperPatternColorMode = raw.cardBackPaperPatternColorMode;
+  }
+  if (typeof raw.cardBackPaperPatternColor === "string") {
+    const col = normalizeHex(raw.cardBackPaperPatternColor, "");
+    if (col) out.cardBackPaperPatternColor = col;
+  }
+  if (raw.cardBackPaperPatternSeed !== undefined && Number.isFinite(Number(raw.cardBackPaperPatternSeed)) && Number(raw.cardBackPaperPatternSeed) > 0) {
+    out.cardBackPaperPatternSeed = clampInt(raw.cardBackPaperPatternSeed, 1, 999999, 202);
+  }
+  if (raw.cardBackBorderStyle !== undefined) {
+    out.cardBackBorderStyle = raw.cardBackBorderStyle === "" ? "" : clampInt(raw.cardBackBorderStyle, 0, 24, 0);
+  }
+  if (typeof raw.cardBackBorderColorMode === "string" && ["", "theme", "ink", "frame", "mute", "stamp", "custom"].includes(raw.cardBackBorderColorMode)) {
+    out.cardBackBorderColorMode = raw.cardBackBorderColorMode;
+  }
+  if (typeof raw.cardBackBorderColor === "string") {
+    const col = normalizeHex(raw.cardBackBorderColor, "");
+    if (col) out.cardBackBorderColor = col;
+  }
+  if (typeof raw.cardBackLogoColorMode === "string" && ["theme", "ink", "frame", "mute", "stamp", "custom"].includes(raw.cardBackLogoColorMode)) {
+    out.cardBackLogoColorMode = raw.cardBackLogoColorMode;
+  }
+  if (typeof raw.cardBackLogoColor === "string") {
+    const col = normalizeHex(raw.cardBackLogoColor, "");
+    if (col) out.cardBackLogoColor = col;
+  }
+  if (typeof raw.cardBackStampShape === "string") out.cardBackStampShape = raw.cardBackStampShape.trim().slice(0, 32);
+  if (raw.cardBackStampText !== undefined) out.cardBackStampText = String(raw.cardBackStampText).slice(0, 48);
+  if (raw.cardBackStampYear !== undefined) out.cardBackStampYear = String(raw.cardBackStampYear).slice(0, 16);
+  if (typeof raw.cardBackStampFill === "string" && ["", "ink", "outline", "tinted", "knockout"].includes(raw.cardBackStampFill)) {
+    out.cardBackStampFill = raw.cardBackStampFill;
+  }
+  if (raw.cardBackStampWashLevel !== undefined && Number.isFinite(Number(raw.cardBackStampWashLevel))) {
+    out.cardBackStampWashLevel = clampInt(raw.cardBackStampWashLevel, 0, 100, 14);
+  }
+  if (typeof raw.cardBackStampWashMode === "string" && ["same", "custom"].includes(raw.cardBackStampWashMode)) {
+    out.cardBackStampWashMode = raw.cardBackStampWashMode;
+  }
+  if (typeof raw.cardBackStampWashColor === "string") {
+    const col = normalizeHex(raw.cardBackStampWashColor, "");
+    if (col) out.cardBackStampWashColor = col;
+  }
+  if (raw.cardBackStampWear !== undefined && Number.isFinite(Number(raw.cardBackStampWear))) {
+    out.cardBackStampWear = clampInt(raw.cardBackStampWear, 0, 100, 0);
+  }
+  if (raw.cardBackStampOpacity !== undefined && Number.isFinite(Number(raw.cardBackStampOpacity))) {
+    out.cardBackStampOpacity = clampInt(raw.cardBackStampOpacity, 20, 100, 100);
+  }
+  if (raw.cardBackStampScale !== undefined && Number.isFinite(Number(raw.cardBackStampScale))) {
+    out.cardBackStampScale = clampInt(raw.cardBackStampScale, 50, 200, 100);
+  }
+  if (raw.cardBackStampRotation !== undefined && Number.isFinite(Number(raw.cardBackStampRotation))) {
+    out.cardBackStampRotation = clampInt(raw.cardBackStampRotation, -180, 180, -14);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function compactCardBackOverrides(values, sheetDefaults = {}) {
+  const clean = sanitizeCardBackOverrides(values);
+  if (!clean) return undefined;
+  const out = {};
+  for (const [k, v] of Object.entries(clean)) {
+    const base = sheetDefaults[k];
+    const same = Array.isArray(v)
+      ? Array.isArray(base) && JSON.stringify(v) === JSON.stringify(base)
+      : v === base;
+    if (!same) out[k] = Array.isArray(v) ? v.slice() : v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 
 export function sanitizeCardStyleOverrides(raw, validThemes = null, validStamps = null) {
   if (!raw || typeof raw !== "object") return {};
@@ -373,6 +517,8 @@ export function sanitizeCardStyleOverrides(raw, validThemes = null, validStamps 
   if (typeof raw.vcBadge === "string" && ["qr-nfc", "qr", "nfc", "none"].includes(raw.vcBadge)) {
     out.vcBadge = raw.vcBadge;
   }
+  const cleanBack = sanitizeCardBackOverrides(raw.back);
+  if (cleanBack) out.back = cleanBack;
   if (raw.locked) out.locked = true;
   return out;
 }

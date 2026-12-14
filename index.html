@@ -918,6 +918,7 @@
                 </select>
               </label>
               <label class="fld full"><span class="lbl-row"><span>NFC badge size</span><output id="insp-nfc-scale-val">100%</output></span><input type="range" id="insp-nfc-scale" min="50" max="200" step="10" value="100"></label>
+              <button class="g sm full" id="insp-edit-back-btn" type="button">Customise this card's back</button>
             </div>
           </div>
         </details>
@@ -2305,6 +2306,9 @@
                 <span class="lbl-row"><span>NFC logo size</span><output id="pv-nfc-scale-val" for="pv-nfc-scale">100%</output></span>
                 <input type="range" id="pv-nfc-scale" min="50" max="200" step="10" value="100">
               </label>
+              <div style="margin-top:8px;">
+                <button class="g sm" id="pv-edit-back-btn" type="button">Customise this card's back</button>
+              </div>
             </section>
 
             <section class="pv-section">
@@ -2714,6 +2718,16 @@
 
       <div class="pv-editor" id="pvb-editor" aria-label="Edit card back design">
         <div class="pv-editor-top">
+          <div id="pvb-scope-bar" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+            <div class="box-view-toggle" id="pvb-scope-switch" role="group" aria-label="Apply back edits to">
+              <button class="g xs is-active" id="pvb-scope-sheet" type="button" aria-pressed="true">All Cards (Sheet Default)</button>
+              <button class="g xs" id="pvb-scope-card" type="button" aria-pressed="false">Only This Card</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="pv-card-pill" id="pvb-card-custom-badge" hidden>Custom Back</span>
+              <button class="g xs" id="pvb-card-back-reset" type="button" hidden>Reset to sheet</button>
+            </div>
+          </div>
           <div class="pv-tabs" id="pvb-tabs" role="tablist" aria-label="Card back editor tabs">
             <button class="pv-tab" type="button" role="tab" id="pvb-tab-btn-bg" data-pvb-tab="bg" aria-selected="true" aria-controls="pvb-panel-bg">Background</button>
             <button class="pv-tab" type="button" role="tab" id="pvb-tab-btn-border" data-pvb-tab="border" aria-selected="false" aria-controls="pvb-panel-border">Border</button>

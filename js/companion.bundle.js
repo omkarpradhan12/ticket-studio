@@ -179,7 +179,9 @@
     folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
     pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
     vinyl: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3a9 9 0 0 1 9 9"/><path d="M16.5 7.5a6.4 6.4 0 0 1 0 9"/>',
-    save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>'
+    save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+    volumeOn: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    volumeOff: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>'
   });
   var tooltipTimers = /* @__PURE__ */ new WeakMap();
   var installedRoots = /* @__PURE__ */ new WeakSet();
@@ -229,6 +231,247 @@
         el.open = false;
       });
     });
+  }
+
+  // js/roulette-audio.mjs
+  var ROULETTE_SOUND_STORAGE_KEY = "ticketStudioCompanionSoundV1";
+  function defaultNow() {
+    return typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+  }
+  function defaultAudioContextFactory() {
+    if (typeof window === "undefined") return null;
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    return typeof Ctor === "function" ? new Ctor() : null;
+  }
+  function readStoredSoundEnabled(storage, storageKey) {
+    try {
+      if (!storage) return true;
+      const raw = storage.getItem(storageKey);
+      if (raw === "false" || raw === "0" || raw === "off") return false;
+      return true;
+    } catch {
+      return true;
+    }
+  }
+  function writeStoredSoundEnabled(storage, storageKey, enabled) {
+    try {
+      storage?.setItem?.(storageKey, enabled ? "on" : "off");
+    } catch {
+    }
+  }
+  function createRouletteAudioController({
+    audioContextFactory = defaultAudioContextFactory,
+    storage = typeof localStorage !== "undefined" ? localStorage : null,
+    storageKey = ROULETTE_SOUND_STORAGE_KEY,
+    now = defaultNow,
+    minTickIntervalMs = 26
+  } = {}) {
+    let enabled = readStoredSoundEnabled(storage, storageKey);
+    let ctx = null;
+    let noiseBuffer = null;
+    let masterGain = null;
+    let lastTickAt = -Infinity;
+    let lastSettleAt = -Infinity;
+    function ensureContext() {
+      if (!enabled) return null;
+      if (!ctx) {
+        try {
+          ctx = audioContextFactory();
+        } catch {
+          ctx = null;
+        }
+        if (!ctx) return null;
+      }
+      if (!masterGain && typeof ctx.createGain === "function") {
+        masterGain = ctx.createGain();
+        masterGain.gain.value = 0.68;
+        masterGain.connect(ctx.destination);
+      }
+      if (!noiseBuffer && typeof ctx.createBuffer === "function") {
+        const sampleRate = ctx.sampleRate || 44100;
+        const length = Math.max(256, Math.round(sampleRate * 0.05));
+        noiseBuffer = ctx.createBuffer(1, length, sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < length; i++) {
+          const env = Math.pow(1 - i / length, 1.35);
+          data[i] = (Math.random() * 2 - 1) * env;
+        }
+      }
+      return ctx;
+    }
+    function unlock() {
+      if (!enabled) return false;
+      const activeCtx = ensureContext();
+      if (!activeCtx) return false;
+      if (activeCtx.state === "suspended" && typeof activeCtx.resume === "function") {
+        try {
+          const res = activeCtx.resume();
+          if (res && typeof res.catch === "function") res.catch(() => {
+          });
+        } catch {
+        }
+      }
+      return true;
+    }
+    function playNoiseTransient({ freq, q, type = "bandpass", gainPeak, durationSec, atTime }) {
+      const activeCtx = ensureContext();
+      if (!activeCtx || !noiseBuffer || !masterGain) return;
+      const src = activeCtx.createBufferSource();
+      src.buffer = noiseBuffer;
+      const filter = activeCtx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.setValueAtTime(freq, atTime);
+      filter.Q.setValueAtTime(q, atTime);
+      const g = activeCtx.createGain();
+      g.gain.setValueAtTime(1e-4, atTime);
+      g.gain.exponentialRampToValueAtTime(Math.max(1e-3, gainPeak), atTime + 15e-4);
+      g.gain.exponentialRampToValueAtTime(1e-4, atTime + durationSec);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(masterGain);
+      src.onended = () => {
+        try {
+          src.disconnect();
+          filter.disconnect();
+          g.disconnect();
+        } catch {
+        }
+      };
+      src.start(atTime);
+      src.stop(atTime + durationSec + 4e-3);
+    }
+    function playToneTransient({ startHz, endHz, oscType = "triangle", gainPeak, durationSec, atTime }) {
+      const activeCtx = ensureContext();
+      if (!activeCtx || !masterGain || typeof activeCtx.createOscillator !== "function") return;
+      const osc = activeCtx.createOscillator();
+      osc.type = oscType;
+      osc.frequency.setValueAtTime(startHz, atTime);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endHz), atTime + durationSec);
+      const g = activeCtx.createGain();
+      g.gain.setValueAtTime(1e-4, atTime);
+      g.gain.exponentialRampToValueAtTime(Math.max(1e-3, gainPeak), atTime + 1e-3);
+      g.gain.exponentialRampToValueAtTime(1e-4, atTime + durationSec);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+        }
+      };
+      osc.start(atTime);
+      osc.stop(atTime + durationSec + 4e-3);
+    }
+    function playTick(speed = 4) {
+      if (!enabled) return false;
+      const ts = now();
+      if (ts - lastTickAt < minTickIntervalMs) return false;
+      lastTickAt = ts;
+      const activeCtx = ensureContext();
+      if (!activeCtx) return false;
+      if (activeCtx.state === "suspended") unlock();
+      const normSpeed = Math.max(0, Math.min(1, Math.abs(Number(speed) || 0) / 22));
+      const t0 = activeCtx.currentTime || 0;
+      playNoiseTransient({
+        freq: 2350 + normSpeed * 950,
+        q: 3.4 + normSpeed * 1.1,
+        type: "bandpass",
+        gainPeak: 0.24 + normSpeed * 0.12,
+        durationSec: 0.015,
+        atTime: t0
+      });
+      playToneTransient({
+        startHz: 880 + normSpeed * 260,
+        endHz: 260,
+        oscType: "triangle",
+        gainPeak: 0.11 + normSpeed * 0.05,
+        durationSec: 0.013,
+        atTime: t0
+      });
+      return true;
+    }
+    function playCatch() {
+      if (!enabled) return false;
+      const activeCtx = ensureContext();
+      if (!activeCtx) return false;
+      if (activeCtx.state === "suspended") unlock();
+      const t0 = activeCtx.currentTime || 0;
+      playNoiseTransient({
+        freq: 340,
+        q: 0.9,
+        type: "lowpass",
+        gainPeak: 0.22,
+        durationSec: 0.045,
+        atTime: t0
+      });
+      playToneTransient({
+        startHz: 185,
+        endHz: 75,
+        oscType: "sine",
+        gainPeak: 0.16,
+        durationSec: 0.042,
+        atTime: t0
+      });
+      return true;
+    }
+    function playSettle() {
+      if (!enabled) return false;
+      const ts = now();
+      if (ts - lastSettleAt < 80) return false;
+      lastSettleAt = ts;
+      const activeCtx = ensureContext();
+      if (!activeCtx) return false;
+      if (activeCtx.state === "suspended") unlock();
+      const t0 = activeCtx.currentTime || 0;
+      playNoiseTransient({
+        freq: 1850,
+        q: 2.6,
+        type: "bandpass",
+        gainPeak: 0.22,
+        durationSec: 0.022,
+        atTime: t0
+      });
+      playToneTransient({
+        startHz: 560,
+        endHz: 190,
+        oscType: "triangle",
+        gainPeak: 0.14,
+        durationSec: 0.026,
+        atTime: t0
+      });
+      return true;
+    }
+    function isEnabled() {
+      return enabled;
+    }
+    function setEnabled(next) {
+      enabled = Boolean(next);
+      writeStoredSoundEnabled(storage, storageKey, enabled);
+      if (!enabled && masterGain && ctx) {
+        try {
+          masterGain.gain.setValueAtTime(1e-4, ctx.currentTime || 0);
+        } catch {
+        }
+      } else if (enabled) {
+        if (masterGain && ctx) {
+          try {
+            masterGain.gain.setValueAtTime(0.68, ctx.currentTime || 0);
+          } catch {
+          }
+        }
+        unlock();
+      }
+      return enabled;
+    }
+    return {
+      unlock,
+      playTick,
+      playCatch,
+      playSettle,
+      isEnabled,
+      setEnabled
+    };
   }
 
   // js/borders.mjs
@@ -2661,6 +2904,37 @@
   // js/svg-engine.js
   var CW = 170;
   var VALID_PAPER_PATTERNS = new Set(PAPER_PATTERNS.map((p) => p.id));
+  function renderTiledPatternParts({
+    patternId,
+    patId,
+    rbId,
+    maskId,
+    x = 0,
+    y = 0,
+    width,
+    height,
+    strokeCol = "#261b12",
+    strokeScale = 1,
+    patternScale = 1,
+    opacity = ".65",
+    isRainbow = false,
+    pointerNone = false
+  }) {
+    const ptr = pointerNone ? ' pointer-events="none"' : "";
+    if (isRainbow) {
+      const rbDef = renderRainbowGradientDef(rbId, width, height, x, y);
+      const patDef = renderPaperPatternMarkup(patternId, patId, "#ffffff", strokeScale, patternScale);
+      const maskDef = `<mask id="${maskId}"><rect x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#${patId})"/></mask>`;
+      return {
+        def: `${rbDef}${patDef}${maskDef}`,
+        overlay: `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#${rbId})" mask="url(#${maskId})" opacity="${opacity}"${ptr}/>`
+      };
+    }
+    return {
+      def: renderPaperPatternMarkup(patternId, patId, strokeCol, strokeScale, patternScale),
+      overlay: `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#${patId})" opacity="${opacity}"${ptr}/>`
+    };
+  }
   function resolvePatternStrokeColor({ mode = "auto", customColor = "", bgHex = "#f2eadb", accent = "" }) {
     if (mode === "rainbow") return "rainbow";
     if (mode === "custom" && HEX6_RE.test(String(customColor || "").trim())) {
@@ -2690,7 +2964,7 @@
     if (pat === "none" || patOp <= 0) return { def: "", overlay: "" };
     const patScale = Math.max(0.5, Math.min(2.5, (Number(paperPatternScale) || 100) / 100));
     const isRainbow = paperPatternColorMode === "rainbow";
-    const patCol = isRainbow ? "#ff5a36" : resolvePatternStrokeColor({ mode: paperPatternColorMode, customColor: paperPatternColor, bgHex, accent });
+    const patCol = isRainbow ? "#ffffff" : resolvePatternStrokeColor({ mode: paperPatternColorMode, customColor: paperPatternColor, bgHex, accent });
     const bx = -bl, by = -bl, bw = CW2 + 2 * bl, bh = CH + 2 * bl;
     const opStr = (patOp / 100 * 0.42).toFixed(2);
     if (isIntermittentPattern(pat)) {
@@ -2710,13 +2984,22 @@
         overlay: `<g opacity="${opStr}" pointer-events="none">${scattered}</g>`
       };
     }
-    const rbId = `pprb${uid}`;
-    const rbDef = isRainbow ? renderRainbowGradientDef(rbId, bw, bh, bx, by) : "";
-    const tiledStroke = isRainbow ? `url(#${rbId})` : patCol;
-    return {
-      def: `${rbDef}${renderPaperPatternMarkup(pat, `ppat${uid}`, tiledStroke, 1, patScale)}`,
-      overlay: `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="url(#ppat${uid})" opacity="${opStr}" pointer-events="none"/>`
-    };
+    return renderTiledPatternParts({
+      patternId: pat,
+      patId: `ppat${uid}`,
+      rbId: `pprb${uid}`,
+      maskId: `ppm${uid}`,
+      x: bx,
+      y: by,
+      width: bw,
+      height: bh,
+      strokeCol: patCol,
+      strokeScale: 1,
+      patternScale: patScale,
+      opacity: opStr,
+      isRainbow,
+      pointerNone: true
+    });
   }
   function renderPaperSurfaceFx({ uid, CW: CW2, CH, bgHex = "#f2eadb", grain = 0, edgeWear = 0, scuffs = 0, scuffRotation = 0, seedBase = 5 }) {
     if (!grain && !edgeWear && !scuffs) return "";
@@ -3442,6 +3725,8 @@
     const y = cfg.one ? 0 : MY + row * (CHp + GY);
     const bleedMm = Number.isFinite(Number(cfg.bleedMm)) ? Math.max(0, Math.min(6, Number(cfg.bleedMm))) : 3;
     const bl = cfg.allowSingleBleed ? cfg.bleed ? bleedMm * 2.83465 / K : 0 : cfg.one ? 0 : cfg.bleed ? bleedMm / K : 0;
+    const cardBackOverride = card?.back && typeof card.back === "object" && !Array.isArray(card.back) ? card.back : null;
+    const backCfg = cardBackOverride ? { ...cfg, ...cardBackOverride } : cfg;
     const styleCard = card ? {
       theme: card.theme,
       palette: card.palette,
@@ -3451,19 +3736,19 @@
       gradientAngle: card.gradientAngle,
       gradientSpread: card.gradientSpread
     } : { h: 35, s: 0.72 };
-    const resolved = resolveCardRenderOptions(styleCard, { ...cfg, cornerHardware: cfg.cornerHardware || "none" });
+    const resolved = resolveCardRenderOptions(styleCard, { ...backCfg, cornerHardware: backCfg.cornerHardware || "none" });
     const T = resolved.theme;
     const U3 = T.fixed || T.frame || T.ink;
     const uid = `bk${slotIndex}`;
-    const backBgMode = cfg.cardBackBgMode || "theme";
-    const useCardBaseColor = Boolean(cfg.cardBackUseBaseColor);
-    const customBgHex = HEX6_RE.test(String(cfg.cardBackBgColor || "").trim()) ? String(cfg.cardBackBgColor).trim().toLowerCase() : T.bg;
-    const backGradStops = Array.isArray(cfg.cardBackGradStops) && cfg.cardBackGradStops.length >= 2 ? cfg.cardBackGradStops.map((s) => String(s || "").trim().toLowerCase()).filter((s) => HEX6_RE.test(s)).slice(0, 4) : [];
+    const backBgMode = backCfg.cardBackBgMode || "theme";
+    const useCardBaseColor = Boolean(backCfg.cardBackUseBaseColor);
+    const customBgHex = HEX6_RE.test(String(backCfg.cardBackBgColor || "").trim()) ? String(backCfg.cardBackBgColor).trim().toLowerCase() : T.bg;
+    const backGradStops = Array.isArray(backCfg.cardBackGradStops) && backCfg.cardBackGradStops.length >= 2 ? backCfg.cardBackGradStops.map((s) => String(s || "").trim().toLowerCase()).filter((s) => HEX6_RE.test(s)).slice(0, 4) : [];
     const validBackStops = backGradStops.length >= 2 ? backGradStops : [T.gs || "#0b0b10", U3 || "#ff5a36"];
-    const backGradOffsets = Array.isArray(cfg.cardBackGradStopOffsets) && cfg.cardBackGradStopOffsets.length === validBackStops.length ? cfg.cardBackGradStopOffsets : null;
-    const backGradMode = cfg.cardBackGradMode || "linear";
-    const backGradAngle = cfg.cardBackGradAngle ?? resolved.gradientAngle ?? 180;
-    const backGradSpread = cfg.cardBackGradSpread ?? resolved.gradientSpread ?? 32;
+    const backGradOffsets = Array.isArray(backCfg.cardBackGradStopOffsets) && backCfg.cardBackGradStopOffsets.length === validBackStops.length ? backCfg.cardBackGradStopOffsets : null;
+    const backGradMode = backCfg.cardBackGradMode || "linear";
+    const backGradAngle = backCfg.cardBackGradAngle ?? resolved.gradientAngle ?? 180;
+    const backGradSpread = backCfg.cardBackGradSpread ?? resolved.gradientSpread ?? 32;
     const useCustomBg = !useCardBaseColor && backBgMode === "custom";
     const useCustomGrad = !useCardBaseColor && backBgMode === "gradient";
     const cardTheme = useCardBaseColor ? { ...T, grad: 0, gradStops: void 0, gradType: "" } : T;
@@ -3475,8 +3760,8 @@
     const cardAccent = T.fixed || (HEX6_RE.test(String(card?.accent || "").trim()) ? String(card.accent).trim().toLowerCase() : "") || hsl(card?.h ?? 35, card?.s ?? 0.75, T.l || 0.52);
     const resolveBackModeColor = (mode, customVal, fallback) => {
       const cleanCustom = HEX6_RE.test(String(customVal || "").trim()) ? String(customVal).trim().toLowerCase() : fallback;
-      const stampInkFallback = HEX6_RE.test(String(cfg.stampColor || "").trim()) ? String(cfg.stampColor).trim().toLowerCase() : U3;
-      const stampModeColor = cfg.stampAuto ? T.fixed || stampInkFallback : stampInkFallback;
+      const stampInkFallback = HEX6_RE.test(String(backCfg.stampColor || "").trim()) ? String(backCfg.stampColor).trim().toLowerCase() : U3;
+      const stampModeColor = backCfg.stampAuto ? T.fixed || stampInkFallback : stampInkFallback;
       if (mode === "custom") return cleanCustom;
       if (mode === "ink") return T.ink || U3;
       if (mode === "frame") return T.frame || U3;
@@ -3484,20 +3769,20 @@
       if (mode === "stamp") return stampModeColor;
       return U3;
     };
-    const backStampColor = resolveBackModeColor(cfg.cardBackLogoColorMode || "theme", cfg.cardBackLogoColor, U3);
-    const borderMode = cfg.cardBackBorderColorMode || "";
-    const baseBorder = resolveBorderConfig(cfg, card);
-    const backBorderOverride = cfg.cardBackBorderStyle !== void 0 && cfg.cardBackBorderStyle !== "" && Number.isFinite(Number(cfg.cardBackBorderStyle)) ? { style: Number(cfg.cardBackBorderStyle) } : {};
+    const backStampColor = resolveBackModeColor(backCfg.cardBackLogoColorMode || "theme", backCfg.cardBackLogoColor, U3);
+    const borderMode = backCfg.cardBackBorderColorMode || "";
+    const baseBorder = resolveBorderConfig(backCfg, card);
+    const backBorderOverride = backCfg.cardBackBorderStyle !== void 0 && backCfg.cardBackBorderStyle !== "" && Number.isFinite(Number(backCfg.cardBackBorderStyle)) ? { style: Number(backCfg.cardBackBorderStyle) } : {};
     const uniformBorder = { ...baseBorder, ...backBorderOverride };
-    const backThemeKey = card?.theme && THEMES[card.theme] ? card.theme : cfg.themeForce && THEMES[cfg.themeForce] ? cfg.themeForce : THEMES[cfg.style] ? cfg.style : "cream";
-    const themeBorderColor = cfg.cardBackBorderColorsByTheme?.[backThemeKey];
-    if (HEX6_RE.test(String(themeBorderColor || "").trim())) {
+    const backThemeKey = card?.theme && THEMES[card.theme] ? card.theme : backCfg.themeForce && THEMES[backCfg.themeForce] ? backCfg.themeForce : THEMES[backCfg.style] ? backCfg.style : "cream";
+    const themeBorderColor = backCfg.cardBackBorderColorsByTheme?.[backThemeKey];
+    if (!cardBackOverride?.cardBackBorderColorMode && HEX6_RE.test(String(themeBorderColor || "").trim())) {
       uniformBorder.colorMode = "custom";
       uniformBorder.color = String(themeBorderColor).trim().toLowerCase();
       uniformBorder.innerColorMode = "custom";
       uniformBorder.innerColor = String(themeBorderColor).trim().toLowerCase();
     } else if (borderMode) {
-      const backBorderColor = resolveBackModeColor(borderMode, cfg.cardBackBorderColor, backStampColor);
+      const backBorderColor = resolveBackModeColor(borderMode, backCfg.cardBackBorderColor, backStampColor);
       uniformBorder.colorMode = "custom";
       uniformBorder.color = backBorderColor;
       uniformBorder.innerColorMode = "custom";
@@ -3519,13 +3804,13 @@
       return v - Math.floor(v);
     };
     const scAngle = resolved.scuffRotation !== null ? resolved.scuffRotation : Math.round(rn(5) * 60 - 30);
-    const backPat = VALID_PAPER_PATTERNS.has(cfg.cardBackPaperPattern) ? cfg.cardBackPaperPattern : resolved.paperPattern;
-    const backPatOp = cfg.cardBackPaperPattern && cfg.cardBackPaperPattern !== "none" && cfg.cardBackPaperPatternOpacity !== void 0 && cfg.cardBackPaperPatternOpacity !== null ? cfg.cardBackPaperPatternOpacity : resolved.paperPatternOpacity;
-    const backPatScale = cfg.cardBackPaperPatternScale !== void 0 && cfg.cardBackPaperPatternScale !== "" && (Number(cfg.cardBackPaperPatternScale) !== 100 || cfg.cardBackPaperPattern && cfg.cardBackPaperPattern !== "none") ? Math.max(50, Math.min(250, Number(cfg.cardBackPaperPatternScale) || 100)) : resolved.paperPatternScale;
-    const hasOwnBackSeed = Number.isFinite(Number(cfg.cardBackPaperPatternSeed)) && Number(cfg.cardBackPaperPatternSeed) > 0;
-    const backPatSeed = hasOwnBackSeed ? Math.round(Number(cfg.cardBackPaperPatternSeed)) : resolved.paperPatternSeed;
-    const backPatColorMode = ["auto", "accent", "custom", "rainbow"].includes(cfg.cardBackPaperPatternColorMode) ? cfg.cardBackPaperPatternColorMode : resolved.paperPatternColorMode;
-    const backPatColor = HEX6_RE.test(String(cfg.cardBackPaperPatternColor || "").trim()) ? String(cfg.cardBackPaperPatternColor).trim().toLowerCase() : resolved.paperPatternColor;
+    const backPat = VALID_PAPER_PATTERNS.has(backCfg.cardBackPaperPattern) ? backCfg.cardBackPaperPattern : resolved.paperPattern;
+    const backPatOp = backCfg.cardBackPaperPattern && backCfg.cardBackPaperPattern !== "none" && backCfg.cardBackPaperPatternOpacity !== void 0 && backCfg.cardBackPaperPatternOpacity !== null ? backCfg.cardBackPaperPatternOpacity : resolved.paperPatternOpacity;
+    const backPatScale = backCfg.cardBackPaperPatternScale !== void 0 && backCfg.cardBackPaperPatternScale !== "" && (Number(backCfg.cardBackPaperPatternScale) !== 100 || backCfg.cardBackPaperPattern && backCfg.cardBackPaperPattern !== "none") ? Math.max(50, Math.min(250, Number(backCfg.cardBackPaperPatternScale) || 100)) : resolved.paperPatternScale;
+    const hasOwnBackSeed = Number.isFinite(Number(backCfg.cardBackPaperPatternSeed)) && Number(backCfg.cardBackPaperPatternSeed) > 0;
+    const backPatSeed = hasOwnBackSeed ? Math.round(Number(backCfg.cardBackPaperPatternSeed)) : resolved.paperPatternSeed;
+    const backPatColorMode = ["auto", "accent", "custom", "rainbow"].includes(backCfg.cardBackPaperPatternColorMode) ? backCfg.cardBackPaperPatternColorMode : resolved.paperPatternColorMode;
+    const backPatColor = HEX6_RE.test(String(backCfg.cardBackPaperPatternColor || "").trim()) ? String(backCfg.cardBackPaperPatternColor).trim().toLowerCase() : resolved.paperPatternColor;
     const backPaperPat = renderPaperPatternBg({
       uid,
       CW,
@@ -3551,29 +3836,29 @@
       scuffRotation: scAngle,
       seedBase: 47
     });
-    const rawShape = cfg.cardBackStampShape || cfg.stampShape || "round";
+    const rawShape = backCfg.cardBackStampShape || backCfg.stampShape || "round";
     const sk = rawShape === "mixed" ? "round" : rawShape;
     const baseCenterScale = Math.max(1.45, Math.min(2.85, Math.min(CW, CH) * 0.0162));
-    const scaleMult = Math.max(0.5, Math.min(2, (Number(cfg.cardBackStampScale ?? 100) || 100) / 100));
+    const scaleMult = Math.max(0.5, Math.min(2, (Number(backCfg.cardBackStampScale ?? 100) || 100) / 100));
     const centerScale = Number((baseCenterScale * scaleMult).toFixed(2));
-    const stampRot = Number.isFinite(Number(cfg.cardBackStampRotation)) ? Number(cfg.cardBackStampRotation) : -14;
-    const stampWear = Math.max(0, Math.min(100, Number(cfg.cardBackStampWear ?? 0) || 0));
-    const stampOpacity = Math.max(20, Math.min(100, Number(cfg.cardBackStampOpacity ?? 100) || 100));
-    const resolvedStyle = resolveStampStyle(cfg, null);
-    const effBackFill = cfg.cardBackStampFill || resolvedStyle.fillMode;
+    const stampRot = Number.isFinite(Number(backCfg.cardBackStampRotation)) ? Number(backCfg.cardBackStampRotation) : -14;
+    const stampWear = Math.max(0, Math.min(100, Number(backCfg.cardBackStampWear ?? 0) || 0));
+    const stampOpacity = Math.max(20, Math.min(100, Number(backCfg.cardBackStampOpacity ?? 100) || 100));
+    const resolvedStyle = resolveStampStyle(backCfg, null);
+    const effBackFill = backCfg.cardBackStampFill || resolvedStyle.fillMode;
     const cleanStyle = {
       ...resolvedStyle,
-      ...cfg.cardBackStampFill ? { fillMode: cfg.cardBackStampFill } : {},
+      ...backCfg.cardBackStampFill ? { fillMode: backCfg.cardBackStampFill } : {},
       ...effBackFill === "tinted" ? {
-        ...cfg.cardBackStampWashLevel !== void 0 ? { washLevel: Number(cfg.cardBackStampWashLevel) } : {},
-        ...cfg.cardBackStampWashMode ? { washColorMode: cfg.cardBackStampWashMode } : {},
-        ...cfg.cardBackStampWashColor ? { washColor: cfg.cardBackStampWashColor } : {}
+        ...backCfg.cardBackStampWashLevel !== void 0 ? { washLevel: Number(backCfg.cardBackStampWashLevel) } : {},
+        ...backCfg.cardBackStampWashMode ? { washColorMode: backCfg.cardBackStampWashMode } : {},
+        ...backCfg.cardBackStampWashColor ? { washColor: backCfg.cardBackStampWashColor } : {}
       } : {},
       wear: stampWear,
       opacity: stampOpacity
     };
-    const backStampText = cfg.cardBackStampText !== void 0 && cfg.cardBackStampText !== "" ? cfg.cardBackStampText : cfg.stamp || "Soul Fuel";
-    const backStampYear = cfg.cardBackStampYear !== void 0 && cfg.cardBackStampYear !== "" ? cfg.cardBackStampYear : cfg.stampYear || "2026";
+    const backStampText = backCfg.cardBackStampText !== void 0 && backCfg.cardBackStampText !== "" ? backCfg.cardBackStampText : backCfg.stamp || "Soul Fuel";
+    const backStampYear = backCfg.cardBackStampYear !== void 0 && backCfg.cardBackStampYear !== "" ? backCfg.cardBackStampYear : backCfg.stampYear || "2026";
     const stampWearFilterId = stampWear > 0 ? `bsw${uid}` : "";
     const stampWearFilterDef = stampWear > 0 ? `<filter id="${stampWearFilterId}" x="-12%" y="-12%" width="124%" height="124%"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="42" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="${(stampWear / 100 * 1.4).toFixed(2)}"/></filter>` : "";
     const qrPlan = isVisiting ? { qrText: "", side: "none" } : resolveCardQrPlacement(card || {}, cfg);
@@ -3603,6 +3888,437 @@
    <defs>${gradDef}${backPaperPat.def}${borderDefs}${stampWearFilterDef}<clipPath id="ck${uid}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs>
    <g clip-path="url(#ck${uid})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${backPaperPat.overlay}</g>
    ${borderRendered.markup}${centerStamp}${tex}${backQrMarkup}${mk}</g>`;
+  }
+
+  // js/card-styles.mjs
+  var VALID_CORNER_HARDWARE_IDS = new Set(CORNER_HARDWARE_OPTIONS.map((o) => o.id));
+  var VALID_PAPER_PATTERN_IDS = new Set(PAPER_PATTERNS.map((p) => p.id));
+  var MAX_CARDS_LIMIT = 300;
+  var CARD_STYLE_OVERRIDE_KEYS = Object.freeze([
+    "theme",
+    "palette",
+    "tape",
+    "border",
+    "sk",
+    "stampStyle",
+    "stampColor",
+    "stampAuto",
+    "stampSize",
+    "stampWear",
+    "stampPos",
+    "stamp2Pos",
+    "photoMounts",
+    "titleFont",
+    "titleScale",
+    "subFont",
+    "subScale",
+    "centerTitle",
+    "yearBadge",
+    "yearBadgeWashed",
+    "tearStyle",
+    "tearNotches",
+    "grain",
+    "edgeWear",
+    "scuffs",
+    "scuffRotation",
+    "paperPattern",
+    "paperPatternOpacity",
+    "paperPatternScale",
+    "paperPatternColorMode",
+    "paperPatternColor",
+    "paperPatternSeed",
+    "photoFilter",
+    "halftone",
+    "gradMode",
+    "gradStops",
+    "gradStopOffsets",
+    "gradientAngle",
+    "gradientSpread",
+    "cornerHardware",
+    "doors",
+    "side",
+    "leftMargin",
+    "admitText",
+    "passText",
+    "stampYear",
+    "stamp2",
+    "extraStamps",
+    "nfc",
+    "nfcStyle",
+    "nfcWithYt",
+    "nfcScale",
+    "punchHole",
+    "vcBadge",
+    "back"
+  ]);
+  var SURPRISE_MANAGED_STYLE_KEYS = Object.freeze([
+    "theme",
+    "palette",
+    "tape",
+    "border",
+    "sk",
+    "stampStyle",
+    "stampColor",
+    "stampAuto",
+    "stampSize",
+    "stampWear",
+    "stampPos",
+    "stamp2Pos",
+    "photoMounts",
+    "titleFont",
+    "titleScale",
+    "subFont",
+    "subScale",
+    "centerTitle",
+    "yearBadge",
+    "yearBadgeWashed",
+    "tearStyle",
+    "tearNotches",
+    "grain",
+    "edgeWear",
+    "scuffs",
+    "scuffRotation",
+    "paperPattern",
+    "paperPatternOpacity",
+    "paperPatternScale",
+    "paperPatternColorMode",
+    "paperPatternColor",
+    "paperPatternSeed",
+    "photoFilter",
+    "halftone",
+    "gradMode",
+    "gradStops",
+    "gradStopOffsets",
+    "gradientAngle",
+    "gradientSpread",
+    "cornerHardware",
+    "doors",
+    "side",
+    "leftMargin",
+    "admitText",
+    "passText",
+    "stampYear",
+    "stamp2",
+    "extraStamps",
+    "nfc",
+    "nfcStyle",
+    "nfcWithYt",
+    "nfcScale",
+    "punchHole",
+    "vcBadge",
+    "back"
+  ]);
+  var HEX_RE2 = /^#[\da-f]{6}$/i;
+  var FONT_KEYS = ["pirata", "playfair", "georgia", "mont", "trebuchet", "bebas", "impact", "script", "scrawl", "rough", "calligraphy", "brush", "marker", "type", "courier", "consolas"];
+  function normalizeHex(hex, fallback = "") {
+    let clean = String(hex || "").trim();
+    if (!clean) return fallback;
+    if (/^#[\da-f]{3}$/i.test(clean)) {
+      const [, r, g, b] = clean;
+      clean = `#${r}${r}${g}${g}${b}${b}`;
+    }
+    return HEX_RE2.test(clean) ? clean.toLowerCase() : fallback;
+  }
+  function hexToRgb(hex) {
+    const clean = normalizeHex(hex, "");
+    if (!clean) return null;
+    const n = parseInt(clean.slice(1), 16);
+    return [n >> 16 & 255, n >> 8 & 255, n & 255];
+  }
+  function rgbToHex(r, g, b) {
+    const clampByte = (v) => Math.max(0, Math.min(255, Math.round(v)));
+    return "#" + [r, g, b].map((v) => clampByte(v).toString(16).padStart(2, "0")).join("");
+  }
+  function hslObjectToHex({ h = 35, s = 0.75, l = 0.5 } = {}) {
+    const hue = (Number(h) % 360 + 360) % 360;
+    const sat = Math.max(0, Math.min(1, Number(s) || 0));
+    const lig = Math.max(0, Math.min(1, Number(l) || 0));
+    const f = (n) => {
+      const k = (n + hue / 30) % 12;
+      const a = sat * Math.min(lig, 1 - lig);
+      return Math.round(255 * (lig - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)));
+    };
+    return rgbToHex(f(0), f(8), f(4));
+  }
+  function sanitizePalettePatch(raw) {
+    if (!raw || typeof raw !== "object") return void 0;
+    const out = {};
+    for (const key of ["bg", "ink", "mute", "ph", "frame", "acc", "fixed", "bt", "gs", "gradEnd"]) {
+      const hex = normalizeHex(raw[key], "");
+      if (hex) out[key] = hex;
+    }
+    if (raw.grad !== void 0) out.grad = raw.grad ? 1 : 0;
+    if (raw.gl !== void 0 && Number.isFinite(Number(raw.gl))) {
+      out.gl = Number(Math.max(0.15, Math.min(0.85, Number(raw.gl))).toFixed(3));
+    }
+    return Object.keys(out).length ? out : void 0;
+  }
+  var clampInt = (value, min, max, fallback) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.round(Math.max(min, Math.min(max, n))) : fallback;
+  };
+  var CARD_BACK_OVERRIDE_KEYS = Object.freeze([
+    "cardBackUseBaseColor",
+    "cardBackBgMode",
+    "cardBackBgColor",
+    "cardBackGradStops",
+    "cardBackGradStopOffsets",
+    "cardBackGradMode",
+    "cardBackGradAngle",
+    "cardBackGradSpread",
+    "cardBackPaperPattern",
+    "cardBackPaperPatternOpacity",
+    "cardBackPaperPatternScale",
+    "cardBackPaperPatternColorMode",
+    "cardBackPaperPatternColor",
+    "cardBackPaperPatternSeed",
+    "cardBackBorderStyle",
+    "cardBackBorderColorMode",
+    "cardBackBorderColor",
+    "cardBackLogoColorMode",
+    "cardBackLogoColor",
+    "cardBackStampShape",
+    "cardBackStampText",
+    "cardBackStampYear",
+    "cardBackStampFill",
+    "cardBackStampWashLevel",
+    "cardBackStampWashMode",
+    "cardBackStampWashColor",
+    "cardBackStampWear",
+    "cardBackStampOpacity",
+    "cardBackStampScale",
+    "cardBackStampRotation"
+  ]);
+  function sanitizeCardBackOverrides(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return void 0;
+    const out = {};
+    if (raw.cardBackUseBaseColor !== void 0) out.cardBackUseBaseColor = Boolean(raw.cardBackUseBaseColor);
+    if (typeof raw.cardBackBgMode === "string" && ["theme", "custom", "gradient"].includes(raw.cardBackBgMode)) {
+      out.cardBackBgMode = raw.cardBackBgMode;
+    }
+    if (typeof raw.cardBackBgColor === "string") {
+      const col = normalizeHex(raw.cardBackBgColor, "");
+      if (col) out.cardBackBgColor = col;
+    }
+    if (Array.isArray(raw.cardBackGradStops)) {
+      const stops = raw.cardBackGradStops.map((s) => normalizeHex(s, "")).filter(Boolean).slice(0, 4);
+      if (stops.length >= 2) out.cardBackGradStops = stops;
+    }
+    if (Array.isArray(raw.cardBackGradStopOffsets)) {
+      const offsets = raw.cardBackGradStopOffsets.map((v) => clampInt(v, 0, 100, 0)).slice(0, 4);
+      if (offsets.length >= 2) out.cardBackGradStopOffsets = offsets;
+    }
+    if (typeof raw.cardBackGradMode === "string" && ["linear", "radial", "diagonal", "wave"].includes(raw.cardBackGradMode)) {
+      out.cardBackGradMode = raw.cardBackGradMode;
+    }
+    if (raw.cardBackGradAngle !== void 0 && Number.isFinite(Number(raw.cardBackGradAngle))) {
+      out.cardBackGradAngle = clampInt(raw.cardBackGradAngle, 0, 360, 180);
+    }
+    if (raw.cardBackGradSpread !== void 0 && Number.isFinite(Number(raw.cardBackGradSpread))) {
+      out.cardBackGradSpread = clampInt(raw.cardBackGradSpread, 0, 100, 32);
+    }
+    if (typeof raw.cardBackPaperPattern === "string" && (raw.cardBackPaperPattern === "" || VALID_PAPER_PATTERN_IDS.has(raw.cardBackPaperPattern))) {
+      out.cardBackPaperPattern = raw.cardBackPaperPattern;
+    }
+    if (raw.cardBackPaperPatternOpacity !== void 0 && Number.isFinite(Number(raw.cardBackPaperPatternOpacity))) {
+      out.cardBackPaperPatternOpacity = clampInt(raw.cardBackPaperPatternOpacity, 0, 100, 24);
+    }
+    if (raw.cardBackPaperPatternScale !== void 0 && Number.isFinite(Number(raw.cardBackPaperPatternScale))) {
+      out.cardBackPaperPatternScale = clampInt(raw.cardBackPaperPatternScale, 50, 250, 100);
+    }
+    if (typeof raw.cardBackPaperPatternColorMode === "string" && ["", "auto", "accent", "custom", "rainbow"].includes(raw.cardBackPaperPatternColorMode)) {
+      out.cardBackPaperPatternColorMode = raw.cardBackPaperPatternColorMode;
+    }
+    if (typeof raw.cardBackPaperPatternColor === "string") {
+      const col = normalizeHex(raw.cardBackPaperPatternColor, "");
+      if (col) out.cardBackPaperPatternColor = col;
+    }
+    if (raw.cardBackPaperPatternSeed !== void 0 && Number.isFinite(Number(raw.cardBackPaperPatternSeed)) && Number(raw.cardBackPaperPatternSeed) > 0) {
+      out.cardBackPaperPatternSeed = clampInt(raw.cardBackPaperPatternSeed, 1, 999999, 202);
+    }
+    if (raw.cardBackBorderStyle !== void 0) {
+      out.cardBackBorderStyle = raw.cardBackBorderStyle === "" ? "" : clampInt(raw.cardBackBorderStyle, 0, 24, 0);
+    }
+    if (typeof raw.cardBackBorderColorMode === "string" && ["", "theme", "ink", "frame", "mute", "stamp", "custom"].includes(raw.cardBackBorderColorMode)) {
+      out.cardBackBorderColorMode = raw.cardBackBorderColorMode;
+    }
+    if (typeof raw.cardBackBorderColor === "string") {
+      const col = normalizeHex(raw.cardBackBorderColor, "");
+      if (col) out.cardBackBorderColor = col;
+    }
+    if (typeof raw.cardBackLogoColorMode === "string" && ["theme", "ink", "frame", "mute", "stamp", "custom"].includes(raw.cardBackLogoColorMode)) {
+      out.cardBackLogoColorMode = raw.cardBackLogoColorMode;
+    }
+    if (typeof raw.cardBackLogoColor === "string") {
+      const col = normalizeHex(raw.cardBackLogoColor, "");
+      if (col) out.cardBackLogoColor = col;
+    }
+    if (typeof raw.cardBackStampShape === "string") out.cardBackStampShape = raw.cardBackStampShape.trim().slice(0, 32);
+    if (raw.cardBackStampText !== void 0) out.cardBackStampText = String(raw.cardBackStampText).slice(0, 48);
+    if (raw.cardBackStampYear !== void 0) out.cardBackStampYear = String(raw.cardBackStampYear).slice(0, 16);
+    if (typeof raw.cardBackStampFill === "string" && ["", "ink", "outline", "tinted", "knockout"].includes(raw.cardBackStampFill)) {
+      out.cardBackStampFill = raw.cardBackStampFill;
+    }
+    if (raw.cardBackStampWashLevel !== void 0 && Number.isFinite(Number(raw.cardBackStampWashLevel))) {
+      out.cardBackStampWashLevel = clampInt(raw.cardBackStampWashLevel, 0, 100, 14);
+    }
+    if (typeof raw.cardBackStampWashMode === "string" && ["same", "custom"].includes(raw.cardBackStampWashMode)) {
+      out.cardBackStampWashMode = raw.cardBackStampWashMode;
+    }
+    if (typeof raw.cardBackStampWashColor === "string") {
+      const col = normalizeHex(raw.cardBackStampWashColor, "");
+      if (col) out.cardBackStampWashColor = col;
+    }
+    if (raw.cardBackStampWear !== void 0 && Number.isFinite(Number(raw.cardBackStampWear))) {
+      out.cardBackStampWear = clampInt(raw.cardBackStampWear, 0, 100, 0);
+    }
+    if (raw.cardBackStampOpacity !== void 0 && Number.isFinite(Number(raw.cardBackStampOpacity))) {
+      out.cardBackStampOpacity = clampInt(raw.cardBackStampOpacity, 20, 100, 100);
+    }
+    if (raw.cardBackStampScale !== void 0 && Number.isFinite(Number(raw.cardBackStampScale))) {
+      out.cardBackStampScale = clampInt(raw.cardBackStampScale, 50, 200, 100);
+    }
+    if (raw.cardBackStampRotation !== void 0 && Number.isFinite(Number(raw.cardBackStampRotation))) {
+      out.cardBackStampRotation = clampInt(raw.cardBackStampRotation, -180, 180, -14);
+    }
+    return Object.keys(out).length ? out : void 0;
+  }
+  function sanitizeCardStyleOverrides(raw, validThemes = null, validStamps = null) {
+    if (!raw || typeof raw !== "object") return {};
+    const out = {};
+    if (typeof raw.theme === "string" && raw.theme.trim()) {
+      const tKey = raw.theme.trim();
+      if (!validThemes || validThemes[tKey]) out.theme = tKey;
+    }
+    const pal = sanitizePalettePatch(raw.palette);
+    if (pal) out.palette = pal;
+    const tapeHex = normalizeHex(raw.tape, "");
+    if (tapeHex) out.tape = tapeHex;
+    const border = sanitizeBorderPatch(raw.border);
+    if (border) out.border = border;
+    const skRaw = raw.sk ?? raw.stampShape;
+    if (typeof skRaw === "string" && skRaw.trim()) {
+      const skKey = skRaw.trim();
+      if (!validStamps || validStamps[skKey] || skKey === "mixed" || skKey === "none") out.sk = skKey;
+    }
+    const stampStyle = sanitizeStampStyle(raw.stampStyle);
+    if (stampStyle) out.stampStyle = stampStyle;
+    const stampHex = normalizeHex(raw.stampColor, "");
+    if (stampHex) out.stampColor = stampHex;
+    if (raw.stampAuto !== void 0) out.stampAuto = Boolean(raw.stampAuto);
+    if (raw.stampSize !== void 0 && Number.isFinite(Number(raw.stampSize))) {
+      out.stampSize = clampInt(raw.stampSize, 50, 250, 100);
+    }
+    if (raw.stampWear !== void 0 && Number.isFinite(Number(raw.stampWear))) {
+      out.stampWear = clampInt(raw.stampWear, 0, 100, 35);
+    }
+    const stampPos = sanitizeStampOverride(raw.stampPos);
+    if (stampPos) out.stampPos = stampPos;
+    const stamp2Pos = sanitizeStampOverride(raw.stamp2Pos);
+    if (stamp2Pos) out.stamp2Pos = stamp2Pos;
+    if (Array.isArray(raw.photoMounts)) {
+      const mounts = [...new Set(raw.photoMounts.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 8))].slice(0, 2);
+      if (mounts.length) out.photoMounts = mounts;
+    }
+    if (typeof raw.titleFont === "string" && FONT_KEYS.includes(raw.titleFont)) {
+      out.titleFont = raw.titleFont;
+    }
+    if (raw.titleScale !== void 0 && Number.isFinite(Number(raw.titleScale))) {
+      out.titleScale = Number(Math.max(0.7, Math.min(1, Number(raw.titleScale))).toFixed(2));
+    }
+    if (typeof raw.subFont === "string" && FONT_KEYS.includes(raw.subFont)) {
+      out.subFont = raw.subFont;
+    }
+    if (raw.subScale !== void 0 && Number.isFinite(Number(raw.subScale))) {
+      out.subScale = Number(Math.max(0.65, Math.min(1.35, Number(raw.subScale))).toFixed(2));
+    }
+    if (raw.centerTitle !== void 0) out.centerTitle = Boolean(raw.centerTitle);
+    if (raw.yearBadge !== void 0 && Number.isFinite(Number(raw.yearBadge))) {
+      out.yearBadge = clampInt(raw.yearBadge, 0, 2, 0);
+    }
+    if (raw.yearBadgeWashed !== void 0) out.yearBadgeWashed = Boolean(raw.yearBadgeWashed);
+    if (raw.tearStyle !== void 0 && Number.isFinite(Number(raw.tearStyle))) {
+      out.tearStyle = clampInt(raw.tearStyle, 0, 2, 0);
+    }
+    if (raw.tearNotches !== void 0) out.tearNotches = Boolean(raw.tearNotches);
+    for (const wearKey of ["grain", "edgeWear", "scuffs"]) {
+      if (raw[wearKey] !== void 0 && Number.isFinite(Number(raw[wearKey]))) {
+        out[wearKey] = clampInt(raw[wearKey], 0, 100, 0);
+      }
+    }
+    if (raw.scuffRotation !== void 0 && Number.isFinite(Number(raw.scuffRotation))) {
+      out.scuffRotation = clampInt(raw.scuffRotation, -180, 180, 0);
+    }
+    if (typeof raw.paperPattern === "string" && VALID_PAPER_PATTERN_IDS.has(raw.paperPattern)) {
+      out.paperPattern = raw.paperPattern;
+    }
+    if (raw.paperPatternOpacity !== void 0 && Number.isFinite(Number(raw.paperPatternOpacity))) {
+      out.paperPatternOpacity = clampInt(raw.paperPatternOpacity, 0, 100, 24);
+    }
+    if (raw.paperPatternScale !== void 0 && Number.isFinite(Number(raw.paperPatternScale))) {
+      out.paperPatternScale = clampInt(raw.paperPatternScale, 50, 250, 100);
+    }
+    if (typeof raw.paperPatternColorMode === "string" && ["auto", "accent", "custom", "rainbow"].includes(raw.paperPatternColorMode)) {
+      out.paperPatternColorMode = raw.paperPatternColorMode;
+    }
+    if (typeof raw.paperPatternColor === "string") {
+      const patCol = normalizeHex(raw.paperPatternColor, "");
+      if (patCol) out.paperPatternColor = patCol;
+    }
+    if (raw.paperPatternSeed !== void 0 && Number.isFinite(Number(raw.paperPatternSeed)) && Number(raw.paperPatternSeed) > 0) {
+      out.paperPatternSeed = clampInt(raw.paperPatternSeed, 1, 999999, 101);
+    }
+    if (raw.photoFilter !== void 0 && Number.isFinite(Number(raw.photoFilter))) {
+      out.photoFilter = clampInt(raw.photoFilter, 0, 5, 0);
+    }
+    if (raw.halftone !== void 0) out.halftone = Boolean(raw.halftone);
+    if (typeof raw.gradMode === "string" && ["linear", "radial", "diagonal", "wave", "top", "bottom"].includes(raw.gradMode)) {
+      out.gradMode = raw.gradMode;
+    }
+    if (Array.isArray(raw.gradStops)) {
+      const stops = raw.gradStops.map((s) => normalizeHex(s, "")).filter(Boolean).slice(0, 4);
+      if (stops.length >= 2) out.gradStops = stops;
+    }
+    if (Array.isArray(raw.gradStopOffsets)) {
+      const offsets = raw.gradStopOffsets.map((v) => clampInt(v, 0, 100, 0)).slice(0, 4);
+      if (offsets.length >= 2) out.gradStopOffsets = offsets;
+    }
+    if (raw.gradientAngle !== void 0 && Number.isFinite(Number(raw.gradientAngle))) {
+      out.gradientAngle = (Math.round(Number(raw.gradientAngle)) % 360 + 360) % 360;
+    }
+    if (raw.gradientSpread !== void 0 && Number.isFinite(Number(raw.gradientSpread))) {
+      out.gradientSpread = clampInt(raw.gradientSpread, 10, 100, 32);
+    }
+    if (typeof raw.cornerHardware === "string" && VALID_CORNER_HARDWARE_IDS.has(raw.cornerHardware.trim().toLowerCase())) {
+      out.cornerHardware = raw.cornerHardware.trim().toLowerCase();
+    }
+    if (raw.doors !== void 0) out.doors = String(raw.doors).slice(0, 48);
+    if (raw.side !== void 0) out.side = String(raw.side).slice(0, 48);
+    if (raw.leftMargin !== void 0) out.leftMargin = String(raw.leftMargin).slice(0, 48);
+    if (raw.admitText !== void 0) out.admitText = String(raw.admitText).slice(0, 32);
+    if (raw.passText !== void 0) out.passText = String(raw.passText).slice(0, 32);
+    if (raw.stampYear !== void 0) out.stampYear = String(raw.stampYear).slice(0, 16);
+    if (raw.stamp2 !== void 0) out.stamp2 = String(raw.stamp2).slice(0, 32);
+    if (Array.isArray(raw.extraStamps)) {
+      const xs = sanitizeExtraStamps(raw.extraStamps);
+      if (xs.length) out.extraStamps = xs;
+    }
+    for (const boolKey of ["nfc", "nfcWithYt", "punchHole"]) {
+      if (raw[boolKey] !== void 0) out[boolKey] = Boolean(raw[boolKey]);
+    }
+    if (typeof raw.nfcStyle === "string" && ["nfc", "ytmusic", "spotify", "applemusic"].includes(raw.nfcStyle)) {
+      out.nfcStyle = raw.nfcStyle;
+    }
+    if (raw.nfcScale !== void 0 && Number.isFinite(Number(raw.nfcScale))) {
+      out.nfcScale = clampInt(raw.nfcScale, 50, 200, 100);
+    }
+    if (typeof raw.vcBadge === "string" && ["qr-nfc", "qr", "nfc", "none"].includes(raw.vcBadge)) {
+      out.vcBadge = raw.vcBadge;
+    }
+    const cleanBack = sanitizeCardBackOverrides(raw.back);
+    if (cleanBack) out.back = cleanBack;
+    if (raw.locked) out.locked = true;
+    return out;
   }
 
   // js/remote-images.mjs
@@ -3975,6 +4691,12 @@
         if (c.scuffRotation !== void 0) r.scuffRotation = c.scuffRotation;
         if (c.paperPattern) r.paperPattern = c.paperPattern;
         if (c.paperPatternOpacity !== void 0) r.paperPatternOpacity = c.paperPatternOpacity;
+        if (c.paperPatternScale !== void 0) r.paperPatternScale = c.paperPatternScale;
+        if (c.paperPatternColorMode) r.paperPatternColorMode = c.paperPatternColorMode;
+        if (c.paperPatternColor) r.paperPatternColor = c.paperPatternColor;
+        if (c.paperPatternSeed !== void 0) r.paperPatternSeed = c.paperPatternSeed;
+        const cleanBack = sanitizeCardBackOverrides(c.back);
+        if (cleanBack) r.back = cleanBack;
         if (c.photoFilter !== void 0) r.photoFilter = c.photoFilter;
         if (c.halftone !== void 0) r.halftone = Boolean(c.halftone);
         if (c.gradMode) r.gradMode = c.gradMode;
@@ -4179,307 +4901,6 @@
         return "Not saved";
       }
     }
-  }
-
-  // js/card-styles.mjs
-  var VALID_CORNER_HARDWARE_IDS = new Set(CORNER_HARDWARE_OPTIONS.map((o) => o.id));
-  var VALID_PAPER_PATTERN_IDS = new Set(PAPER_PATTERNS.map((p) => p.id));
-  var MAX_CARDS_LIMIT = 300;
-  var CARD_STYLE_OVERRIDE_KEYS = Object.freeze([
-    "theme",
-    "palette",
-    "tape",
-    "border",
-    "sk",
-    "stampStyle",
-    "stampColor",
-    "stampAuto",
-    "stampSize",
-    "stampWear",
-    "stampPos",
-    "stamp2Pos",
-    "photoMounts",
-    "titleFont",
-    "titleScale",
-    "subFont",
-    "subScale",
-    "centerTitle",
-    "yearBadge",
-    "yearBadgeWashed",
-    "tearStyle",
-    "tearNotches",
-    "grain",
-    "edgeWear",
-    "scuffs",
-    "scuffRotation",
-    "paperPattern",
-    "paperPatternOpacity",
-    "paperPatternScale",
-    "paperPatternColorMode",
-    "paperPatternColor",
-    "paperPatternSeed",
-    "photoFilter",
-    "halftone",
-    "gradMode",
-    "gradStops",
-    "gradStopOffsets",
-    "gradientAngle",
-    "gradientSpread",
-    "cornerHardware",
-    "doors",
-    "side",
-    "leftMargin",
-    "admitText",
-    "passText",
-    "stampYear",
-    "stamp2",
-    "extraStamps",
-    "nfc",
-    "nfcStyle",
-    "nfcWithYt",
-    "nfcScale",
-    "punchHole",
-    "vcBadge"
-  ]);
-  var SURPRISE_MANAGED_STYLE_KEYS = Object.freeze([
-    "theme",
-    "palette",
-    "tape",
-    "border",
-    "sk",
-    "stampStyle",
-    "stampColor",
-    "stampAuto",
-    "stampSize",
-    "stampWear",
-    "stampPos",
-    "stamp2Pos",
-    "photoMounts",
-    "titleFont",
-    "titleScale",
-    "subFont",
-    "subScale",
-    "centerTitle",
-    "yearBadge",
-    "yearBadgeWashed",
-    "tearStyle",
-    "tearNotches",
-    "grain",
-    "edgeWear",
-    "scuffs",
-    "scuffRotation",
-    "paperPattern",
-    "paperPatternOpacity",
-    "paperPatternScale",
-    "paperPatternColorMode",
-    "paperPatternColor",
-    "paperPatternSeed",
-    "photoFilter",
-    "halftone",
-    "gradMode",
-    "gradStops",
-    "gradStopOffsets",
-    "gradientAngle",
-    "gradientSpread",
-    "cornerHardware",
-    "doors",
-    "side",
-    "leftMargin",
-    "admitText",
-    "passText",
-    "stampYear",
-    "stamp2",
-    "extraStamps",
-    "nfc",
-    "nfcStyle",
-    "nfcWithYt",
-    "nfcScale",
-    "punchHole",
-    "vcBadge"
-  ]);
-  var HEX_RE2 = /^#[\da-f]{6}$/i;
-  var FONT_KEYS = ["pirata", "playfair", "georgia", "mont", "trebuchet", "bebas", "impact", "script", "scrawl", "rough", "calligraphy", "brush", "marker", "type", "courier", "consolas"];
-  function normalizeHex(hex, fallback = "") {
-    let clean = String(hex || "").trim();
-    if (!clean) return fallback;
-    if (/^#[\da-f]{3}$/i.test(clean)) {
-      const [, r, g, b] = clean;
-      clean = `#${r}${r}${g}${g}${b}${b}`;
-    }
-    return HEX_RE2.test(clean) ? clean.toLowerCase() : fallback;
-  }
-  function hexToRgb(hex) {
-    const clean = normalizeHex(hex, "");
-    if (!clean) return null;
-    const n = parseInt(clean.slice(1), 16);
-    return [n >> 16 & 255, n >> 8 & 255, n & 255];
-  }
-  function rgbToHex(r, g, b) {
-    const clampByte = (v) => Math.max(0, Math.min(255, Math.round(v)));
-    return "#" + [r, g, b].map((v) => clampByte(v).toString(16).padStart(2, "0")).join("");
-  }
-  function hslObjectToHex({ h = 35, s = 0.75, l = 0.5 } = {}) {
-    const hue = (Number(h) % 360 + 360) % 360;
-    const sat = Math.max(0, Math.min(1, Number(s) || 0));
-    const lig = Math.max(0, Math.min(1, Number(l) || 0));
-    const f = (n) => {
-      const k = (n + hue / 30) % 12;
-      const a = sat * Math.min(lig, 1 - lig);
-      return Math.round(255 * (lig - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)));
-    };
-    return rgbToHex(f(0), f(8), f(4));
-  }
-  function sanitizePalettePatch(raw) {
-    if (!raw || typeof raw !== "object") return void 0;
-    const out = {};
-    for (const key of ["bg", "ink", "mute", "ph", "frame", "acc", "fixed", "bt", "gs", "gradEnd"]) {
-      const hex = normalizeHex(raw[key], "");
-      if (hex) out[key] = hex;
-    }
-    if (raw.grad !== void 0) out.grad = raw.grad ? 1 : 0;
-    if (raw.gl !== void 0 && Number.isFinite(Number(raw.gl))) {
-      out.gl = Number(Math.max(0.15, Math.min(0.85, Number(raw.gl))).toFixed(3));
-    }
-    return Object.keys(out).length ? out : void 0;
-  }
-  var clampInt = (value, min, max, fallback) => {
-    const n = Number(value);
-    return Number.isFinite(n) ? Math.round(Math.max(min, Math.min(max, n))) : fallback;
-  };
-  function sanitizeCardStyleOverrides(raw, validThemes = null, validStamps = null) {
-    if (!raw || typeof raw !== "object") return {};
-    const out = {};
-    if (typeof raw.theme === "string" && raw.theme.trim()) {
-      const tKey = raw.theme.trim();
-      if (!validThemes || validThemes[tKey]) out.theme = tKey;
-    }
-    const pal = sanitizePalettePatch(raw.palette);
-    if (pal) out.palette = pal;
-    const tapeHex = normalizeHex(raw.tape, "");
-    if (tapeHex) out.tape = tapeHex;
-    const border = sanitizeBorderPatch(raw.border);
-    if (border) out.border = border;
-    const skRaw = raw.sk ?? raw.stampShape;
-    if (typeof skRaw === "string" && skRaw.trim()) {
-      const skKey = skRaw.trim();
-      if (!validStamps || validStamps[skKey] || skKey === "mixed" || skKey === "none") out.sk = skKey;
-    }
-    const stampStyle = sanitizeStampStyle(raw.stampStyle);
-    if (stampStyle) out.stampStyle = stampStyle;
-    const stampHex = normalizeHex(raw.stampColor, "");
-    if (stampHex) out.stampColor = stampHex;
-    if (raw.stampAuto !== void 0) out.stampAuto = Boolean(raw.stampAuto);
-    if (raw.stampSize !== void 0 && Number.isFinite(Number(raw.stampSize))) {
-      out.stampSize = clampInt(raw.stampSize, 50, 250, 100);
-    }
-    if (raw.stampWear !== void 0 && Number.isFinite(Number(raw.stampWear))) {
-      out.stampWear = clampInt(raw.stampWear, 0, 100, 35);
-    }
-    const stampPos = sanitizeStampOverride(raw.stampPos);
-    if (stampPos) out.stampPos = stampPos;
-    const stamp2Pos = sanitizeStampOverride(raw.stamp2Pos);
-    if (stamp2Pos) out.stamp2Pos = stamp2Pos;
-    if (Array.isArray(raw.photoMounts)) {
-      const mounts = [...new Set(raw.photoMounts.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 8))].slice(0, 2);
-      if (mounts.length) out.photoMounts = mounts;
-    }
-    if (typeof raw.titleFont === "string" && FONT_KEYS.includes(raw.titleFont)) {
-      out.titleFont = raw.titleFont;
-    }
-    if (raw.titleScale !== void 0 && Number.isFinite(Number(raw.titleScale))) {
-      out.titleScale = Number(Math.max(0.7, Math.min(1, Number(raw.titleScale))).toFixed(2));
-    }
-    if (typeof raw.subFont === "string" && FONT_KEYS.includes(raw.subFont)) {
-      out.subFont = raw.subFont;
-    }
-    if (raw.subScale !== void 0 && Number.isFinite(Number(raw.subScale))) {
-      out.subScale = Number(Math.max(0.65, Math.min(1.35, Number(raw.subScale))).toFixed(2));
-    }
-    if (raw.centerTitle !== void 0) out.centerTitle = Boolean(raw.centerTitle);
-    if (raw.yearBadge !== void 0 && Number.isFinite(Number(raw.yearBadge))) {
-      out.yearBadge = clampInt(raw.yearBadge, 0, 2, 0);
-    }
-    if (raw.yearBadgeWashed !== void 0) out.yearBadgeWashed = Boolean(raw.yearBadgeWashed);
-    if (raw.tearStyle !== void 0 && Number.isFinite(Number(raw.tearStyle))) {
-      out.tearStyle = clampInt(raw.tearStyle, 0, 2, 0);
-    }
-    if (raw.tearNotches !== void 0) out.tearNotches = Boolean(raw.tearNotches);
-    for (const wearKey of ["grain", "edgeWear", "scuffs"]) {
-      if (raw[wearKey] !== void 0 && Number.isFinite(Number(raw[wearKey]))) {
-        out[wearKey] = clampInt(raw[wearKey], 0, 100, 0);
-      }
-    }
-    if (raw.scuffRotation !== void 0 && Number.isFinite(Number(raw.scuffRotation))) {
-      out.scuffRotation = clampInt(raw.scuffRotation, -180, 180, 0);
-    }
-    if (typeof raw.paperPattern === "string" && VALID_PAPER_PATTERN_IDS.has(raw.paperPattern)) {
-      out.paperPattern = raw.paperPattern;
-    }
-    if (raw.paperPatternOpacity !== void 0 && Number.isFinite(Number(raw.paperPatternOpacity))) {
-      out.paperPatternOpacity = clampInt(raw.paperPatternOpacity, 0, 100, 24);
-    }
-    if (raw.paperPatternScale !== void 0 && Number.isFinite(Number(raw.paperPatternScale))) {
-      out.paperPatternScale = clampInt(raw.paperPatternScale, 50, 250, 100);
-    }
-    if (typeof raw.paperPatternColorMode === "string" && ["auto", "accent", "custom", "rainbow"].includes(raw.paperPatternColorMode)) {
-      out.paperPatternColorMode = raw.paperPatternColorMode;
-    }
-    if (typeof raw.paperPatternColor === "string") {
-      const patCol = normalizeHex(raw.paperPatternColor, "");
-      if (patCol) out.paperPatternColor = patCol;
-    }
-    if (raw.paperPatternSeed !== void 0 && Number.isFinite(Number(raw.paperPatternSeed)) && Number(raw.paperPatternSeed) > 0) {
-      out.paperPatternSeed = clampInt(raw.paperPatternSeed, 1, 999999, 101);
-    }
-    if (raw.photoFilter !== void 0 && Number.isFinite(Number(raw.photoFilter))) {
-      out.photoFilter = clampInt(raw.photoFilter, 0, 5, 0);
-    }
-    if (raw.halftone !== void 0) out.halftone = Boolean(raw.halftone);
-    if (typeof raw.gradMode === "string" && ["linear", "radial", "diagonal", "wave", "top", "bottom"].includes(raw.gradMode)) {
-      out.gradMode = raw.gradMode;
-    }
-    if (Array.isArray(raw.gradStops)) {
-      const stops = raw.gradStops.map((s) => normalizeHex(s, "")).filter(Boolean).slice(0, 4);
-      if (stops.length >= 2) out.gradStops = stops;
-    }
-    if (Array.isArray(raw.gradStopOffsets)) {
-      const offsets = raw.gradStopOffsets.map((v) => clampInt(v, 0, 100, 0)).slice(0, 4);
-      if (offsets.length >= 2) out.gradStopOffsets = offsets;
-    }
-    if (raw.gradientAngle !== void 0 && Number.isFinite(Number(raw.gradientAngle))) {
-      out.gradientAngle = (Math.round(Number(raw.gradientAngle)) % 360 + 360) % 360;
-    }
-    if (raw.gradientSpread !== void 0 && Number.isFinite(Number(raw.gradientSpread))) {
-      out.gradientSpread = clampInt(raw.gradientSpread, 10, 100, 32);
-    }
-    if (typeof raw.cornerHardware === "string" && VALID_CORNER_HARDWARE_IDS.has(raw.cornerHardware.trim().toLowerCase())) {
-      out.cornerHardware = raw.cornerHardware.trim().toLowerCase();
-    }
-    if (raw.doors !== void 0) out.doors = String(raw.doors).slice(0, 48);
-    if (raw.side !== void 0) out.side = String(raw.side).slice(0, 48);
-    if (raw.leftMargin !== void 0) out.leftMargin = String(raw.leftMargin).slice(0, 48);
-    if (raw.admitText !== void 0) out.admitText = String(raw.admitText).slice(0, 32);
-    if (raw.passText !== void 0) out.passText = String(raw.passText).slice(0, 32);
-    if (raw.stampYear !== void 0) out.stampYear = String(raw.stampYear).slice(0, 16);
-    if (raw.stamp2 !== void 0) out.stamp2 = String(raw.stamp2).slice(0, 32);
-    if (Array.isArray(raw.extraStamps)) {
-      const xs = sanitizeExtraStamps(raw.extraStamps);
-      if (xs.length) out.extraStamps = xs;
-    }
-    for (const boolKey of ["nfc", "nfcWithYt", "punchHole"]) {
-      if (raw[boolKey] !== void 0) out[boolKey] = Boolean(raw[boolKey]);
-    }
-    if (typeof raw.nfcStyle === "string" && ["nfc", "ytmusic", "spotify", "applemusic"].includes(raw.nfcStyle)) {
-      out.nfcStyle = raw.nfcStyle;
-    }
-    if (raw.nfcScale !== void 0 && Number.isFinite(Number(raw.nfcScale))) {
-      out.nfcScale = clampInt(raw.nfcScale, 50, 200, 100);
-    }
-    if (typeof raw.vcBadge === "string" && ["qr-nfc", "qr", "nfc", "none"].includes(raw.vcBadge)) {
-      out.vcBadge = raw.vcBadge;
-    }
-    if (raw.locked) out.locked = true;
-    return out;
   }
 
   // js/history.mjs
@@ -5144,7 +5565,7 @@
     content: ["photoMounts", "photoFilter", "halftone", "doors", "side", "leftMargin", "admitText", "passText"],
     appearance: ["theme", "palette", "accent", "gradMode", "gradStops", "gradStopOffsets", "gradientAngle", "gradientSpread", "titleFont", "titleScale", "subFont", "subScale", "centerTitle", "yearBadge", "yearBadgeWashed"],
     decoration: ["border", "borderStyle", "cornerHardware", "paperPattern", "paperPatternOpacity", "paperPatternScale", "paperPatternColorMode", "paperPatternColor", "paperPatternSeed", "grain", "edgeWear", "scuffs", "scuffRotation", "tearStyle", "tearNotches", "sk", "stx", "stampYear", "stampStyle", "stampColor", "stampAuto", "stampSize", "stampWear", "stampPos", "stamp2", "stamp2Pos", "extraStamps", "tape"],
-    production: ["nfc", "nfcStyle", "nfcWithYt", "nfcScale", "punchHole", "vcBadge"]
+    production: ["nfc", "nfcStyle", "nfcWithYt", "nfcScale", "punchHole", "vcBadge", "back"]
   });
   function hasCardFieldOverride(card, key) {
     if (!card) return false;
@@ -5730,8 +6151,24 @@
     rafId: 0,
     lastTs: 0,
     spinning: false,
-    settling: false
+    settling: false,
+    hadSpin: false,
+    crossedCards: 0
   };
+  var rouletteAudio = createRouletteAudioController();
+  function syncSoundToggleButton() {
+    const btn = $("mc-sound-btn");
+    if (!btn) return;
+    const on = rouletteAudio.isEnabled();
+    btn.setAttribute("aria-pressed", String(on));
+    btn.classList.toggle("is-active", on);
+    const iconWrap = btn.querySelector(".mc-sound-icon");
+    if (iconWrap) {
+      iconWrap.innerHTML = iconMarkup(on ? "volumeOn" : "volumeOff");
+    }
+    const lbl = $("mc-sound-lbl");
+    if (lbl) lbl.textContent = on ? "Sound" : "Muted";
+  }
   function lerpValue(a, b, t) {
     return a + (b - a) * t;
   }
@@ -5801,11 +6238,13 @@
       applyCoverflowSlidePose(slideEl, rel + dragNorm, fanBlend);
     });
   }
-  function stepActiveCardDuringMotion(delta) {
+  function stepActiveCardDuringMotion(delta, { speed = Math.abs(deckMotion.velocity) } = {}) {
     const list = getActiveCards();
     if (list.length <= 1 || !delta) return;
     state.activeIndex = ((state.activeIndex + delta) % list.length + list.length) % list.length;
     state.flipped = false;
+    deckMotion.crossedCards += 1;
+    rouletteAudio.playTick(speed);
     syncTrackWindowLightweight();
   }
   function syncTrackWindowLightweight() {
@@ -5866,6 +6305,8 @@
     if (snapToCenter) {
       deckMotion.offset = 0;
       deckMotion.fanBlend = 0;
+      deckMotion.hadSpin = false;
+      deckMotion.crossedCards = 0;
       setMotionActiveAttr(false);
       const track = $("mc-coverflow");
       if (track) delete track.dataset.dragging;
@@ -5873,6 +6314,7 @@
     }
   }
   function startDeckSpin({ velocity = 0, settleOnly = false } = {}) {
+    const preservedCrossed = deckMotion.crossedCards;
     stopDeckInertia({ snapToCenter: false });
     const track = $("mc-coverflow");
     if (track) track.dataset.dragging = "true";
@@ -5880,6 +6322,7 @@
     deckMotion.velocity = velocity;
     deckMotion.spinning = true;
     deckMotion.settling = Boolean(settleOnly);
+    deckMotion.hadSpin = !settleOnly || preservedCrossed > 0;
     deckMotion.lastTs = performance.now();
     const tick = (now) => {
       if (!deckMotion.spinning) return;
@@ -5907,7 +6350,9 @@
         deckMotion.offset *= Math.pow(15e-4, dt);
         deckMotion.fanBlend *= Math.pow(8e-3, dt);
         if (Math.abs(deckMotion.offset) < 4e-3 && deckMotion.fanBlend < 0.012) {
+          const shouldPlaySettle = deckMotion.hadSpin;
           stopDeckInertia({ snapToCenter: true });
+          if (shouldPlaySettle) rouletteAudio.playSettle();
           renderStage({ structural: true, moveDir: 0 });
           if (!$("mc-editor")?.hidden) syncEditorInputs();
           persistLocalCompanionState();
@@ -6634,9 +7079,15 @@
     if ($("mc-in-paper-pat")) {
       $("mc-in-paper-pat").innerHTML = PAPER_PATTERNS.map((p) => `<option value="${p.id}">${escapeHtml2(p.name)}</option>`).join("");
     }
+    if ($("mc-in-back-pat")) {
+      $("mc-in-back-pat").innerHTML = `<option value="">Same as sheet back</option>` + PAPER_PATTERNS.map((p) => `<option value="${p.id}">${escapeHtml2(p.name)}</option>`).join("");
+    }
     if ($("mc-in-stamp-shape")) {
       const shapes = '<option value="none">None</option>' + Object.entries(STAMPS).map(([k, v]) => `<option value="${k}">${escapeHtml2(v.name || k)}</option>`).join("");
       $("mc-in-stamp-shape").innerHTML = shapes;
+      if ($("mc-in-back-stamp-shape")) {
+        $("mc-in-back-stamp-shape").innerHTML = `<option value="">Same as sheet back</option>${shapes}`;
+      }
     }
   }
   function renderExtraStampsEditor() {
@@ -6876,6 +7327,37 @@
     $("mc-val-str").textContent = String(srDeg);
     renderExtraStampsEditor();
     $("mc-in-cardback").checked = Boolean(settings.cardBack);
+    const backOv = card.back && typeof card.back === "object" ? card.back : {};
+    const hasCustomBack = Object.keys(backOv).length > 0;
+    if ($("mc-back-custom-meta")) {
+      $("mc-back-custom-meta").textContent = hasCustomBack ? "Customised for this card" : "Same as sheet back";
+    }
+    if ($("mc-reset-card-back")) $("mc-reset-card-back").hidden = !hasCustomBack;
+    const effBackPat = backOv.cardBackPaperPattern ?? "";
+    const effBackPatResolved = effBackPat || settings.cardBackPaperPattern || card.paperPattern || settings.paperPattern || "none";
+    if ($("mc-in-back-pat")) $("mc-in-back-pat").value = effBackPat;
+    const bOp = backOv.cardBackPaperPatternOpacity ?? settings.cardBackPaperPatternOpacity ?? 24;
+    if ($("mc-in-back-op")) $("mc-in-back-op").value = String(bOp);
+    if ($("mc-val-backppop")) $("mc-val-backppop").textContent = String(Math.round(bOp));
+    const bScale = Math.max(50, Math.min(250, Number(backOv.cardBackPaperPatternScale ?? settings.cardBackPaperPatternScale ?? 100) || 100));
+    if ($("mc-in-back-scale")) $("mc-in-back-scale").value = String(bScale);
+    if ($("mc-val-backppscale")) $("mc-val-backppscale").textContent = String(Math.round(bScale));
+    const bColorMode = backOv.cardBackPaperPatternColorMode ?? "";
+    const bResolvedMode = bColorMode || settings.cardBackPaperPatternColorMode || "auto";
+    const bColor = normalizeHex2(backOv.cardBackPaperPatternColor || settings.cardBackPaperPatternColor, "#ff5a36");
+    if ($("mc-in-back-color-mode")) $("mc-in-back-color-mode").value = bColorMode;
+    if ($("mc-in-back-color")) $("mc-in-back-color").value = bColor;
+    if ($("mc-in-back-hex") && document.activeElement !== $("mc-in-back-hex")) {
+      $("mc-in-back-hex").value = bColor;
+    }
+    syncCompanionSwatchGroup("mc-back-swatches", bResolvedMode, bColor);
+    if ($("mc-back-seed-wrap")) $("mc-back-seed-wrap").hidden = !isIntermittentPattern(effBackPatResolved);
+    const bSeed = backOv.cardBackPaperPatternSeed || settings.cardBackPaperPatternSeed || 202;
+    if ($("mc-back-seed-val")) $("mc-back-seed-val").textContent = backOv.cardBackPaperPatternSeed ? `Card #${bSeed}` : `Shared #${bSeed}`;
+    if ($("mc-in-back-stamp-shape")) $("mc-in-back-stamp-shape").value = backOv.cardBackStampShape || "";
+    if ($("mc-in-back-stamp-text") && document.activeElement !== $("mc-in-back-stamp-text")) {
+      $("mc-in-back-stamp-text").value = backOv.cardBackStampText ?? "";
+    }
     $("mc-in-nfc").checked = card.nfc !== void 0 ? Boolean(card.nfc) : Boolean(settings.nfc);
     $("mc-in-nfc-style").value = card.nfcStyle || settings.nfcStyle || "ytmusic";
     $("mc-in-card-size").value = settings.cardSize || "ticket";
@@ -6916,7 +7398,9 @@
       const canvas = await rasterizeSvg(doc.svg, doc.pxW, doc.pxH);
       const blob = await new Promise((res, rej) => canvas.toBlob((b) => b ? res(b) : rej(new Error("Canvas tainted")), "image/png"));
       const slug = String(card.title || `card_${index + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `card_${index + 1}`;
-      await deliverExportBlob(blob, `${slug}_${side}.png`, `${card.title || "Card"} (${side})`, { mode });
+      const hasCustomBack = side === "back" && Boolean(card.back && Object.keys(card.back).length);
+      const sideName = hasCustomBack ? "custom_back" : side;
+      await deliverExportBlob(blob, `${slug}_${sideName}.png`, `${card.title || "Card"} (${hasCustomBack ? "custom back" : side})`, { mode });
     } catch (err) {
       throw new Error(ctxExportError(card, err));
     }
@@ -6936,9 +7420,11 @@
       renderBack: renderCardBack
     });
     const slug = String(card.title || `card_${index + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `card_${index + 1}`;
+    const hasCustomBack = side === "back" && Boolean(card.back && Object.keys(card.back).length);
+    const sideName = hasCustomBack ? "custom_back" : side;
     const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>
 ${doc.svg}`], { type: "image/svg+xml" });
-    await deliverExportBlob(blob, `${slug}_${side}.svg`, `${card.title || "Card"} SVG`);
+    await deliverExportBlob(blob, `${slug}_${sideName}.svg`, `${card.title || "Card"} SVG`);
   }
   async function exportSinglePdf() {
     const { card, index } = getActiveCard();
@@ -7529,6 +8015,12 @@ ${doc.svg}`], { type: "image/svg+xml" });
     $("mc-zen-zoom")?.addEventListener("click", () => setZoomInspect(!state.zoomInspect));
     $("mc-zen-btn")?.addEventListener("click", () => setZenMode(!state.zenMode));
     $("mc-zen-exit")?.addEventListener("click", () => setZenMode(false));
+    $("mc-sound-btn")?.addEventListener("click", () => {
+      const next = rouletteAudio.setEnabled(!rouletteAudio.isEnabled());
+      syncSoundToggleButton();
+      if (next) rouletteAudio.playTick(4);
+      setStatus(next ? "Roulette spin sound enabled." : "Roulette spin sound muted.");
+    });
     $("mc-binder-prev")?.addEventListener("click", () => turnBinderPage(-1));
     $("mc-binder-next")?.addEventListener("click", () => turnBinderPage(1));
     $("mc-binder-flip-page")?.addEventListener("click", () => {
@@ -7658,9 +8150,12 @@ ${doc.svg}`], { type: "image/svg+xml" });
     let suppressSlideClickUntil = 0;
     touchZone?.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
+      rouletteAudio.unlock();
       const wasSpinning = deckMotion.spinning || Math.abs(deckMotion.offset) > 0.01;
       if (wasSpinning) {
+        const playHoldCue = deckMotion.spinning;
         stopDeckInertia({ snapToCenter: false });
+        if (playHoldCue) rouletteAudio.playCatch();
         suppressSlideClickUntil = Date.now() + 180;
       }
       const now = performance.now();
@@ -7704,16 +8199,20 @@ ${doc.svg}`], { type: "image/svg+xml" });
             pointerStart.samples.shift();
           }
           const stepPx = Math.max(175, (touchZone.clientWidth || 320) * 0.62);
+          const s0 = pointerStart.samples[0];
+          const sN = pointerStart.samples[pointerStart.samples.length - 1];
+          const dragSpan = Math.max(0.016, ((sN?.t || now) - (s0?.t || now)) / 1e3);
+          const dragSpeed = pointerStart.samples.length >= 2 ? Math.abs((sN.x - s0.x) / dragSpan / stepPx) : 3.5;
           let nextOffset = pointerStart.baseOffset + dx / stepPx;
           while (nextOffset <= -1) {
             nextOffset += 1;
             pointerStart.baseOffset += 1;
-            stepActiveCardDuringMotion(1);
+            stepActiveCardDuringMotion(1, { speed: dragSpeed });
           }
           while (nextOffset >= 1) {
             nextOffset -= 1;
             pointerStart.baseOffset -= 1;
-            stepActiveCardDuringMotion(-1);
+            stepActiveCardDuringMotion(-1, { speed: dragSpeed });
           }
           deckMotion.offset = nextOffset;
           const dragDist = Math.abs(dx);
@@ -8410,6 +8909,135 @@ ${doc.svg}`], { type: "image/svg+xml" });
       syncEditorInputs();
       commitEdit();
     });
+    const mutateCompanionCardBack = (card, patch) => {
+      state.project.settings = state.project.settings || {};
+      state.project.settings.cardBack = true;
+      const nextBack = { ...card.back || {}, ...patch };
+      for (const [k, v] of Object.entries(nextBack)) {
+        if (v === "" || v === void 0 || v === null) delete nextBack[k];
+      }
+      if (Object.keys(nextBack).length) card.back = nextBack;
+      else delete card.back;
+      if (!state.flipped) {
+        state.flipped = true;
+        if ($("mc-card-3d")) $("mc-card-3d").dataset.flipped = "true";
+      }
+    };
+    $("mc-in-back-pat")?.addEventListener("change", (e) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      mutateCompanionCardBack(card, { cardBackPaperPattern: e.target.value });
+      syncEditorInputs();
+      commitEdit("Customise card back pattern");
+    });
+    $("mc-in-back-op")?.addEventListener("input", (e) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      const val = Number(e.target.value);
+      if ($("mc-val-backppop")) $("mc-val-backppop").textContent = String(val);
+      mutateCompanionCardBack(card, { cardBackPaperPatternOpacity: val });
+      syncEditorInputs();
+      commitEdit("Change card back pattern opacity", "mc-in-back-op");
+    });
+    $("mc-in-back-scale")?.addEventListener("input", (e) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      const val = Number(e.target.value) || 100;
+      if ($("mc-val-backppscale")) $("mc-val-backppscale").textContent = String(val);
+      mutateCompanionCardBack(card, { cardBackPaperPatternScale: val });
+      syncEditorInputs();
+      commitEdit("Change card back pattern scale", "mc-in-back-scale");
+    });
+    $("mc-in-back-color-mode")?.addEventListener("change", (e) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: e.target.value });
+      syncEditorInputs();
+      commitEdit("Change card back pattern colour");
+    });
+    $("mc-in-back-color")?.addEventListener("input", (e) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: "custom", cardBackPaperPatternColor: e.target.value });
+      syncEditorInputs();
+      commitEdit("Change card back pattern colour", "mc-in-back-color");
+    });
+    $("mc-in-back-hex")?.addEventListener("input", (e) => {
+      const clean = normalizeHex2(e.target.value, "");
+      const { card } = getActiveCard();
+      if (!clean || !card) return;
+      mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: "custom", cardBackPaperPatternColor: clean });
+      syncEditorInputs();
+      commitEdit("Change card back pattern hex", "mc-in-back-hex");
+    });
+    mountCompanionSwatchGroup("mc-back-swatches", {
+      resetLabel: "Auto",
+      resetTitle: "Use auto-contrast back pattern colour",
+      onPick: (hex, label) => {
+        const { card } = getActiveCard();
+        if (!card) return;
+        history.endCoalescing();
+        mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: "custom", cardBackPaperPatternColor: hex });
+        syncEditorInputs();
+        commitEdit(`Set card back pattern colour ${label}`);
+      },
+      onRainbow: () => {
+        const { card } = getActiveCard();
+        if (!card) return;
+        history.endCoalescing();
+        mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: "rainbow" });
+        syncEditorInputs();
+        commitEdit("Set card back pattern to rainbow");
+      },
+      onReset: () => {
+        const { card } = getActiveCard();
+        if (!card) return;
+        history.endCoalescing();
+        mutateCompanionCardBack(card, { cardBackPaperPatternColorMode: "auto" });
+        syncEditorInputs();
+        commitEdit("Set card back pattern colour to auto");
+      }
+    });
+    $("mc-back-seed-btn")?.addEventListener("click", () => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      const curSeed = card.back?.cardBackPaperPatternSeed || state.project.settings?.cardBackPaperPatternSeed || 202;
+      let next = 202;
+      for (let i = 0; i < 8; i++) {
+        next = 1e3 + Math.floor(Math.random() * 9e3);
+        if (next !== Number(curSeed)) break;
+      }
+      mutateCompanionCardBack(card, { cardBackPaperPatternSeed: next });
+      syncEditorInputs();
+      commitEdit("Randomise card back pattern layout");
+    });
+    $("mc-in-back-stamp-shape")?.addEventListener("change", (e) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      mutateCompanionCardBack(card, { cardBackStampShape: e.target.value });
+      syncEditorInputs();
+      commitEdit("Customise card back stamp shape");
+    });
+    $("mc-in-back-stamp-text")?.addEventListener("input", (e) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      mutateCompanionCardBack(card, { cardBackStampText: e.target.value });
+      syncEditorInputs();
+      commitEdit("Customise card back stamp text", "mc-in-back-stamp-text");
+    });
+    $("mc-reset-card-back")?.addEventListener("click", () => {
+      const { card } = getActiveCard();
+      if (!card || !card.back) return;
+      history.endCoalescing();
+      delete card.back;
+      syncEditorInputs();
+      commitEdit("Reset card back overrides");
+      setStatus("Reset this card's back to sheet defaults.");
+    });
     bindChange("mc-in-nfc", (c, el) => {
       c.nfc = Boolean(el.checked);
     });
@@ -8454,6 +9082,7 @@ ${doc.svg}`], { type: "image/svg+xml" });
   }
   async function init() {
     hydrateIcons();
+    syncSoundToggleButton();
     bindTapTooltips();
     populateEditorSelects();
     bindEvents();

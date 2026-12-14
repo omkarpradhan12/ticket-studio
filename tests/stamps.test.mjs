@@ -259,7 +259,7 @@ import { sanitizeCardStyleOverrides } from "../js/card-styles.mjs";
   assert.ok(uniqueRainbowHexes.size >= 4, "rainbow music_notes uses multiple spectrum colours");
 
   const rainbowSwatch = renderPaperPatternSwatchSvg("hearts", { bg: "#181412" }, "rb-test", "rainbow");
-  assert.ok(rainbowSwatch.includes("<linearGradient") && rainbowSwatch.includes("url(#pp-rb-test-hearts-d-rb)"), "swatch renders rainbow linearGradient");
+  assert.ok(rainbowSwatch.includes("<linearGradient") && rainbowSwatch.includes("mask=\"url(#pp-rb-test-hearts-d-m)\"") && rainbowSwatch.includes("fill=\"url(#pp-rb-test-hearts-d-rb)\""), "swatch renders masked rainbow gradient across full tile");
   assert.equal(resolvePatternStrokeColor({ mode: "rainbow", bgHex: "#111111" }), "rainbow");
 
   const lay = computeLayout("a4", "ticket", "portrait");

@@ -213,6 +213,9 @@
           <button class="mc-chip-btn" type="button" id="mc-zen-btn" aria-pressed="false" title="Clean distraction-free showcase">
             <span data-icon="view"></span><span>Fullscreen</span>
           </button>
+          <button class="mc-chip-btn" type="button" id="mc-sound-btn" aria-pressed="true" title="Toggle roulette spin sound">
+            <span class="mc-sound-icon" data-icon="volumeOn"></span><span id="mc-sound-lbl">Sound</span>
+          </button>
         </div>
 
         <div class="mc-pager-dots" id="mc-pager-dots" aria-label="Select card"></div>
@@ -788,6 +791,67 @@
               <input type="checkbox" id="mc-in-cardback">
               <span>Enable Printable Card Back Side</span>
             </label>
+          </div>
+
+          <details class="mc-acc" id="mc-card-back-custom-acc">
+            <summary>
+              <span class="mc-acc-title">Customise This Card's Back</span>
+              <span class="mc-acc-meta" id="mc-back-custom-meta">Same as sheet back</span>
+            </summary>
+            <div class="mc-acc-body">
+              <div class="mc-grid-2">
+                <label class="mc-fld" data-mc-override-key="back" title="Custom pattern printed only on this card's back">
+                  <span>Back Pattern</span>
+                  <select id="mc-in-back-pat"></select>
+                </label>
+                <label class="mc-fld mc-slider-fld" title="Visibility of this card's custom back pattern">
+                  <span class="mc-slider-top"><span>Back Pattern Opacity</span><strong class="mc-slider-val"><span id="mc-val-backppop">24</span>%</strong></span>
+                  <input type="range" id="mc-in-back-op" min="0" max="100" step="5" value="24">
+                </label>
+                <label class="mc-fld mc-slider-fld" title="Scale factor for this card's back pattern">
+                  <span class="mc-slider-top"><span>Back Pattern Scale</span><strong class="mc-slider-val"><span id="mc-val-backppscale">100</span>%</strong></span>
+                  <input type="range" id="mc-in-back-scale" min="50" max="250" step="5" value="100">
+                </label>
+                <label class="mc-fld" title="Colour source for this card's custom back pattern">
+                  <span>Back Colour Source</span>
+                  <select id="mc-in-back-color-mode">
+                    <option value="">Same as sheet</option>
+                    <option value="auto">Auto contrast</option>
+                    <option value="accent">Card accent</option>
+                    <option value="rainbow">Rainbow</option>
+                    <option value="custom">Custom colour</option>
+                  </select>
+                </label>
+                <div class="mc-fld mc-span-2" title="Select custom ink colour for this card's back pattern">
+                  <span>Back Pattern Colour</span>
+                  <div class="mc-wash-swatches" id="mc-back-swatches"></div>
+                  <div class="mc-wash-color-row">
+                    <input type="color" id="mc-in-back-color" value="#ff5a36" aria-label="Custom card back pattern color">
+                    <input type="text" id="mc-in-back-hex" maxlength="7" value="#ff5a36" placeholder="#ff5a36" aria-label="Custom card back pattern hex color">
+                  </div>
+                </div>
+                <div class="mc-fld mc-span-2" id="mc-back-seed-wrap" hidden>
+                  <span class="mc-slider-top"><span>Back Pattern Seed</span><strong class="mc-slider-val" id="mc-back-seed-val">#202</strong></span>
+                  <div class="mc-wash-color-row">
+                    <button class="mc-btn mc-btn-xs" type="button" id="mc-back-seed-btn">Randomise Back Pattern</button>
+                  </div>
+                </div>
+                <label class="mc-fld" title="Optional custom stamp shape on this card's back">
+                  <span>Back Stamp Shape</span>
+                  <select id="mc-in-back-stamp-shape"></select>
+                </label>
+                <label class="mc-fld" title="Optional custom stamp text on this card's back">
+                  <span>Back Stamp Text</span>
+                  <input type="text" id="mc-in-back-stamp-text" maxlength="48" placeholder="Same as sheet back">
+                </label>
+                <div class="mc-fld mc-span-2">
+                  <button class="mc-btn mc-btn-xs" type="button" id="mc-reset-card-back" hidden>Reset This Card Back to Sheet</button>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <div class="mc-grid-2">
             <label class="mc-fld mc-check" data-mc-override-key="nfc" title="Display NFC or streaming platform emblem on the card">
               <input type="checkbox" id="mc-in-nfc" checked>
               <span>Show NFC / Streaming Badge</span>
