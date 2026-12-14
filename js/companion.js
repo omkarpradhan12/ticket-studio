@@ -805,6 +805,31 @@ function lerpValue(a, b, t) {
   return a + (b - a) * t;
 }
 
+const slidePool = new Map();
+
+function clearSlidePool() {
+  slidePool.clear();
+  const track = $("mc-coverflow");
+  if (track) track.replaceChildren();
+}
+
+function getPooledSlide(idx, lay) {
+  let slide = slidePool.get(idx);
+  if (!slide) {
+    slide = createCoverflowSlideElement(idx, lay);
+    slidePool.set(idx, slide);
+    if (slidePool.size > 28) {
+      const oldestKey = slidePool.keys().next().value;
+      if (oldestKey !== undefined && oldestKey !== idx) {
+        const oldEl = slidePool.get(oldestKey);
+        slidePool.delete(oldestKey);
+        if (oldEl && !oldEl.classList.contains("is-active")) oldEl.remove();
+      }
+    }
+  }
+  return slide;
+}
+
 function applyCoverflowSlidePose(slideEl, pos, fanBlend = deckMotion.fanBlend) {
   const blend = Math.max(0, Math.min(1, Number(fanBlend) || 0));
   const d = Math.abs(pos);
@@ -815,10 +840,9 @@ function applyCoverflowSlidePose(slideEl, pos, fanBlend = deckMotion.fanBlend) {
   const cfTz = -cfD * 92;
   const cfRotY = Math.max(-38, Math.min(38, -pos * 23));
   const cfScale = Math.max(0.46, 1 - cfD * 0.21);
-  const cfOpacity = d >= 2.35 ? 0 : (d <= 1 ? (1 - d * 0.36) : Math.max(0, 0.64 - (d - 1) * 0.48));
-  const cfBright = d <= 0.02 ? 1 : Math.max(0.55, 1 - cfD * 0.24);
+  const cfOpacity = d >= 2.35 ? 0 : (d <= 1 ? (1 - d * 0.26) : Math.max(0, 0.74 - (d - 1) * 0.48));
 
-  // Pose B (blend = 1): Swiped / Spinning Curved Card Fan
+  // Pose B (blend = 1): Swiped / Spinning Curved Card Fan (pure GPU compositor props: transform + opacity)
   const fanD = Math.min(3.6, d);
   const fanTx = pos * 34 - Math.sign(pos) * Math.max(0, d - 1) * 4.5;
   const peelLift = d < 0.75 ? Math.sin((d / 0.75) * Math.PI) * 2.2 : 0;
@@ -827,8 +851,7 @@ function applyCoverflowSlidePose(slideEl, pos, fanBlend = deckMotion.fanBlend) {
   const fanRotZ = Math.max(-34, Math.min(34, pos * 10.5));
   const fanRotY = Math.max(-14, Math.min(14, -pos * 4.5));
   const fanScale = Math.max(0.68, 1 - fanD * 0.075);
-  const fanOpacity = d >= 3.25 ? 0 : (d <= 1.4 ? 1 : Math.max(0, 1 - (d - 1.4) * 0.52));
-  const fanBright = d <= 0.05 ? 1 : Math.max(0.64, 1 - fanD * 0.11);
+  const fanOpacity = d >= 3.25 ? 0 : (d <= 1.2 ? 1 - d * 0.08 : Math.max(0, 0.9 - (d - 1.2) * 0.45));
 
   const txPct = lerpValue(cfTx, fanTx, blend);
   const tyPct = lerpValue(0, fanTy, blend);
@@ -837,19 +860,24 @@ function applyCoverflowSlidePose(slideEl, pos, fanBlend = deckMotion.fanBlend) {
   const rotY = lerpValue(cfRotY, fanRotY, blend);
   const scale = lerpValue(cfScale, fanScale, blend);
   const opacity = lerpValue(cfOpacity, fanOpacity, blend);
-  const brightness = lerpValue(cfBright, fanBright, blend);
 
   slideEl.style.zIndex = String(Math.round(40 - Math.min(3.6, d) * 10));
   slideEl.style.transform = `translate(-50%, -50%) translate3d(${txPct.toFixed(2)}%, ${tyPct.toFixed(2)}%, ${tzPx.toFixed(1)}px) rotateZ(${rotZ.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
   slideEl.style.opacity = opacity.toFixed(3);
-  slideEl.style.filter = brightness < 0.99 ? `brightness(${brightness.toFixed(2)})` : "";
+}
+
+function setMotionActiveAttr(active) {
+  const shell = $("mc-shell");
+  if (!shell) return;
+  if (active) shell.dataset.motion = "active";
+  else delete shell.dataset.motion;
 }
 
 function updateCoverflowDrag(dragNorm = deckMotion.offset, fanBlend = deckMotion.fanBlend) {
   const track = $("mc-coverflow");
   if (!track) return;
   track.querySelectorAll(".mc-cf-slide").forEach(slideEl => {
-    if (slideEl.classList.contains("is-exiting")) return;
+    if (slideEl.hidden || slideEl.classList.contains("is-exiting")) return;
     const rel = Number(slideEl.dataset.cfRel ?? 0);
     applyCoverflowSlidePose(slideEl, rel + dragNorm, fanBlend);
   });
@@ -860,7 +888,58 @@ function stepActiveCardDuringMotion(delta) {
   if (list.length <= 1 || !delta) return;
   state.activeIndex = ((state.activeIndex + delta) % list.length + list.length) % list.length;
   state.flipped = false;
-  renderStage({ structural: true, moveDir: 0 });
+  syncTrackWindowLightweight();
+}
+
+function syncTrackWindowLightweight() {
+  const { list, index } = getActiveCard();
+  const track = $("mc-coverflow");
+  if (!track || !list.length) return;
+  const settings = state.project.settings || {};
+  const lay = computeCompanionCardLayout(settings);
+  const win = getCoverflowWindow(index, list.length);
+  const keepMap = new Map(win.map(w => [w.index, w.rel]));
+
+  track.querySelectorAll(".mc-cf-slide").forEach(slide => {
+    const sIdx = Number(slide.dataset.cardIndex);
+    if (!keepMap.has(sIdx)) {
+      slide.hidden = true;
+      slide.classList.remove("is-exiting");
+      assignActiveSlideIds(slide, false);
+    }
+  });
+
+  for (const { index: cIdx, rel } of win) {
+    const slide = getPooledSlide(cIdx, lay);
+    slide.hidden = false;
+    slide.classList.remove("is-exiting");
+    slide.dataset.cfRel = String(rel);
+    if (slide.parentElement !== track) {
+      slide.style.setProperty("--mc-aspect", `${lay.CW} / ${lay.CH}`);
+      track.append(slide);
+    }
+    const frontWrap = slide.querySelector(".mc-card-front .mc-card-svg-wrap");
+    const frontRenderKey = `${state.renderStamp}|${cIdx}`;
+    if (frontWrap && frontWrap.dataset.renderedKey !== frontRenderKey) {
+      const frontDoc = buildSingleCardSvg({
+        card: list[cIdx],
+        cardIndex: cIdx,
+        settings,
+        side: "front",
+        includeBleed: false,
+        fontCss: FONTCSS,
+        renderFront: renderCard,
+        renderBack: renderCardBack
+      });
+      frontWrap.innerHTML = frontDoc.svg;
+      frontWrap.dataset.renderedKey = frontRenderKey;
+    }
+    assignActiveSlideIds(slide, rel === 0);
+    applyCoverflowSlidePose(slide, rel + deckMotion.offset, deckMotion.fanBlend);
+  }
+
+  if ($("mc-index-pill")) $("mc-index-pill").textContent = `${index + 1} / ${list.length}`;
+  if ($("mc-zen-index")) $("mc-zen-index").textContent = `${index + 1} / ${list.length}`;
 }
 
 function stopDeckInertia({ snapToCenter = false } = {}) {
@@ -874,6 +953,7 @@ function stopDeckInertia({ snapToCenter = false } = {}) {
   if (snapToCenter) {
     deckMotion.offset = 0;
     deckMotion.fanBlend = 0;
+    setMotionActiveAttr(false);
     const track = $("mc-coverflow");
     if (track) delete track.dataset.dragging;
     updateCoverflowDrag(0, 0);
@@ -884,6 +964,7 @@ function startDeckSpin({ velocity = 0, settleOnly = false } = {}) {
   stopDeckInertia({ snapToCenter: false });
   const track = $("mc-coverflow");
   if (track) track.dataset.dragging = "true";
+  setMotionActiveAttr(true);
   deckMotion.velocity = velocity;
   deckMotion.spinning = true;
   deckMotion.settling = Boolean(settleOnly);
@@ -896,7 +977,7 @@ function startDeckSpin({ velocity = 0, settleOnly = false } = {}) {
 
     if (!deckMotion.settling) {
       deckMotion.offset += deckMotion.velocity * dt;
-      // Exponential momentum friction: hard swipes coast cleanly through many cards
+      // Smooth viscous deceleration: hard swipes coast cleanly across multiple cards
       deckMotion.velocity *= Math.pow(0.22, dt);
 
       while (deckMotion.offset <= -0.5) {
@@ -1000,7 +1081,7 @@ function renderStage({ structural = true, moveDir = 0, resetTrack = false, refre
 
   if (track) {
     if (resetTrack) {
-      track.replaceChildren();
+      clearSlidePool();
     }
 
     const win = getCoverflowWindow(index, list.length);
@@ -1014,16 +1095,19 @@ function renderStage({ structural = true, moveDir = 0, resetTrack = false, refre
           clearTimeout(slide._exitTimer);
           slide._exitTimer = null;
         }
+        slide.hidden = false;
         slide.classList.remove("is-exiting");
         existingByIndex.set(sIdx, slide);
-      } else if (structural && !slide.classList.contains("is-exiting")) {
+      } else if (structural && moveDir !== 0 && !slide.classList.contains("is-exiting")) {
         const oldRel = Number(slide.dataset.cfRel ?? 0);
         assignActiveSlideIds(slide, false);
         slide.classList.add("is-exiting");
         applyCoverflowSlidePose(slide, oldRel - (moveDir || Math.sign(oldRel) || 1));
-        slide._exitTimer = setTimeout(() => slide.remove(), 430);
-      } else if (!structural) {
-        slide.remove();
+        slide._exitTimer = setTimeout(() => { slide.hidden = true; slide.classList.remove("is-exiting"); }, 420);
+      } else {
+        slide.hidden = true;
+        slide.classList.remove("is-exiting");
+        assignActiveSlideIds(slide, false);
       }
     });
 
@@ -1031,10 +1115,10 @@ function renderStage({ structural = true, moveDir = 0, resetTrack = false, refre
     for (const { index: cIdx, rel } of win) {
       const cItem = list[cIdx];
       const isActive = rel === 0;
-      let slide = existingByIndex.get(cIdx);
+      let slide = existingByIndex.get(cIdx) || slidePool.get(cIdx);
       const isNew = !slide;
       if (!slide) {
-        slide = createCoverflowSlideElement(cIdx, lay);
+        slide = getPooledSlide(cIdx, lay);
         if (structural && moveDir !== 0) {
           const entryPos = rel + (moveDir > 0 ? 1 : -1);
           applyCoverflowSlidePose(slide, entryPos);
@@ -1042,6 +1126,14 @@ function renderStage({ structural = true, moveDir = 0, resetTrack = false, refre
           newlyEntered.push({ slide, rel });
         }
         track.append(slide);
+      } else {
+        if (slide._exitTimer) {
+          clearTimeout(slide._exitTimer);
+          slide._exitTimer = null;
+        }
+        slide.hidden = false;
+        slide.classList.remove("is-exiting");
+        if (slide.parentElement !== track) track.append(slide);
       }
 
       slide.dataset.cfRel = String(rel);
@@ -2712,6 +2804,7 @@ function bindEvents() {
       const dy = e.clientY - pointerStart.y;
       if (!pointerStart.dragActive && Math.abs(dx) > 9 && Math.abs(dx) > Math.abs(dy) * 1.1) {
         pointerStart.dragActive = true;
+        setMotionActiveAttr(true);
         if (coverflow) coverflow.dataset.dragging = "true";
         const card3d = $("mc-card-3d");
         if (card3d) {
@@ -2730,14 +2823,15 @@ function bindEvents() {
         while (pointerStart.samples.length > 2 && pointerStart.samples[0].t < cutoff) {
           pointerStart.samples.shift();
         }
-        const stepPx = Math.max(128, (touchZone.clientWidth || 320) * 0.42);
+        // Full-card drag travel: keep active card locked until release or a full 1-card sweep
+        const stepPx = Math.max(175, (touchZone.clientWidth || 320) * 0.62);
         let nextOffset = pointerStart.baseOffset + dx / stepPx;
-        while (nextOffset <= -0.5) {
+        while (nextOffset <= -1.0) {
           nextOffset += 1;
           pointerStart.baseOffset += 1;
           stepActiveCardDuringMotion(1);
         }
-        while (nextOffset >= 0.5) {
+        while (nextOffset >= 1.0) {
           nextOffset -= 1;
           pointerStart.baseOffset -= 1;
           stepActiveCardDuringMotion(-1);
@@ -2786,7 +2880,7 @@ function bindEvents() {
         } catch {}
         suppressSlideClickUntil = Date.now() + 180;
 
-        const stepPx = Math.max(128, (touchZone.clientWidth || 320) * 0.42);
+        const stepPx = Math.max(175, (touchZone.clientWidth || 320) * 0.62);
         const samples = ps.samples || [];
         let vx = 0;
         if (samples.length >= 2) {
@@ -2801,13 +2895,22 @@ function bindEvents() {
         }
         const rawCardsPerSec = vx / stepPx;
 
-        if (Math.abs(rawCardsPerSec) >= 2.2) {
-          const launchVel = Math.sign(rawCardsPerSec) * Math.min(24, Math.abs(rawCardsPerSec) * 1.35);
+        if (Math.abs(rawCardsPerSec) >= 1.8) {
+          const launchVel = Math.sign(rawCardsPerSec) * Math.min(26, Math.abs(rawCardsPerSec) * 1.65);
           startDeckSpin({ velocity: launchVel, settleOnly: false });
-        } else if (!ps.caughtFromSpin && Math.abs(dx) > 28 && dt < 240 && Math.abs(deckMotion.offset) < 0.25) {
-          // Gentle short swipe: smoothly advance 1 card back to Coverflow center
-          startDeckSpin({ velocity: Math.sign(dx) * 3.4, settleOnly: false });
+        } else if (!ps.caughtFromSpin && (Math.abs(deckMotion.offset) >= 0.34 || (Math.abs(dx) >= 34 && dt < 280))) {
+          // Gentle swipe across >= 34% or quick tap-flick: complete transition to the target card cleanly
+          const dir = deckMotion.offset !== 0 ? Math.sign(deckMotion.offset) : Math.sign(dx);
+          startDeckSpin({ velocity: dir * 3.8, settleOnly: false });
         } else {
+          // Snap cleanly to whichever card is closest to center
+          if (deckMotion.offset <= -0.5) {
+            deckMotion.offset += 1;
+            stepActiveCardDuringMotion(1);
+          } else if (deckMotion.offset >= 0.5) {
+            deckMotion.offset -= 1;
+            stepActiveCardDuringMotion(-1);
+          }
           startDeckSpin({ velocity: 0, settleOnly: true });
         }
       }
