@@ -2077,7 +2077,10 @@
     { total: 70, ec: 26, g1: [1, 44], g2: [0, 0], align: [6, 22] },
     { total: 100, ec: 18, g1: [2, 32], g2: [0, 0], align: [6, 26] },
     { total: 134, ec: 24, g1: [2, 43], g2: [0, 0], align: [6, 30] },
-    { total: 172, ec: 16, g1: [4, 27], g2: [0, 0], align: [6, 34] }
+    { total: 172, ec: 16, g1: [4, 27], g2: [0, 0], align: [6, 34] },
+    { total: 196, ec: 18, g1: [4, 31], g2: [0, 0], align: [6, 22, 38] },
+    { total: 242, ec: 22, g1: [2, 38], g2: [2, 39], align: [6, 24, 42] },
+    { total: 292, ec: 22, g1: [3, 36], g2: [2, 37], align: [6, 26, 46] }
   ];
   function encodeUtf8Bytes(str) {
     if (typeof TextEncoder !== "undefined") return Array.from(new TextEncoder().encode(str));
@@ -2097,7 +2100,7 @@
       const headerBits = 4 + 8;
       if (headerBits + byteLen * 8 <= dataCapBytes * 8) return v;
     }
-    return 6;
+    return QR_SPECS_M.length - 1;
   }
   function buildCodewords(text) {
     let bytes = encodeUtf8Bytes(String(text || ""));
@@ -2132,11 +2135,13 @@
     const dataBlocks = [];
     const ecBlocks = [];
     let offset = 0;
-    for (let b = 0; b < spec.g1[0]; b++) {
-      const slice = dataWords.slice(offset, offset + spec.g1[1]);
-      offset += spec.g1[1];
-      dataBlocks.push(slice);
-      ecBlocks.push(rsEncode(slice, spec.ec));
+    for (const grp of [spec.g1, spec.g2]) {
+      for (let b = 0; b < grp[0]; b++) {
+        const slice = dataWords.slice(offset, offset + grp[1]);
+        offset += grp[1];
+        dataBlocks.push(slice);
+        ecBlocks.push(rsEncode(slice, spec.ec));
+      }
     }
     const finalWords = [];
     const maxDataLen = Math.max(...dataBlocks.map((b) => b.length));
@@ -2204,6 +2209,22 @@
     }
     mat[4 * version + 9][8] = 1;
     fn[4 * version + 9][8] = 1;
+    if (version >= 7) {
+      let rem = version << 12;
+      for (let bit = 17; bit >= 12; bit--) {
+        if (rem >> bit & 1) rem ^= 7973 << bit - 12;
+      }
+      const vBits = version << 12 | rem;
+      for (let i = 0; i < 18; i++) {
+        const bit = vBits >> i & 1;
+        const a = Math.floor(i / 3);
+        const b = size - 11 + i % 3;
+        mat[a][b] = bit;
+        fn[a][b] = 1;
+        mat[b][a] = bit;
+        fn[b][a] = 1;
+      }
+    }
   }
   var FORMAT_BITS_M = [
     21522,
@@ -2220,12 +2241,13 @@
     const bits = FORMAT_BITS_M[maskId];
     for (let i = 0; i < 15; i++) {
       const v = bits >> i & 1;
-      if (i < 6) mat[8][i] = v;
-      else if (i < 8) mat[8][i + 1] = v;
-      else mat[8][size - 15 + i] = v;
-      if (i < 8) mat[size - 1 - i][8] = v;
-      else if (i < 9) mat[7][8] = v;
-      else mat[14 - i][8] = v;
+      if (i < 6) mat[i][8] = v;
+      else if (i === 6) mat[7][8] = v;
+      else if (i === 7) mat[8][8] = v;
+      else if (i === 8) mat[8][7] = v;
+      else mat[8][14 - i] = v;
+      if (i < 8) mat[8][size - 1 - i] = v;
+      else mat[size - 15 + i][8] = v;
     }
   }
   var MASK_FNS = [
@@ -2307,11 +2329,11 @@
     }
     return bestMat;
   }
-  function renderQrSvgMarkup(text, { x = 0, y = 0, size = 24, fg = "#111111", bg = "#ffffff", radius = 1.5 } = {}) {
+  function renderQrSvgMarkup(text, { x = 0, y = 0, size = 24, fg = "#111111", bg = "#ffffff", radius = 1.5, quiet = 2 } = {}) {
     const mat = encodeQrMatrix(text);
     const n = mat.length;
-    const quiet = 1;
-    const mod = size / (n + quiet * 2);
+    const q = Math.max(1, Number(quiet) || 2);
+    const mod = size / (n + q * 2);
     let d = "";
     for (let r = 0; r < n; r++) {
       let runStart = -1;
@@ -2319,8 +2341,8 @@
         const on = c < n && mat[r][c] === 1;
         if (on && runStart < 0) runStart = c;
         else if (!on && runStart >= 0) {
-          const px = (x + (runStart + quiet) * mod).toFixed(2);
-          const py = (y + (r + quiet) * mod).toFixed(2);
+          const px = (x + (runStart + q) * mod).toFixed(2);
+          const py = (y + (r + q) * mod).toFixed(2);
           const rw = ((c - runStart) * mod).toFixed(2);
           const rh = (mod + 0.02).toFixed(2);
           d += `M${px} ${py}h${rw}v${rh}h-${rw}z`;
@@ -2434,57 +2456,266 @@
     { id: "checker", name: "Micro check" },
     { id: "guilloche", name: "Security guilloche" },
     { id: "diag_rib", name: "Diagonal twill" },
-    { id: "stars", name: "Starfield dots" }
+    { id: "stars", name: "Starfield dots" },
+    { id: "music_notes", name: "Notes & clefs" },
+    { id: "hearts", name: "Hearts" }
   ]);
-  function renderPaperPatternMarkup(patternId, id, strokeColor, strokeScale = 1) {
+  var INTERMITTENT_PATTERNS = /* @__PURE__ */ new Set(["grooves", "music_notes"]);
+  var RAINBOW_PATTERN_PALETTE = Object.freeze([
+    "#ef4444",
+    "#f97316",
+    "#eab308",
+    "#10b981",
+    "#06b6d4",
+    "#3b82f6",
+    "#a855f7"
+  ]);
+  function renderRainbowGradientDef(id, width = 170, height = 239, xOffset = 0, yOffset = 0) {
+    const x2 = (xOffset + width).toFixed(1);
+    const y2 = (yOffset + height).toFixed(1);
+    const stops = RAINBOW_PATTERN_PALETTE.map((hex, idx) => {
+      const pct = Math.round(idx / (RAINBOW_PATTERN_PALETTE.length - 1) * 100);
+      return `<stop offset="${pct}%" stop-color="${hex}"/>`;
+    }).join("");
+    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${xOffset.toFixed(1)}" y1="${yOffset.toFixed(1)}" x2="${x2}" y2="${y2}">${stops}</linearGradient>`;
+  }
+  function isIntermittentPattern(patternId) {
+    return INTERMITTENT_PATTERNS.has(patternId);
+  }
+  function hashSeed(seed) {
+    const s = String(seed ?? 11);
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0 || 1;
+  }
+  function makePrng(seed) {
+    let state2 = hashSeed(seed);
+    return () => {
+      state2 = Math.imul(state2, 1664525) + 1013904223 >>> 0;
+      return state2 / 4294967296;
+    };
+  }
+  function drawVinylDiscSvg(cx, cy, radius, strokeColor, sw, opacity = 1) {
+    const op = opacity < 0.99 ? ` opacity="${opacity.toFixed(2)}"` : "";
+    const r2 = (radius * 0.85).toFixed(2);
+    const r3 = (radius * 0.7).toFixed(2);
+    const r4 = (radius * 0.55).toFixed(2);
+    const r5 = (radius * 0.41).toFixed(2);
+    const rl = (radius * 0.27).toFixed(2);
+    const rh = radius * 0.78;
+    const a1x = (cx - rh * 0.65).toFixed(2);
+    const a1y = (cy - rh * 0.65).toFixed(2);
+    const a2x = (cx + rh * 0.65).toFixed(2);
+    const a2y = (cy + rh * 0.65).toFixed(2);
+    const a3x = (cx + rh * 0.22).toFixed(2);
+    const a3y = (cy - rh * 0.88).toFixed(2);
+    const a4x = (cx - rh * 0.22).toFixed(2);
+    const a4y = (cy + rh * 0.88).toFixed(2);
+    return `<g${op}><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${radius.toFixed(1)}" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.52)}"/><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r2}" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.28)}"/><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r3}" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.28)}"/><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r4}" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.28)}"/><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r5}" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.34)}"/><path d="M${a1x} ${a1y}A${rh.toFixed(1)} ${rh.toFixed(1)} 0 0 1 ${a3x} ${a3y}M${a2x} ${a2y}A${rh.toFixed(1)} ${rh.toFixed(1)} 0 0 1 ${a4x} ${a4y}" fill="none" stroke="${strokeColor}" stroke-opacity=".55" stroke-width="${sw(0.58)}" stroke-linecap="round"/><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${rl}" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.46)}"/><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${Math.max(0.85, Number(sw(0.95))).toFixed(2)}" fill="${strokeColor}"/></g>`;
+  }
+  function drawMusicMotifSvg(kind, cx, cy, scale, rotDeg, strokeColor, sw, opacity = 1) {
+    const xform = `translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rotDeg.toFixed(1)}) scale(${scale.toFixed(2)})`;
+    const op = opacity < 0.99 ? ` opacity="${opacity.toFixed(2)}"` : "";
+    if (kind === 0) {
+      return `<g transform="${xform}"${op}><path d="M-1.2 10.2c-1.8 0-3-1.1-3-2.5 0-1.2.9-2.1 2.1-2.1 1 0 1.8.7 1.8 1.6 0 .8-.5 1.4-1.2 1.5V-8.7c0-1.5 1-2.6 2.1-2.6 1.2 0 1.9 1.1 1.6 2.6-.5 2.4-4.7 4.7-4.7 8.4 0 2.6 1.9 4.5 4.4 4.5 2.1 0 3.7-1.5 3.7-3.4 0-1.8-1.4-3.1-3.1-3.1-1.4 0-2.5.9-2.7 2.2" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.72)}" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+    }
+    if (kind === 1) {
+      return `<g transform="${xform}"${op}><ellipse cx="-4.2" cy="4.2" rx="2.0" ry="1.4" transform="rotate(-22 -4.2 4.2)" fill="${strokeColor}"/><ellipse cx="3.2" cy="2.8" rx="2.0" ry="1.4" transform="rotate(-22 3.2 2.8)" fill="${strokeColor}"/><path d="M-2.5 3.7V-3.8L4.9-5.2V2.3" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.62)}" stroke-linecap="round" stroke-linejoin="round"/><path d="M-2.5-3.1L4.9-4.5" fill="none" stroke="${strokeColor}" stroke-width="${sw(1.25)}" stroke-linecap="round"/></g>`;
+    }
+    if (kind === 2) {
+      return `<g transform="${xform}"${op}><ellipse cx="-1.1" cy="4.4" rx="2.0" ry="1.4" transform="rotate(-22 -1.1 4.4)" fill="${strokeColor}"/><path d="M0.6 3.9V-4.6C2.8-3.5 3.6-1.8 2.6 0.1" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.65)}" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+    }
+    return `<g transform="${xform}"${op}><ellipse cx="-0.6" cy="4.2" rx="2.0" ry="1.4" transform="rotate(-22 -0.6 4.2)" fill="${strokeColor}"/><path d="M1.1 3.7V-4.8" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.65)}" stroke-linecap="round"/></g>`;
+  }
+  function renderIntermittentPatternMarkup(patternId, { xOffset = 0, yOffset = 0, width = 170, height = 239, strokeColor = "#261b12", strokeScale = 1, patternScale = 1, seed = 101, rainbow = false, swatch = false } = {}) {
+    const sc = Math.max(0.5, Math.min(2.5, Number(patternScale) || 1));
+    const effStrokeScale = swatch ? strokeScale : strokeScale * Math.max(0.85, Math.min(1.4, Math.sqrt(sc)));
+    const sw = (w) => (w * effStrokeScale).toFixed(2);
+    const pickRainbow = (idx) => RAINBOW_PATTERN_PALETTE[Math.abs(idx) % RAINBOW_PATTERN_PALETTE.length];
+    if (patternId === "grooves") {
+      if (swatch) {
+        return drawVinylDiscSvg(15, 16, 13, rainbow ? pickRainbow(0) : strokeColor, sw, 0.95) + drawVinylDiscSvg(39, 10, 9.5, rainbow ? pickRainbow(2) : strokeColor, sw, 0.72) + drawVinylDiscSvg(34, 29, 10.5, rainbow ? pickRainbow(5) : strokeColor, sw, 0.8);
+      }
+      const rnd = makePrng(`grooves:${seed}:${Math.round(width)}x${Math.round(height)}`);
+      const spacingScale = Math.max(0.65, Math.min(1.85, sc));
+      const cols = Math.max(2, Math.round(width / (54 * spacingScale)));
+      const rows = Math.max(2, Math.round(height / (58 * spacingScale)));
+      const cw = (width + 16) / cols;
+      const ch = (height + 16) / rows;
+      const placed = [];
+      let markup = "";
+      let colorIdx = Math.floor(rnd() * RAINBOW_PATTERN_PALETTE.length);
+      for (let ry = 0; ry < rows; ry++) {
+        for (let cxIdx = 0; cxIdx < cols; cxIdx++) {
+          if (rnd() < 0.08 && placed.length > 0) continue;
+          const r = (13 + rnd() * 17) * sc;
+          const cx = xOffset - 8 + (cxIdx + 0.16 + rnd() * 0.68) * cw;
+          const cy = yOffset - 8 + (ry + 0.16 + rnd() * 0.68) * ch;
+          const overlaps = placed.some((p) => Math.hypot(p.cx - cx, p.cy - cy) < (p.r + r) * 0.78);
+          if (overlaps) continue;
+          placed.push({ cx, cy, r });
+          const motifCol = rainbow ? pickRainbow(colorIdx++ + Math.floor(rnd() * 2)) : strokeColor;
+          markup += drawVinylDiscSvg(cx, cy, r, motifCol, sw, 0.56 + rnd() * 0.4);
+        }
+      }
+      return markup;
+    }
+    if (patternId === "music_notes") {
+      if (swatch) {
+        return drawMusicMotifSvg(0, 11, 17, 0.88, -10, rainbow ? pickRainbow(0) : strokeColor, sw, 0.95) + drawMusicMotifSvg(1, 29, 11, 0.85, 8, rainbow ? pickRainbow(3) : strokeColor, sw, 0.88) + drawMusicMotifSvg(2, 37, 25, 0.85, -14, rainbow ? pickRainbow(5) : strokeColor, sw, 0.78);
+      }
+      const rnd = makePrng(`notes:${seed}:${Math.round(width)}x${Math.round(height)}`);
+      const spacingScale = Math.max(0.68, Math.min(1.8, sc));
+      const cols = Math.max(2, Math.round(width / (42 * spacingScale)));
+      const rows = Math.max(2, Math.round(height / (44 * spacingScale)));
+      const cw = (width + 8) / cols;
+      const ch = (height + 8) / rows;
+      let markup = "";
+      let idx = 0;
+      for (let ry = 0; ry < rows; ry++) {
+        for (let cxIdx = 0; cxIdx < cols; cxIdx++) {
+          if (rnd() < 0.1) continue;
+          const cx = xOffset - 4 + (cxIdx + 0.18 + rnd() * 0.64) * cw;
+          const cy = yOffset - 4 + (ry + 0.18 + rnd() * 0.64) * ch;
+          const kind = (idx + Math.floor(rnd() * 3)) % 4;
+          idx++;
+          const scale = (0.76 + rnd() * 0.5) * sc;
+          const rot = (rnd() - 0.5) * 48;
+          const op = 0.54 + rnd() * 0.42;
+          const motifCol = rainbow ? pickRainbow(idx + Math.floor(rnd() * 3)) : strokeColor;
+          markup += drawMusicMotifSvg(kind, cx, cy, scale, rot, motifCol, sw, op);
+        }
+      }
+      return markup;
+    }
+    return "";
+  }
+  function withPatternScale(markup, patternScale = 1) {
+    const sc = Math.max(0.5, Math.min(2.5, Number(patternScale) || 1));
+    if (!markup || Math.abs(sc - 1) < 0.01) return markup;
+    const scStr = sc.toFixed(2);
+    if (/patternTransform="/.test(markup)) {
+      return markup.replace(/patternTransform="([^"]*)"/, (_, existing) => `patternTransform="${existing} scale(${scStr})"`);
+    }
+    return markup.replace(/<pattern /, `<pattern patternTransform="scale(${scStr})" `);
+  }
+  function renderPaperPatternMarkup(patternId, id, strokeColor, strokeScale = 1, patternScale = 1) {
     const sw = (width) => (width * strokeScale).toFixed(2);
+    let raw = "";
     switch (patternId) {
       case "wave":
-        return `<pattern id="${id}" width="18" height="8" patternUnits="userSpaceOnUse"><path d="M0 4Q4.5 1 9 4T18 4" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.45)}"/></pattern>`;
+        raw = `<pattern id="${id}" width="18" height="8" patternUnits="userSpaceOnUse"><path d="M0 4Q4.5 1 9 4T18 4" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.45)}"/></pattern>`;
+        break;
       case "halftone":
-        return `<pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="${sw(0.72)}" fill="${strokeColor}"/><circle cx="4.5" cy="4.5" r="${sw(0.72)}" fill="${strokeColor}"/></pattern>`;
+        raw = `<pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="${sw(0.72)}" fill="${strokeColor}"/><circle cx="4.5" cy="4.5" r="${sw(0.72)}" fill="${strokeColor}"/></pattern>`;
+        break;
       case "hatching":
-        return `<pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 3H6" stroke="${strokeColor}" stroke-width="${sw(0.42)}" fill="none"/></pattern>`;
+        raw = `<pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 3H6" stroke="${strokeColor}" stroke-width="${sw(0.42)}" fill="none"/></pattern>`;
+        break;
       case "crosshatch":
-        return `<pattern id="${id}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 3.5H7M3.5 0V7" stroke="${strokeColor}" stroke-width="${sw(0.38)}" fill="none"/></pattern>`;
+        raw = `<pattern id="${id}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 3.5H7M3.5 0V7" stroke="${strokeColor}" stroke-width="${sw(0.38)}" fill="none"/></pattern>`;
+        break;
       case "linen":
-        return `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 2H4M4 6H8M2 4V8M6 0V4" stroke="${strokeColor}" stroke-width="${sw(0.45)}" fill="none" stroke-linecap="square"/></pattern>`;
+        raw = `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 2H4M4 6H8M2 4V8M6 0V4" stroke="${strokeColor}" stroke-width="${sw(0.45)}" fill="none" stroke-linecap="square"/></pattern>`;
+        break;
       case "stripes":
-        return `<pattern id="${id}" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M2.5 0V5" stroke="${strokeColor}" stroke-width="${sw(0.42)}" fill="none"/></pattern>`;
+        raw = `<pattern id="${id}" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M2.5 0V5" stroke="${strokeColor}" stroke-width="${sw(0.42)}" fill="none"/></pattern>`;
+        break;
       case "grid":
-        return `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M8 0H0V8" stroke="${strokeColor}" stroke-width="${sw(0.35)}" fill="none"/></pattern>`;
+        raw = `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M8 0H0V8" stroke="${strokeColor}" stroke-width="${sw(0.35)}" fill="none"/></pattern>`;
+        break;
       case "herringbone":
-        return `<pattern id="${id}" width="10" height="8" patternUnits="userSpaceOnUse"><path d="M0 6L5 2L10 6" stroke="${strokeColor}" stroke-width="${sw(0.45)}" fill="none" stroke-linejoin="round"/></pattern>`;
+        raw = `<pattern id="${id}" width="10" height="8" patternUnits="userSpaceOnUse"><path d="M0 6L5 2L10 6" stroke="${strokeColor}" stroke-width="${sw(0.45)}" fill="none" stroke-linejoin="round"/></pattern>`;
+        break;
       case "grooves":
-        return `<pattern id="${id}" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="7" cy="7" r="2.8" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.32)}"/><circle cx="7" cy="7" r="5.6" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.32)}"/></pattern>`;
+        return `<pattern id="${id}" width="150" height="190" patternUnits="userSpaceOnUse">${renderIntermittentPatternMarkup("grooves", { width: 150, height: 190, strokeColor, strokeScale, patternScale, seed: id })}</pattern>`;
       case "stipple":
-        return `<pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="2" cy="3" r="${sw(0.42)}" fill="${strokeColor}"/><circle cx="7.5" cy="2" r="${sw(0.35)}" fill="${strokeColor}"/><circle cx="5" cy="7" r="${sw(0.46)}" fill="${strokeColor}"/><circle cx="8.5" cy="8.2" r="${sw(0.32)}" fill="${strokeColor}"/></pattern>`;
+        raw = `<pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="2" cy="3" r="${sw(0.42)}" fill="${strokeColor}"/><circle cx="7.5" cy="2" r="${sw(0.35)}" fill="${strokeColor}"/><circle cx="5" cy="7" r="${sw(0.46)}" fill="${strokeColor}"/><circle cx="8.5" cy="8.2" r="${sw(0.32)}" fill="${strokeColor}"/></pattern>`;
+        break;
       case "checker":
-        return `<pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="3" fill="${strokeColor}" fill-opacity=".42"/><rect x="3" y="3" width="3" height="3" fill="${strokeColor}" fill-opacity=".42"/></pattern>`;
+        raw = `<pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse"><rect x="0" y="0" width="3" height="3" fill="${strokeColor}" fill-opacity=".42"/><rect x="3" y="3" width="3" height="3" fill="${strokeColor}" fill-opacity=".42"/></pattern>`;
+        break;
       case "guilloche":
-        return `<pattern id="${id}" width="16" height="10" patternUnits="userSpaceOnUse"><path d="M0 5C4 1 12 9 16 5M0 5C4 9 12 1 16 5" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.38)}"/></pattern>`;
+        raw = `<pattern id="${id}" width="16" height="10" patternUnits="userSpaceOnUse"><path d="M0 5C4 1 12 9 16 5M0 5C4 9 12 1 16 5" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.38)}"/></pattern>`;
+        break;
       case "diag_rib":
-        return `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><path d="M0 2H8M0 6H8" stroke="${strokeColor}" stroke-width="${sw(0.5)}" stroke-dasharray="3 1" fill="none"/></pattern>`;
+        raw = `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><path d="M0 2H8M0 6H8" stroke="${strokeColor}" stroke-width="${sw(0.5)}" stroke-dasharray="3 1" fill="none"/></pattern>`;
+        break;
       case "stars":
-        return `<pattern id="${id}" width="14" height="14" patternUnits="userSpaceOnUse"><path d="M4 1.5V6.5M1.5 4H6.5" stroke="${strokeColor}" stroke-width="${sw(0.42)}" stroke-linecap="round"/><circle cx="11" cy="10.5" r="${sw(0.55)}" fill="${strokeColor}"/></pattern>`;
+        raw = `<pattern id="${id}" width="14" height="14" patternUnits="userSpaceOnUse"><path d="M4 1.5V6.5M1.5 4H6.5" stroke="${strokeColor}" stroke-width="${sw(0.42)}" stroke-linecap="round"/><circle cx="11" cy="10.5" r="${sw(0.55)}" fill="${strokeColor}"/></pattern>`;
+        break;
+      case "music_notes":
+        return `<pattern id="${id}" width="150" height="190" patternUnits="userSpaceOnUse">${renderIntermittentPatternMarkup("music_notes", { width: 150, height: 190, strokeColor, strokeScale, patternScale, seed: id })}</pattern>`;
+      case "hearts":
+        raw = `<pattern id="${id}" width="24" height="22" patternUnits="userSpaceOnUse"><path d="M7.5 12.6C7.5 12.6 3.1 9.5 3.1 6.5C3.1 4.9 4.3 3.7 5.8 3.7C6.7 3.7 7.2 4.2 7.5 4.8C7.8 4.2 8.3 3.7 9.2 3.7C10.7 3.7 11.9 4.9 11.9 6.5C11.9 9.5 7.5 12.6 7.5 12.6Z" fill="none" stroke="${strokeColor}" stroke-width="${sw(0.58)}" stroke-linejoin="round"/><path d="M18.5 19.8C18.5 19.8 15.6 17.7 15.6 15.7C15.6 14.6 16.4 13.8 17.4 13.8C18 13.8 18.3 14.1 18.5 14.5C18.7 14.1 19 13.8 19.6 13.8C20.6 13.8 21.4 14.6 21.4 15.7C21.4 17.7 18.5 19.8 18.5 19.8Z" fill="${strokeColor}" fill-opacity=".35" stroke="${strokeColor}" stroke-width="${sw(0.44)}" stroke-linejoin="round" transform="rotate(-12 18.5 16.8)"/></pattern>`;
+        break;
       default:
         return "";
     }
+    return withPatternScale(raw, patternScale);
   }
 
   // js/svg-engine.js
   var CW = 170;
   var VALID_PAPER_PATTERNS = new Set(PAPER_PATTERNS.map((p) => p.id));
-  function renderPaperPatternBg({ uid, CW: CW2, CH, bl = 0, bgHex = "#f2eadb", paperPattern = "none", paperPatternOpacity = 24 }) {
+  function resolvePatternStrokeColor({ mode = "auto", customColor = "", bgHex = "#f2eadb", accent = "" }) {
+    if (mode === "rainbow") return "rainbow";
+    if (mode === "custom" && HEX6_RE.test(String(customColor || "").trim())) {
+      return String(customColor).trim().toLowerCase();
+    }
+    if (mode === "accent" && HEX6_RE.test(String(accent || "").trim())) {
+      return String(accent).trim().toLowerCase();
+    }
+    return lum(bgHex) < 0.45 ? "#ffffff" : "#261b12";
+  }
+  function renderPaperPatternBg({
+    uid,
+    CW: CW2,
+    CH,
+    bl = 0,
+    bgHex = "#f2eadb",
+    paperPattern = "none",
+    paperPatternOpacity = 24,
+    paperPatternScale = 100,
+    paperPatternColorMode = "auto",
+    paperPatternColor = "",
+    accent = "",
+    paperPatternSeed = 101
+  }) {
     const pat = VALID_PAPER_PATTERNS.has(paperPattern) ? paperPattern : "none";
     const patOp = Math.max(0, Math.min(100, Number(paperPatternOpacity ?? 24) || 0));
     if (pat === "none" || patOp <= 0) return { def: "", overlay: "" };
-    const dkp = lum(bgHex) < 0.45;
-    const patCol = dkp ? "#ffffff" : "#261b12";
+    const patScale = Math.max(0.5, Math.min(2.5, (Number(paperPatternScale) || 100) / 100));
+    const isRainbow = paperPatternColorMode === "rainbow";
+    const patCol = isRainbow ? "#ff5a36" : resolvePatternStrokeColor({ mode: paperPatternColorMode, customColor: paperPatternColor, bgHex, accent });
     const bx = -bl, by = -bl, bw = CW2 + 2 * bl, bh = CH + 2 * bl;
+    const opStr = (patOp / 100 * 0.42).toFixed(2);
+    if (isIntermittentPattern(pat)) {
+      const scattered = renderIntermittentPatternMarkup(pat, {
+        xOffset: bx,
+        yOffset: by,
+        width: bw,
+        height: bh,
+        strokeColor: patCol,
+        strokeScale: 1,
+        patternScale: patScale,
+        seed: paperPatternSeed,
+        rainbow: isRainbow
+      });
+      return {
+        def: "",
+        overlay: `<g opacity="${opStr}" pointer-events="none">${scattered}</g>`
+      };
+    }
+    const rbId = `pprb${uid}`;
+    const rbDef = isRainbow ? renderRainbowGradientDef(rbId, bw, bh, bx, by) : "";
+    const tiledStroke = isRainbow ? `url(#${rbId})` : patCol;
     return {
-      def: renderPaperPatternMarkup(pat, `ppat${uid}`, patCol),
-      overlay: `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="url(#ppat${uid})" opacity="${(patOp / 100 * 0.42).toFixed(2)}" pointer-events="none"/>`
+      def: `${rbDef}${renderPaperPatternMarkup(pat, `ppat${uid}`, tiledStroke, 1, patScale)}`,
+      overlay: `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="url(#ppat${uid})" opacity="${opStr}" pointer-events="none"/>`
     };
   }
   function renderPaperSurfaceFx({ uid, CW: CW2, CH, bgHex = "#f2eadb", grain = 0, edgeWear = 0, scuffs = 0, scuffRotation = 0, seedBase = 5 }) {
@@ -2772,6 +3003,10 @@
       scuffRotation: c0.scuffRotation !== void 0 && c0.scuffRotation !== "" && Number.isFinite(Number(c0.scuffRotation)) ? Number(c0.scuffRotation) : cfg.scuffRotation !== void 0 && cfg.scuffRotation !== "" && Number.isFinite(Number(cfg.scuffRotation)) ? Number(cfg.scuffRotation) : null,
       paperPattern: VALID_PAPER_PATTERNS.has(c0.paperPattern) ? c0.paperPattern : VALID_PAPER_PATTERNS.has(cfg.paperPattern) ? cfg.paperPattern : "none",
       paperPatternOpacity: c0.paperPatternOpacity ?? cfg.paperPatternOpacity ?? 24,
+      paperPatternScale: Math.max(50, Math.min(250, Number(c0.paperPatternScale ?? cfg.paperPatternScale ?? 100) || 100)),
+      paperPatternColorMode: ["auto", "accent", "custom", "rainbow"].includes(c0.paperPatternColorMode) ? c0.paperPatternColorMode : ["auto", "accent", "custom", "rainbow"].includes(cfg.paperPatternColorMode) ? cfg.paperPatternColorMode : "auto",
+      paperPatternColor: HEX6_RE.test(String(c0.paperPatternColor || "").trim()) ? String(c0.paperPatternColor).trim().toLowerCase() : HEX6_RE.test(String(cfg.paperPatternColor || "").trim()) ? String(cfg.paperPatternColor).trim().toLowerCase() : "#ff5a36",
+      paperPatternSeed: Number.isFinite(Number(c0.paperPatternSeed)) && Number(c0.paperPatternSeed) > 0 ? Math.round(Number(c0.paperPatternSeed)) : Number.isFinite(Number(cfg.paperPatternSeed)) && Number(cfg.paperPatternSeed) > 0 ? Math.round(Number(cfg.paperPatternSeed)) : 101,
       cornerHardware: normalizeCornerHardware(c0.cornerHardware || cfg.cornerHardware || "none", "none")
     };
   }
@@ -2809,6 +3044,12 @@
       mk += `<path d="M${mx + dx * o} ${my}h${dx * tick}M${mx} ${my + dy * o}v${dy * tick}" stroke="#000" stroke-width=".4" fill="none"/>`;
     });
     return mk;
+  }
+  function resolveCardQrPlacement(c0 = {}, cfg = {}) {
+    const qrText = String(c0?.qrText || "").trim();
+    if (!qrText) return { qrText: "", side: "none" };
+    const hasBacks = cfg.qrBackAllowed !== void 0 ? Boolean(cfg.qrBackAllowed) : Boolean(cfg.cardBack);
+    return { qrText, side: hasBacks ? "back" : "front" };
   }
   function renderCard(c0, i, cfg) {
     const { K = 1, CH = 239, COLS = 3, PER = 9, GX = 22, GY = 20, MX = 0, MY = 0, CWp = 170, CHp = 239, isVisiting = false, orientation = "landscape" } = cfg.lay || {};
@@ -2949,7 +3190,12 @@
       bl,
       bgHex: T.bg,
       paperPattern: resolved.paperPattern,
-      paperPatternOpacity: resolved.paperPatternOpacity
+      paperPatternOpacity: resolved.paperPatternOpacity,
+      paperPatternScale: resolved.paperPatternScale,
+      paperPatternColorMode: resolved.paperPatternColorMode,
+      paperPatternColor: resolved.paperPatternColor,
+      accent: A,
+      paperPatternSeed: resolved.paperPatternSeed
     });
     const tex = renderPaperSurfaceFx({
       uid: i,
@@ -2962,7 +3208,9 @@
       scuffRotation: scAngle,
       seedBase: i + 5
     });
-    let nfc = cardNfc ? renderNfcBadge({
+    const qrPlan = isVisiting ? { qrText: "", side: "none" } : resolveCardQrPlacement(c0, cfg);
+    const showFrontQr = qrPlan.side === "front";
+    let nfc = cardNfc && !showFrontQr ? renderNfcBadge({
       CW,
       D,
       accent: A,
@@ -3131,17 +3379,22 @@
      ${vcTextMarkup}${vcQr}${vcNfc}${tex}${stamp}${extraStampsMarkup}${drag}${mk}${stampUi}</g>`;
     }
     const isMinimal = cfg.minimalLayout === true || Boolean(T.min);
+    const frontQrSize = isPolaroid ? 22 : 23;
+    const frontQrX = Number((CW - (isPolaroid ? 12 : 14) - frontQrSize).toFixed(2));
+    const frontQrY = Number((CH - (isPolaroid ? 10 : 11) - frontQrSize).toFixed(2));
+    const frontQrMarkup = showFrontQr ? `<g class="card-qr card-qr-front">${renderQrSvgMarkup(qrPlan.qrText, { x: frontQrX, y: frontQrY, size: frontQrSize, fg: "#111111", bg: "#ffffff", radius: 1.5 })}<rect x="${frontQrX.toFixed(1)}" y="${frontQrY.toFixed(1)}" width="${frontQrSize.toFixed(1)}" height="${frontQrSize.toFixed(1)}" rx="1.5" fill="none" stroke="${T.frame}" stroke-opacity=".28" stroke-width=".45"/></g>` : "";
     if (isMinimal) {
       const useCustomMinimalBorder = resolvedBorder.style !== 0 || hasBorderOverrides(resolvedBorder);
       const minimalBorderDefs = useCustomMinimalBorder ? borderDefs : "";
       const minimalBorderMarkup = useCustomMinimalBorder ? borderRendered.markup : `<rect x=".25" y=".25" width="${CW - 0.5}" height="${CH - 0.5}" fill="none" stroke="${T.frame}" stroke-width=".5"/>`;
       const minimalTitleMarkup = titleLayoutResult.wrapped ? titleLines.map((line, lineIndex) => `<text x="${tx}" y="${(185 + lineIndex * 12 + D).toFixed(1)}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}">${esc2(line)}</text>`).join("") : `<text x="${tx}" y="${187 + D}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}">${esc2(titleLines[0])}</text>`;
       const minimalSubY = titleLayoutResult.wrapped ? 210 + D : 200 + D;
-      const minSubLayout = isAlbum ? subtitleLayout(gl, 5.4 * subScale, tcn ? 120 : 136, sf.k || 0.64) : separateSubtitleLinesLayout(c.genre, c.loc, 5.4 * subScale, tcn ? 120 : 136, sf.k || 0.64);
+      const minSubMaxW = showFrontQr ? tcn ? 88 : 104 : tcn ? 120 : 136;
+      const minSubLayout = isAlbum ? subtitleLayout(gl, 5.4 * subScale, minSubMaxW, sf.k || 0.64) : separateSubtitleLinesLayout(c.genre, c.loc, 5.4 * subScale, minSubMaxW, sf.k || 0.64);
       const minimalSubMarkup = minSubLayout.wrapped ? minSubLayout.lines.map((line, li2) => `<text x="${tx}" y="${(minimalSubY + li2 * 7.5).toFixed(1)}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${minSubLayout.size.toFixed(1)}" font-weight="${sf.w || 500}" letter-spacing=".3">${esc2(line)}</text>`).join("") : `<text x="${tx}" y="${minimalSubY}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${minSubLayout.size.toFixed(1)}" font-weight="${sf.w || 500}" letter-spacing=".3">${esc2(minSubLayout.lines[0])}</text>`;
       const minimalAccentLine = `<path d="M${tcn ? CW / 2 - 10 : 17} ${169 + D}h20" stroke="${ink}" stroke-opacity=".28" stroke-width=".6" fill="none"/>`;
       const minimalCornerHw = c0.cornerHardware ? renderCornerHardware({ style: c0.cornerHardware, index: i, CW, CH, accent: A, theme: T }) : "";
-      return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${minimalBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${minimalBorderMarkup}${minimalCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}${minimalAccentLine}${minimalTitleMarkup}${minimalSubMarkup}<text x="${tx}" y="${CH - 14}"${ta} fill="${mute}" font-size="5" font-weight="500" letter-spacing=".6" ${FT2}>${esc2(c.year)}</text>${nfc}${tex}${drag}${mk}</g>`;
+      return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${minimalBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${minimalBorderMarkup}${minimalCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}${minimalAccentLine}${minimalTitleMarkup}${minimalSubMarkup}<text x="${tx}" y="${CH - 14}"${ta} fill="${mute}" font-size="5" font-weight="500" letter-spacing=".6" ${FT2}>${esc2(c.year)}</text>${nfc}${tex}${frontQrMarkup}${drag}${mk}</g>`;
     }
     if (isPolaroid) {
       const useCustomPolaroidBorder = resolvedBorder.style !== 0 || hasBorderOverrides(resolvedBorder);
@@ -3158,7 +3411,7 @@
       const polaroidBottomText = isAlbum && albumArtist ? `${albumArtist}${c0.year === "" ? "" : ` · ${c.year}`}` : c0.year === "" ? "" : String(c.year);
       const yearMarkup = polaroidBottomText ? `<text x="${CW / 2}" y="${yearY}" text-anchor="middle" fill="${mute}" opacity=".85" font-family="${sf.f || tf.f}" font-weight="${sf.w || tf.w}" font-size="${((tf.ys || 8) * subScale).toFixed(1)}" letter-spacing="1.2">${esc2(polaroidBottomText)}</text>` : "";
       const polaroidCornerHw = c0.cornerHardware ? renderCornerHardware({ style: c0.cornerHardware, index: i, CW, CH, accent: A, theme: T }) : "";
-      return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${polaroidBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${polaroidBorderMarkup}${polaroidCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="none" stroke="${T.frame}" stroke-width=".7"/><path d="M${PX + 0.5} ${PB - 0.5}V${PY + 0.5}H${PX + PS - 0.5}" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1.1"/>${polaroidTitleMarkup}${yearMarkup}${nfc}${tex}${drag}${mk}</g>`;
+      return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${polaroidBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${polaroidBorderMarkup}${polaroidCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="none" stroke="${T.frame}" stroke-width=".7"/><path d="M${PX + 0.5} ${PB - 0.5}V${PY + 0.5}H${PX + PS - 0.5}" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1.1"/>${polaroidTitleMarkup}${yearMarkup}${nfc}${tex}${frontQrMarkup}${drag}${mk}</g>`;
     }
     const subLayout = isAlbum ? subtitleLayout(gl, 5.8 * subScale, tcn ? 72 : 96, sf.k || 0.64) : separateSubtitleLinesLayout(c.genre, c.loc, 5.8 * subScale, tcn ? 72 : 96, sf.k || 0.64);
     const subMarkup = subLayout.wrapped ? subLayout.lines.map((line, li2) => `<text x="${tx}" y="${(213 + li2 * 8).toFixed(1)}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${subLayout.size.toFixed(1)}" font-weight="${sf.w || 700}" letter-spacing=".4">${U2(line)}</text>`).join("") : `<text x="${tx}" y="214"${ta} fill="${mute}" font-family="${sf.f}" font-size="${subLayout.size.toFixed(1)}" font-weight="${sf.w || 700}" letter-spacing=".4">${U2(subLayout.lines[0])}</text>`;
@@ -3179,7 +3432,7 @@
    <text x="${CW - 17}" y="175.2" text-anchor="end" fill="${A}" font-size="5.2" font-weight="800" letter-spacing=".5" ${FT2}>${U2(passLabel)}</text>
    ${titleMarkup}
    ${subMarkup}
-   </g>${nfc}${tex}${stamp}${extraStampsMarkup}${drag}${mk}${stampUi}</g>`;
+   </g>${nfc}${tex}${frontQrMarkup}${stamp}${extraStampsMarkup}${drag}${mk}${stampUi}</g>`;
   }
   function renderCardBack(slotIndex, cfg, card = null) {
     const { K = 1, CH = 239, COLS = 3, PER = 9, GX = 22, GY = 20, MX = 0, MY = 0, CWp = 170, CHp = 239, isVisiting = false } = cfg.lay || {};
@@ -3268,6 +3521,11 @@
     const scAngle = resolved.scuffRotation !== null ? resolved.scuffRotation : Math.round(rn(5) * 60 - 30);
     const backPat = VALID_PAPER_PATTERNS.has(cfg.cardBackPaperPattern) ? cfg.cardBackPaperPattern : resolved.paperPattern;
     const backPatOp = cfg.cardBackPaperPattern && cfg.cardBackPaperPattern !== "none" && cfg.cardBackPaperPatternOpacity !== void 0 && cfg.cardBackPaperPatternOpacity !== null ? cfg.cardBackPaperPatternOpacity : resolved.paperPatternOpacity;
+    const backPatScale = cfg.cardBackPaperPatternScale !== void 0 && cfg.cardBackPaperPatternScale !== "" && (Number(cfg.cardBackPaperPatternScale) !== 100 || cfg.cardBackPaperPattern && cfg.cardBackPaperPattern !== "none") ? Math.max(50, Math.min(250, Number(cfg.cardBackPaperPatternScale) || 100)) : resolved.paperPatternScale;
+    const hasOwnBackSeed = Number.isFinite(Number(cfg.cardBackPaperPatternSeed)) && Number(cfg.cardBackPaperPatternSeed) > 0;
+    const backPatSeed = hasOwnBackSeed ? Math.round(Number(cfg.cardBackPaperPatternSeed)) : resolved.paperPatternSeed;
+    const backPatColorMode = ["auto", "accent", "custom", "rainbow"].includes(cfg.cardBackPaperPatternColorMode) ? cfg.cardBackPaperPatternColorMode : resolved.paperPatternColorMode;
+    const backPatColor = HEX6_RE.test(String(cfg.cardBackPaperPatternColor || "").trim()) ? String(cfg.cardBackPaperPatternColor).trim().toLowerCase() : resolved.paperPatternColor;
     const backPaperPat = renderPaperPatternBg({
       uid,
       CW,
@@ -3275,7 +3533,12 @@
       bl,
       bgHex: effectivePaperHex,
       paperPattern: backPat,
-      paperPatternOpacity: backPatOp
+      paperPatternOpacity: backPatOp,
+      paperPatternScale: backPatScale,
+      paperPatternColorMode: backPatColorMode,
+      paperPatternColor: backPatColor,
+      accent: cardAccent,
+      paperPatternSeed: backPatSeed
     });
     const tex = renderPaperSurfaceFx({
       uid,
@@ -3313,13 +3576,16 @@
     const backStampYear = cfg.cardBackStampYear !== void 0 && cfg.cardBackStampYear !== "" ? cfg.cardBackStampYear : cfg.stampYear || "2026";
     const stampWearFilterId = stampWear > 0 ? `bsw${uid}` : "";
     const stampWearFilterDef = stampWear > 0 ? `<filter id="${stampWearFilterId}" x="-12%" y="-12%" width="124%" height="124%"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="42" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="${(stampWear / 100 * 1.4).toFixed(2)}"/></filter>` : "";
+    const qrPlan = isVisiting ? { qrText: "", side: "none" } : resolveCardQrPlacement(card || {}, cfg);
+    const showBackQr = qrPlan.side === "back";
+    const stampPy = showBackQr && sk !== "none" ? Number((CH * 0.4).toFixed(1)) : CH / 2;
     const centerStamp = sk === "none" ? "" : renderStampMarkup({
       shapeKey: sk,
       text: backStampText,
       year: backStampYear,
       scale: centerScale,
       px: CW / 2,
-      py: CH / 2,
+      py: stampPy,
       rotation: stampRot,
       color: backStampColor,
       wear: stampWear,
@@ -3328,11 +3594,15 @@
       style: cleanStyle,
       themeBg: effectivePaperHex
     });
+    const backQrSize = Math.max(30, Math.min(40, Math.round(Math.min(CW, CH) * 0.225)));
+    const backQrX = Number(((CW - backQrSize) / 2).toFixed(2));
+    const backQrY = Number((CH - 15 - backQrSize).toFixed(2));
+    const backQrMarkup = showBackQr ? `<g class="card-qr card-qr-back">${renderQrSvgMarkup(qrPlan.qrText, { x: backQrX, y: backQrY, size: backQrSize, fg: "#111111", bg: "#ffffff", radius: 1.5, quiet: 3 })}<rect x="${backQrX.toFixed(1)}" y="${backQrY.toFixed(1)}" width="${backQrSize.toFixed(1)}" height="${backQrSize.toFixed(1)}" rx="1.5" fill="none" stroke="${T.frame}" stroke-opacity=".28" stroke-width=".5"/></g>` : "";
     const mk = cfg.cropMarks && !cfg.one ? cropMarksSvg({ CW, CH, bl, isVisiting, MX, MY }) : "";
     return `<g class="card-back" data-bi="${slotIndex}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})">
    <defs>${gradDef}${backPaperPat.def}${borderDefs}${stampWearFilterDef}<clipPath id="ck${uid}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs>
    <g clip-path="url(#ck${uid})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${backPaperPat.overlay}</g>
-   ${borderRendered.markup}${centerStamp}${tex}${mk}</g>`;
+   ${borderRendered.markup}${centerStamp}${tex}${backQrMarkup}${mk}</g>`;
   }
 
   // js/remote-images.mjs
@@ -3775,6 +4045,10 @@
     cardBackGradSpread: 32,
     cardBackPaperPattern: "",
     cardBackPaperPatternOpacity: 24,
+    cardBackPaperPatternScale: 100,
+    cardBackPaperPatternColorMode: "",
+    cardBackPaperPatternColor: "#ff5a36",
+    cardBackPaperPatternSeed: 202,
     cardBackBorderStyle: "",
     cardBackBorderColorMode: "",
     cardBackBorderColor: "#1b1a19",
@@ -3799,6 +4073,10 @@
     scuffRotation: 0,
     paperPattern: "none",
     paperPatternOpacity: 24,
+    paperPatternScale: 100,
+    paperPatternColorMode: "auto",
+    paperPatternColor: "#ff5a36",
+    paperPatternSeed: 101,
     cropMarks: true,
     bleed: true,
     bleedMm: 3,
@@ -3885,6 +4163,23 @@
     }
     return restored;
   }
+  async function persistSession(payload) {
+    try {
+      await idbOp("readwrite", (st) => st.put(payload, SESSION_KEY));
+      return "Saved locally";
+    } catch {
+      try {
+        const lightCards = payload.cards.map((c) => ({
+          ...c,
+          img: c.img && c.img.startsWith("data:") ? null : c.img
+        }));
+        localStorage.setItem(SESSION_KEY, JSON.stringify({ ...payload, cards: lightCards }));
+        return "Saved (embedded photos exceeded localStorage)";
+      } catch {
+        return "Not saved";
+      }
+    }
+  }
 
   // js/card-styles.mjs
   var VALID_CORNER_HARDWARE_IDS = new Set(CORNER_HARDWARE_OPTIONS.map((o) => o.id));
@@ -3919,6 +4214,10 @@
     "scuffRotation",
     "paperPattern",
     "paperPatternOpacity",
+    "paperPatternScale",
+    "paperPatternColorMode",
+    "paperPatternColor",
+    "paperPatternSeed",
     "photoFilter",
     "halftone",
     "gradMode",
@@ -3971,6 +4270,10 @@
     "scuffRotation",
     "paperPattern",
     "paperPatternOpacity",
+    "paperPatternScale",
+    "paperPatternColorMode",
+    "paperPatternColor",
+    "paperPatternSeed",
     "photoFilter",
     "halftone",
     "gradMode",
@@ -4114,6 +4417,19 @@
     }
     if (raw.paperPatternOpacity !== void 0 && Number.isFinite(Number(raw.paperPatternOpacity))) {
       out.paperPatternOpacity = clampInt(raw.paperPatternOpacity, 0, 100, 24);
+    }
+    if (raw.paperPatternScale !== void 0 && Number.isFinite(Number(raw.paperPatternScale))) {
+      out.paperPatternScale = clampInt(raw.paperPatternScale, 50, 250, 100);
+    }
+    if (typeof raw.paperPatternColorMode === "string" && ["auto", "accent", "custom", "rainbow"].includes(raw.paperPatternColorMode)) {
+      out.paperPatternColorMode = raw.paperPatternColorMode;
+    }
+    if (typeof raw.paperPatternColor === "string") {
+      const patCol = normalizeHex(raw.paperPatternColor, "");
+      if (patCol) out.paperPatternColor = patCol;
+    }
+    if (raw.paperPatternSeed !== void 0 && Number.isFinite(Number(raw.paperPatternSeed)) && Number(raw.paperPatternSeed) > 0) {
+      out.paperPatternSeed = clampInt(raw.paperPatternSeed, 1, 999999, 101);
     }
     if (raw.photoFilter !== void 0 && Number.isFinite(Number(raw.photoFilter))) {
       out.photoFilter = clampInt(raw.photoFilter, 0, 5, 0);
@@ -4316,6 +4632,9 @@
       }
     }
     return extras;
+  }
+  function normalizeHex2(raw, fallback = "#ff5a36") {
+    return normalizeHex(raw, fallback);
   }
   function hexToHslComponents(raw) {
     const clean = normalizeHex(raw, "");
@@ -4824,7 +5143,7 @@
   var SECTION_OVERRIDE_KEYS = Object.freeze({
     content: ["photoMounts", "photoFilter", "halftone", "doors", "side", "leftMargin", "admitText", "passText"],
     appearance: ["theme", "palette", "accent", "gradMode", "gradStops", "gradStopOffsets", "gradientAngle", "gradientSpread", "titleFont", "titleScale", "subFont", "subScale", "centerTitle", "yearBadge", "yearBadgeWashed"],
-    decoration: ["border", "borderStyle", "cornerHardware", "paperPattern", "paperPatternOpacity", "grain", "edgeWear", "scuffs", "scuffRotation", "tearStyle", "tearNotches", "sk", "stx", "stampYear", "stampStyle", "stampColor", "stampAuto", "stampSize", "stampWear", "stampPos", "stamp2", "stamp2Pos", "extraStamps", "tape"],
+    decoration: ["border", "borderStyle", "cornerHardware", "paperPattern", "paperPatternOpacity", "paperPatternScale", "paperPatternColorMode", "paperPatternColor", "paperPatternSeed", "grain", "edgeWear", "scuffs", "scuffRotation", "tearStyle", "tearNotches", "sk", "stx", "stampYear", "stampStyle", "stampColor", "stampAuto", "stampSize", "stampWear", "stampPos", "stamp2", "stamp2Pos", "extraStamps", "tape"],
     production: ["nfc", "nfcStyle", "nfcWithYt", "nfcScale", "punchHole", "vcBadge"]
   });
   function hasCardFieldOverride(card, key) {
@@ -4977,7 +5296,68 @@
       req.onerror = () => rej(req.error);
     });
   }
-  async function persistLocalCompanionState() {
+  var COMPANION_SYNC_CHANNEL = "ticket-studio-sync";
+  var COMPANION_SYNC_TS_KEY = "ticketStudioCompanionSyncTs";
+  var sheetSyncChannel = null;
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      sheetSyncChannel = new BroadcastChannel(COMPANION_SYNC_CHANNEL);
+    }
+  } catch {
+    sheetSyncChannel = null;
+  }
+  function cloneCardsForSheet(cards = []) {
+    return cards.map((c) => {
+      try {
+        return typeof structuredClone === "function" ? structuredClone(c) : JSON.parse(JSON.stringify(c));
+      } catch {
+        return { ...c };
+      }
+    });
+  }
+  async function pushCompanionStateToSheet({ force = false, quiet = true } = {}) {
+    if (isNativeCapacitor() || window.location?.protocol === "file:") return false;
+    if (!force && state.sourceLabel !== "Sheet Editor") return false;
+    try {
+      const prev = await loadSession().catch(() => null);
+      const cards = cloneCardsForSheet(getActiveCards());
+      if (!cards.length) return false;
+      const prevSettings = prev?.settings && typeof prev.settings === "object" ? prev.settings : {};
+      const nextSettings = {
+        ...SET0,
+        ...prevSettings,
+        ...state.project.settings || {},
+        sheetTitle: String(state.project.name || prevSettings.sheetTitle || SET0.sheetTitle)
+      };
+      const result = await persistSession({
+        v: 1,
+        count: cards.length,
+        settings: nextSettings,
+        cards
+      });
+      const ts = Date.now();
+      try {
+        localStorage.setItem(COMPANION_SYNC_TS_KEY, String(ts));
+      } catch {
+      }
+      try {
+        sheetSyncChannel?.postMessage({ type: "sheet-updated", from: "companion", ts });
+      } catch {
+      }
+      if (force) {
+        state.sourceLabel = "Sheet Editor";
+        setDirty(false);
+      }
+      if (!quiet) {
+        setStatus(`Synced ${cards.length} card${cards.length === 1 ? "" : "s"} to Sheet Editor (${result}).`);
+      }
+      return true;
+    } catch {
+      if (!quiet) setStatus("Could not sync changes to Sheet Editor.");
+      return false;
+    }
+  }
+  async function persistLocalCompanionState({ syncSheet = true } = {}) {
     const payload = {
       project: state.project,
       activeIndex: state.activeIndex,
@@ -5000,6 +5380,9 @@
         }));
       } catch {
       }
+    }
+    if (syncSheet && state.sourceLabel === "Sheet Editor") {
+      await pushCompanionStateToSheet({ force: false, quiet: true });
     }
   }
   async function loadSheetSessionIntoCompanion({ preserveIndex = false, notifyEmpty = false } = {}) {
@@ -5678,7 +6061,7 @@
             const backDoc = buildSingleCardSvg({
               card: cItem,
               cardIndex: cIdx,
-              settings: { ...settings, cardBack: true },
+              settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
               side: "back",
               includeBleed: false,
               fontCss: FONTCSS,
@@ -6289,6 +6672,67 @@
       container.append(item);
     });
   }
+  var COMPANION_COLOR_SWATCHES = Object.freeze([
+    ["#d9322f", "Crimson"],
+    ["#ff5a36", "Ember"],
+    ["#eab308", "Gold"],
+    ["#10b981", "Emerald"],
+    ["#06b6d4", "Cyan"],
+    ["#3b82f6", "Cobalt"],
+    ["#a855f7", "Violet"],
+    ["#18181b", "Ink Black"]
+  ]);
+  function syncCompanionSwatchGroup(containerId, modeOrCustom, hexValue) {
+    const wrap = $(containerId);
+    if (!wrap) return;
+    const isCustom = modeOrCustom === true || modeOrCustom === "custom";
+    const isRainbow = modeOrCustom === "rainbow";
+    const cleanHex = normalizeHex2(hexValue, "").toLowerCase();
+    wrap.querySelectorAll(".mc-wash-swatch").forEach((btn) => {
+      const special = btn.dataset.washSpecial || "";
+      const act = special === "rainbow" ? isRainbow : Boolean(isCustom) && String(btn.dataset.washHex || "").toLowerCase() === cleanHex;
+      btn.classList.toggle("is-active", act);
+      btn.setAttribute("aria-pressed", String(act));
+    });
+    const resetBtn = wrap.querySelector(".wash-match-btn");
+    if (resetBtn) {
+      const isResetActive = !isCustom && !isRainbow;
+      resetBtn.classList.toggle("is-active", isResetActive);
+      resetBtn.setAttribute("aria-pressed", String(isResetActive));
+    }
+  }
+  function mountCompanionSwatchGroup(containerId, { resetLabel = "Auto", resetTitle = "Use automatic colour", onPick, onRainbow, onReset }) {
+    const swWrap = $(containerId);
+    if (!swWrap || swWrap.childElementCount) return;
+    for (const [hex, label] of COMPANION_COLOR_SWATCHES) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "mc-wash-swatch";
+      b.dataset.washHex = hex;
+      b.style.background = hex;
+      b.title = `${label} (${hex})`;
+      b.setAttribute("aria-label", `Use ${label} colour`);
+      b.addEventListener("click", () => onPick(hex, label));
+      swWrap.append(b);
+    }
+    if (typeof onRainbow === "function") {
+      const rb = document.createElement("button");
+      rb.type = "button";
+      rb.className = "mc-wash-swatch wash-swatch-rainbow";
+      rb.dataset.washSpecial = "rainbow";
+      rb.title = "Use Rainbow colours";
+      rb.setAttribute("aria-label", "Use Rainbow pattern colours");
+      rb.addEventListener("click", () => onRainbow());
+      swWrap.append(rb);
+    }
+    const mb = document.createElement("button");
+    mb.type = "button";
+    mb.className = "mc-btn mc-btn-xs wash-match-btn";
+    mb.textContent = resetLabel;
+    mb.title = resetTitle;
+    mb.addEventListener("click", () => onReset());
+    swWrap.append(mb);
+  }
   function syncEditorInputs() {
     const { card, index } = getActiveCard();
     if (!card) return;
@@ -6310,6 +6754,13 @@
     $("mc-in-email").value = card.email || "";
     $("mc-in-qr").value = card.qrText || "";
     $("mc-in-address").value = card.address || "";
+    if ($("mc-lbl-qr")) {
+      $("mc-lbl-qr").textContent = isVisiting ? "QR Link / Text" : settings.cardBack ? "QR Code Link (Card Back)" : "QR Code Link (Card Front)";
+    }
+    if ($("mc-in-qr")) {
+      $("mc-in-qr").placeholder = isVisiting ? "https://..." : "https://… (Spotify / YT Music / link)";
+    }
+    if ($("mc-qr-clear")) $("mc-qr-clear").disabled = !String(card.qrText || "").trim();
     $("mc-in-zm").value = String(card.zm || 1);
     $("mc-val-zm").textContent = `${Number(card.zm || 1).toFixed(2)}×`;
     if ($("mc-in-photo-url")) {
@@ -6356,10 +6807,28 @@
     $("mc-val-bwear").textContent = String(b.wear ?? 0);
     $("mc-in-border-inner").checked = Boolean(b.inner);
     $("mc-in-corner-hw").value = card.cornerHardware || settings.cornerHardware || "none";
-    $("mc-in-paper-pat").value = card.paperPattern || settings.paperPattern || "none";
+    const effPat = card.paperPattern || settings.paperPattern || "none";
+    $("mc-in-paper-pat").value = effPat;
     const ppOp = card.paperPatternOpacity ?? settings.paperPatternOpacity ?? 24;
     $("mc-in-paper-op").value = String(ppOp);
     $("mc-val-ppop").textContent = String(ppOp);
+    const ppScale = Math.max(50, Math.min(250, Number(card.paperPatternScale ?? settings.paperPatternScale ?? 100) || 100));
+    if ($("mc-in-paper-scale")) $("mc-in-paper-scale").value = String(ppScale);
+    if ($("mc-val-ppscale")) $("mc-val-ppscale").textContent = String(Math.round(ppScale));
+    const ppColorMode = card.paperPatternColorMode || settings.paperPatternColorMode || "auto";
+    const ppColor = normalizeHex2(card.paperPatternColor || settings.paperPatternColor, "#ff5a36");
+    if ($("mc-in-paper-color-mode")) $("mc-in-paper-color-mode").value = ppColorMode;
+    if ($("mc-in-paper-color")) $("mc-in-paper-color").value = ppColor;
+    if ($("mc-in-paper-hex") && document.activeElement !== $("mc-in-paper-hex")) {
+      $("mc-in-paper-hex").value = ppColor;
+    }
+    syncCompanionSwatchGroup("mc-paper-swatches", ppColorMode, ppColor);
+    const sheetSeed = Math.max(1, Math.round(Number(settings.paperPatternSeed) || 101));
+    const hasCustomSeed = Number.isFinite(Number(card.paperPatternSeed)) && Number(card.paperPatternSeed) > 0;
+    const effSeed = hasCustomSeed ? Math.round(Number(card.paperPatternSeed)) : sheetSeed;
+    if ($("mc-paper-seed-wrap")) $("mc-paper-seed-wrap").hidden = !isIntermittentPattern(effPat);
+    if ($("mc-paper-seed-val")) $("mc-paper-seed-val").textContent = hasCustomSeed ? `Card #${effSeed}` : `Shared #${effSeed}`;
+    if ($("mc-paper-seed-reset")) $("mc-paper-seed-reset").hidden = !hasCustomSeed;
     const grainVal = card.grain ?? settings.grain ?? 0;
     $("mc-in-grain").value = String(grainVal);
     if ($("mc-val-grain")) $("mc-val-grain").textContent = String(grainVal);
@@ -6373,7 +6842,21 @@
     $("mc-in-stamp-shape").value = card.sk || settings.stampShape || "round";
     $("mc-in-stamp-text").value = card.stx ?? settings.stamp ?? "Soul Fuel";
     $("mc-in-stamp-year").value = card.stampYear ?? settings.stampYear ?? "2026";
-    $("mc-in-stamp-fill").value = card.stampStyle?.fillMode || settings.stampStyle?.fillMode || "ink";
+    const resolvedStamp = resolveStampStyle(settings, card);
+    const effFill = card.stampStyle?.fillMode || settings.stampStyle?.fillMode || "ink";
+    $("mc-in-stamp-fill").value = effFill === "outline" ? "ink" : effFill;
+    const effWashLevel = card.stampStyle?.washLevel ?? resolvedStamp.washLevel ?? 14;
+    const effWashMode = card.stampStyle?.washColorMode || resolvedStamp.washColorMode || "same";
+    const effWashColor = normalizeHex2(card.stampStyle?.washColor || resolvedStamp.washColor, "#d9322f");
+    if ($("mc-stamp-wash-controls")) $("mc-stamp-wash-controls").hidden = effFill !== "tinted";
+    if ($("mc-in-stamp-wash-level")) $("mc-in-stamp-wash-level").value = String(effWashLevel);
+    if ($("mc-val-stwl")) $("mc-val-stwl").textContent = String(Math.round(effWashLevel));
+    if ($("mc-in-stamp-wash-mode")) $("mc-in-stamp-wash-mode").value = effWashMode;
+    if ($("mc-in-stamp-wash-color")) $("mc-in-stamp-wash-color").value = effWashColor;
+    if ($("mc-in-stamp-wash-hex") && document.activeElement !== $("mc-in-stamp-wash-hex")) {
+      $("mc-in-stamp-wash-hex").value = effWashColor;
+    }
+    syncCompanionSwatchGroup("mc-stamp-wash-swatches", effWashMode === "custom", effWashColor);
     const stSz = card.stampSize ?? settings.stampSize ?? 100;
     $("mc-in-stamp-size").value = String(stSz);
     $("mc-val-stsz").textContent = String(stSz);
@@ -6415,7 +6898,7 @@
     const doc = buildSingleCardSvg({
       card,
       cardIndex: index,
-      settings: { ...state.project.settings, ...side === "back" ? { cardBack: true } : {} },
+      settings: { ...state.project.settings, ...side === "back" ? { cardBack: true, qrBackAllowed: Boolean(state.project.settings?.cardBack) } : {} },
       side,
       includeBleed: state.includeBleed,
       fontCss: FONTCSS,
@@ -6445,7 +6928,7 @@
     const doc = buildSingleCardSvg({
       card,
       cardIndex: index,
-      settings: { ...state.project.settings, ...side === "back" ? { cardBack: true } : {} },
+      settings: { ...state.project.settings, ...side === "back" ? { cardBack: true, qrBackAllowed: Boolean(state.project.settings?.cardBack) } : {} },
       side,
       includeBleed: state.includeBleed,
       fontCss: FONTCSS,
@@ -6471,7 +6954,7 @@ ${doc.svg}`], { type: "image/svg+xml" });
     const firstDoc = buildSingleCardSvg({
       card,
       cardIndex: index,
-      settings: { ...settings, cardBack: true },
+      settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
       side: sides[0],
       includeBleed: state.includeBleed,
       fontCss: FONTCSS,
@@ -6487,7 +6970,7 @@ ${doc.svg}`], { type: "image/svg+xml" });
       const d = s === 0 ? firstDoc : buildSingleCardSvg({
         card,
         cardIndex: index,
-        settings: { ...settings, cardBack: true },
+        settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
         side: sides[s],
         includeBleed: state.includeBleed,
         fontCss: FONTCSS,
@@ -6527,7 +7010,7 @@ ${doc.svg}`], { type: "image/svg+xml" });
         const doc = buildSingleCardSvg({
           card,
           cardIndex: idx,
-          settings: { ...settings, cardBack: true },
+          settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
           side,
           includeBleed: state.includeBleed,
           fontCss: FONTCSS,
@@ -6635,7 +7118,7 @@ ${doc.svg}`], { type: "image/svg+xml" });
         docs.push(buildSingleCardSvg({
           card,
           cardIndex: idx,
-          settings: { ...settings, cardBack: true },
+          settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
           side,
           includeBleed: state.includeBleed,
           fontCss: FONTCSS,
@@ -6738,7 +7221,7 @@ ${doc.svg}`], { type: "image/svg+xml" });
     sheet.innerHTML = sides.map((side) => buildSingleCardSvg({
       card,
       cardIndex: index,
-      settings: { ...settings, cardBack: true },
+      settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
       side,
       includeBleed: state.includeBleed,
       fontCss: FONTCSS,
@@ -6756,6 +7239,9 @@ ${doc.svg}`], { type: "image/svg+xml" });
     if (isMobileRuntime && $("mc-sync-sheet")) {
       $("mc-sync-sheet").hidden = true;
     }
+    if (isMobileRuntime && $("mc-push-sheet")) {
+      $("mc-push-sheet").hidden = true;
+    }
     $("mc-sync-sheet")?.addEventListener("click", async () => {
       hideAlertBanner();
       const gen = ++state.projectGeneration;
@@ -6764,9 +7250,17 @@ ${doc.svg}`], { type: "image/svg+xml" });
       renderStage({ structural: true, resetTrack: true });
       if (!$("mc-editor")?.hidden) syncEditorInputs();
       history.initialize(captureHistorySnapshot());
-      await persistLocalCompanionState();
+      await persistLocalCompanionState({ syncSheet: false });
       setStatus(`Loaded ${getActiveCards().length} cards from Sheet Editor.`);
       await hydrateProjectImages(gen);
+    });
+    $("mc-push-sheet")?.addEventListener("click", async () => {
+      hideAlertBanner();
+      const ok = await pushCompanionStateToSheet({ force: true, quiet: false });
+      if (ok) {
+        renderStage({ structural: false });
+        await persistLocalCompanionState({ syncSheet: false });
+      }
     });
     const shareSupported = Boolean(
       isNativeCapacitor() && window.Capacitor?.Plugins?.Share || typeof navigator !== "undefined" && typeof navigator.share === "function"
@@ -7522,6 +8016,37 @@ ${doc.svg}`], { type: "image/svg+xml" });
         loadPhotoFromUrl();
       }
     });
+    const applyQrFromInput = (clear = false) => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      const input = $("mc-in-qr");
+      const clean = clear ? "" : String(input?.value || "").trim();
+      if (!clear && !clean) {
+        setStatus("Paste a link first, then tap Generate QR.");
+        input?.focus();
+        return;
+      }
+      history.endCoalescing();
+      card.qrText = clean;
+      if (input) input.value = clean;
+      const settings = state.project.settings || {};
+      const isVisiting = computeCompanionCardLayout(settings).isVisiting || card.kind === "visiting";
+      const hasBacks = !isVisiting && Boolean(settings.cardBack);
+      state.flipped = clean ? hasBacks : false;
+      if (state.viewMode === "binder") state.binderFlipAll = Boolean(clean && hasBacks);
+      syncEditorInputs();
+      commitEdit(clean ? "Generate card QR" : "Clear card QR");
+      if ($("mc-card-3d")) $("mc-card-3d").dataset.flipped = String(state.flipped);
+      setStatus(!clean ? "Removed QR code from card." : hasBacks ? "QR code generated on Card Back." : "QR code generated on Card Front.");
+    };
+    $("mc-qr-generate")?.addEventListener("click", () => applyQrFromInput(false));
+    $("mc-qr-clear")?.addEventListener("click", () => applyQrFromInput(true));
+    $("mc-in-qr")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyQrFromInput(false);
+      }
+    });
     bindVal("mc-in-doors", (c, el) => {
       c.doors = el.value;
     });
@@ -7627,10 +8152,101 @@ ${doc.svg}`], { type: "image/svg+xml" });
     });
     bindChange("mc-in-paper-pat", (c, el) => {
       c.paperPattern = el.value;
+      syncEditorInputs();
     });
     bindVal("mc-in-paper-op", (c, el) => {
       c.paperPatternOpacity = Number(el.value);
       $("mc-val-ppop").textContent = el.value;
+    });
+    bindVal("mc-in-paper-scale", (c, el) => {
+      c.paperPatternScale = Number(el.value) || 100;
+      if ($("mc-val-ppscale")) $("mc-val-ppscale").textContent = String(c.paperPatternScale);
+    });
+    bindChange("mc-in-paper-color-mode", (c, el) => {
+      c.paperPatternColorMode = el.value;
+      syncEditorInputs();
+    });
+    bindVal("mc-in-paper-color", (c, el) => {
+      c.paperPatternColorMode = "custom";
+      c.paperPatternColor = el.value;
+      if ($("mc-in-paper-color-mode")) $("mc-in-paper-color-mode").value = "custom";
+      if ($("mc-in-paper-hex")) $("mc-in-paper-hex").value = el.value.toLowerCase();
+      syncEditorInputs();
+    });
+    $("mc-in-paper-hex")?.addEventListener("input", (e) => {
+      const clean = normalizeHex2(e.target.value, "");
+      if (!clean) return;
+      const { card } = getActiveCard();
+      if (!card) return;
+      card.paperPatternColorMode = "custom";
+      card.paperPatternColor = clean;
+      if ($("mc-in-paper-color")) $("mc-in-paper-color").value = clean;
+      if ($("mc-in-paper-color-mode")) $("mc-in-paper-color-mode").value = "custom";
+      syncEditorInputs();
+      commitEdit("Change pattern colour", "mc-in-paper-hex");
+    });
+    const nextCompanionPatternSeed = (cur) => {
+      let n = 101;
+      for (let i = 0; i < 8; i++) {
+        n = 1e3 + Math.floor(Math.random() * 9e3);
+        if (n !== Number(cur)) break;
+      }
+      return n;
+    };
+    mountCompanionSwatchGroup("mc-paper-swatches", {
+      resetLabel: "Auto",
+      resetTitle: "Use auto-contrast pattern colour",
+      onPick: (hex, label) => {
+        const { card } = getActiveCard();
+        if (!card) return;
+        history.endCoalescing();
+        card.paperPatternColorMode = "custom";
+        card.paperPatternColor = hex;
+        syncEditorInputs();
+        commitEdit(`Set pattern colour ${label}`);
+      },
+      onRainbow: () => {
+        const { card } = getActiveCard();
+        if (!card) return;
+        history.endCoalescing();
+        card.paperPatternColorMode = "rainbow";
+        syncEditorInputs();
+        commitEdit("Set pattern colour to rainbow");
+      },
+      onReset: () => {
+        const { card } = getActiveCard();
+        if (!card) return;
+        history.endCoalescing();
+        card.paperPatternColorMode = "auto";
+        syncEditorInputs();
+        commitEdit("Reset pattern colour to auto");
+      }
+    });
+    $("mc-paper-seed-btn")?.addEventListener("click", () => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      card.paperPatternSeed = nextCompanionPatternSeed(card.paperPatternSeed || state.project.settings?.paperPatternSeed || 101);
+      syncEditorInputs();
+      commitEdit("Randomise card pattern layout");
+      setStatus(`Randomised layout seed for this card (#${card.paperPatternSeed}).`);
+    });
+    $("mc-paper-sheet-seed-btn")?.addEventListener("click", () => {
+      history.endCoalescing();
+      state.project.settings = state.project.settings || {};
+      state.project.settings.paperPatternSeed = nextCompanionPatternSeed(state.project.settings.paperPatternSeed || 101);
+      syncEditorInputs();
+      commitEdit("Randomise shared pattern layout");
+      setStatus(`Updated shared pattern layout seed (#${state.project.settings.paperPatternSeed}).`);
+    });
+    $("mc-paper-seed-reset")?.addEventListener("click", () => {
+      const { card } = getActiveCard();
+      if (!card) return;
+      history.endCoalescing();
+      delete card.paperPatternSeed;
+      syncEditorInputs();
+      commitEdit("Use shared pattern seed");
+      setStatus("Restored shared sheet pattern layout.");
     });
     bindVal("mc-in-grain", (c, el) => {
       c.grain = Number(el.value);
@@ -7658,6 +8274,55 @@ ${doc.svg}`], { type: "image/svg+xml" });
     });
     bindChange("mc-in-stamp-fill", (c, el) => {
       c.stampStyle = { ...c.stampStyle || {}, fillMode: el.value };
+      syncEditorInputs();
+    });
+    const mutateCompanionStampWash = (c, patch) => {
+      c.stampStyle = { ...c.stampStyle || {}, fillMode: c.stampStyle?.fillMode || "tinted", ...patch };
+    };
+    bindVal("mc-in-stamp-wash-level", (c, el) => {
+      mutateCompanionStampWash(c, { washLevel: Number(el.value) || 14 });
+      if ($("mc-val-stwl")) $("mc-val-stwl").textContent = String(Math.round(Number(el.value) || 14));
+    });
+    bindChange("mc-in-stamp-wash-mode", (c, el) => {
+      mutateCompanionStampWash(c, { washColorMode: el.value });
+      syncEditorInputs();
+    });
+    bindVal("mc-in-stamp-wash-color", (c, el) => {
+      mutateCompanionStampWash(c, { washColorMode: "custom", washColor: el.value });
+      if ($("mc-in-stamp-wash-mode")) $("mc-in-stamp-wash-mode").value = "custom";
+      if ($("mc-in-stamp-wash-hex")) $("mc-in-stamp-wash-hex").value = el.value.toLowerCase();
+      syncEditorInputs();
+    });
+    $("mc-in-stamp-wash-hex")?.addEventListener("input", (e) => {
+      const clean = normalizeHex2(e.target.value, "");
+      if (!clean) return;
+      const { card } = getActiveCard();
+      if (!card) return;
+      mutateCompanionStampWash(card, { washColorMode: "custom", washColor: clean });
+      if ($("mc-in-stamp-wash-color")) $("mc-in-stamp-wash-color").value = clean;
+      if ($("mc-in-stamp-wash-mode")) $("mc-in-stamp-wash-mode").value = "custom";
+      syncEditorInputs();
+      commitEdit("Change stamp wash color", "mc-in-stamp-wash-hex");
+    });
+    mountCompanionSwatchGroup("mc-stamp-wash-swatches", {
+      resetLabel: "Match ink",
+      resetTitle: "Match wash colour to stamp ink",
+      onPick: (hex, label) => {
+        const { card } = getActiveCard();
+        if (!card) return;
+        history.endCoalescing();
+        mutateCompanionStampWash(card, { washColorMode: "custom", washColor: hex });
+        syncEditorInputs();
+        commitEdit(`Set stamp wash ${label}`);
+      },
+      onReset: () => {
+        const { card } = getActiveCard();
+        if (!card) return;
+        history.endCoalescing();
+        mutateCompanionStampWash(card, { washColorMode: "same" });
+        syncEditorInputs();
+        commitEdit("Match stamp wash to ink");
+      }
     });
     bindVal("mc-in-stamp-size", (c, el) => {
       c.stampSize = Number(el.value);
@@ -7742,6 +8407,7 @@ ${doc.svg}`], { type: "image/svg+xml" });
     });
     $("mc-in-cardback")?.addEventListener("change", (e) => {
       state.project.settings.cardBack = Boolean(e.target.checked);
+      syncEditorInputs();
       commitEdit();
     });
     bindChange("mc-in-nfc", (c, el) => {

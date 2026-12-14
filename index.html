@@ -387,49 +387,48 @@
             <div class="full box-template-options" id="box-template-options" hidden>
               <div class="ctrl-grid">
                 <label class="fld full" data-keywords="box style template tuck slipcase drawer telescope lid caddy">
-                  <span>Box template style</span>
+                  <span>Box style</span>
                   <select id="box-style" data-live>
-                    <option value="tuck">Classic Tuck Box</option>
-                    <option value="slipcase">Slipcase + Pull Drawer</option>
-                    <option value="telescope">Two-Piece Lid &amp; Base</option>
-                    <option value="caddy">Desktop Display Caddy</option>
+                    <option value="tuck">Tuck Box</option>
+                    <option value="slipcase">Slipcase + Drawer</option>
+                    <option value="telescope">Two-Piece Lid</option>
+                    <option value="caddy">Display Caddy</option>
                   </select>
                 </label>
                 <label class="fld full" data-keywords="card thickness stock sleeved caliper depth">
-                  <span>Card thickness</span>
+                  <span>Card stock</span>
                   <select id="box-thickness-preset" data-live>
-                    <option value="light">Light paper (~0.25 mm)</option>
-                    <option value="standard" selected>Standard card stock (~0.35 mm)</option>
-                    <option value="heavy">Heavy matte stock (~0.45 mm)</option>
-                    <option value="sleeved">Sleeved cards (~0.60 mm)</option>
-                    <option value="custom">Measure stack in mm (custom)</option>
+                    <option value="light">Light (~0.25 mm)</option>
+                    <option value="standard" selected>Standard (~0.35 mm)</option>
+                    <option value="heavy">Heavy matte (~0.45 mm)</option>
+                    <option value="sleeved">Sleeved (~0.60 mm)</option>
+                    <option value="custom">Custom stack (mm)</option>
                   </select>
                 </label>
                 <div class="fld full" id="box-cards-field" data-keywords="box target cards count match deck">
-                  <span class="lbl-row">
-                    <span>Cards in deck</span>
-                    <button class="g xs" type="button" id="box-match-deck-btn" title="Set box card count to current sheet count">Match deck</button>
-                  </span>
-                  <input id="box-target-cards" type="number" min="1" max="500" step="1" value="48" data-live aria-label="Cards in deck">
+                  <span>Cards in deck</span>
+                  <div class="box-cards-row">
+                    <input id="box-target-cards" type="number" min="1" max="500" step="1" value="48" data-live aria-label="Cards in deck">
+                    <button class="g sm" type="button" id="box-match-deck-btn" title="Set box card count to current sheet count">Match (9)</button>
+                  </div>
                 </div>
                 <label class="fld full" id="box-custom-depth-field" hidden data-keywords="box stack height thickness mm ruler">
-                  <span class="lbl-row"><span>Measured deck height</span><output id="box-custom-depth-value">18.0 mm</output></span>
+                  <span class="lbl-row"><span>Measured stack</span><output id="box-custom-depth-value">18.0 mm</output></span>
                   <input id="box-custom-depth" type="number" min="3" max="65" step="0.5" value="18" data-live aria-label="Measured deck height in mm">
                 </label>
-                <div class="fld full">
-                  <span>Generated dimensions</span>
-                  <output id="box-dimensions" class="box-summary">Loading dimensions…</output>
-                </div>
-                <div class="fld full" aria-live="polite">
-                  <span>Box fit &amp; depth</span>
-                  <output id="box-capacity" class="box-summary">—</output>
-                </div>
               </div>
-              <p class="hint">Adds 1 mm internal ease to fit cards smoothly on A4 or US Letter sheets. Large boxes split cleanly across 2 sheets.</p>
               <div class="box-side-actions">
                 <button class="accent sm" type="button" id="box-customize-btn"><span data-icon="palette"></span> Customize box…</button>
-                <button class="g sm" type="button" id="box-jump-btn"><span data-icon="view"></span> Jump to box</button>
+                <button class="g sm" type="button" id="box-jump-btn"><span data-icon="view"></span> Jump</button>
               </div>
+              <div class="box-compact-spec" aria-live="polite">
+                <output id="box-dimensions" class="box-summary">Loading…</output>
+                <output id="box-capacity" class="box-summary box-summary-sub">—</output>
+              </div>
+              <details class="box-fit-notes">
+                <summary>Fit &amp; sheet notes</summary>
+                <p class="hint">Adds 1 mm internal ease to fit cards smoothly on A4 or US Letter sheets. Large boxes split cleanly across 2 sheets.</p>
+              </details>
             </div>
           </div>
         </div>
@@ -605,10 +604,18 @@
               <label class="fld insp-vc-fld" hidden><span>Email</span><input type="text" id="insp-email-in" placeholder="Email"></label>
               <label class="fld full insp-vc-fld" hidden><span>Website</span><input type="text" id="insp-website-in" placeholder="https://…"></label>
               <label class="fld full insp-vc-fld" hidden><span>Address</span><input type="text" id="insp-address-in" placeholder="Street, City"></label>
-              <label class="fld full insp-vc-fld" hidden><span>QR code text / link</span><input type="text" id="insp-qrtext-in" placeholder="Auto (website / email / phone)"></label>
             </div>
 
             <div class="insp-sub-divider"></div>
+
+            <label class="fld full">
+              <span id="insp-qr-label">QR code link (Back if backs on, else Front)</span>
+              <div class="url-row">
+                <input type="url" id="insp-qrtext-in" placeholder="https://… (music / ticket URL)">
+                <button class="g sm" id="insp-qr-generate" type="button">Generate QR</button>
+                <button class="g sm" id="insp-qr-clear" type="button" aria-label="Remove QR code from card" title="Remove QR code from card">&times;</button>
+              </div>
+            </label>
 
             <div class="insp-photo-actions">
               <button class="g sm" id="insp-photo-btn" type="button"><span data-icon="upload"></span> Upload photo</button>
@@ -704,8 +711,31 @@
                 <label class="fld"><span class="lbl-row"><span>Vignette</span><output id="insp-edge-wear-val">0%</output></span><input type="range" id="insp-edge-wear" min="0" max="100" step="1" value="0"></label>
                 <label class="fld"><span class="lbl-row"><span>Scuffs</span><output id="insp-scuffs-val">0%</output></span><input type="range" id="insp-scuffs" min="0" max="100" step="1" value="0"></label>
                 <label class="fld"><span class="lbl-row"><span>Scuff angle</span><output id="insp-scuff-rot-val">0°</output></span><input type="range" id="insp-scuff-rot" min="-180" max="180" step="5" value="0"></label>
-                <div class="fld full visual-fld" data-keywords="paper pattern wave halftone hatching crosshatch linen stripes grid chevron"><span class="lbl-row"><span>Paper pattern</span></span><select id="insp-paper-pattern" class="sr-only" tabindex="-1" aria-hidden="true" aria-label="Card paper pattern"></select></div>
+                <div class="fld full visual-fld" data-keywords="paper pattern wave halftone hatching crosshatch linen stripes grid chevron vinyl notes hearts"><span class="lbl-row"><span>Paper pattern</span></span><select id="insp-paper-pattern" class="sr-only" tabindex="-1" aria-hidden="true" aria-label="Card paper pattern"></select></div>
                 <label class="fld full"><span class="lbl-row"><span>Pattern strength</span><output id="insp-paper-pattern-opacity-val">24%</output></span><input type="range" id="insp-paper-pattern-opacity" min="0" max="100" step="2" value="24"></label>
+                <label class="fld full" data-keywords="paper pattern scale size zoom"><span class="lbl-row"><span>Pattern scale</span><output id="insp-paper-pattern-scale-val">100%</output></span><input type="range" id="insp-paper-pattern-scale" min="50" max="250" step="5" value="100"></label>
+                <label class="fld full" data-keywords="paper pattern colour tint rainbow">
+                  <span>Pattern colour source</span>
+                  <select id="insp-paper-pattern-color-mode">
+                    <option value="">Same as sheet</option>
+                    <option value="auto">Auto contrast</option>
+                    <option value="accent">Card accent</option>
+                    <option value="rainbow">Rainbow</option>
+                    <option value="custom">Custom colour</option>
+                  </select>
+                </label>
+                <div class="fld full" id="insp-paper-pattern-color-wrap" data-keywords="paper pattern custom swatch hex">
+                  <span>Pattern colour</span>
+                  <div class="wash-swatches" data-wash-target="insp-pattern"></div>
+                  <input type="color" id="insp-paper-pattern-color" value="#ff5a36" aria-label="Card paper pattern colour">
+                </div>
+                <div class="fld full" id="insp-paper-pattern-seed-wrap" hidden data-keywords="paper pattern random seed shuffle vinyl notes">
+                  <span class="lbl-row"><span>Pattern seed</span><output id="insp-paper-pattern-seed-val">Shared #101</output></span>
+                  <div style="display:flex;gap:6px;">
+                    <button class="g sm" id="insp-paper-pattern-seed-btn" type="button" style="flex:1;">Randomise card</button>
+                    <button class="g sm" id="insp-paper-pattern-seed-reset" type="button" hidden>Use shared</button>
+                  </div>
+                </div>
                 <button class="g sm full" id="insp-wear-reset" type="button" hidden>Reset paper wear to sheet</button>
               </div>
             </details>
@@ -836,6 +866,34 @@
                 </select>
               </label>
               <label class="fld"><span>Custom ink</span><input type="color" id="insp-stamp-color" value="#d9322f" aria-label="Card stamp ink colour"></label>
+              <label class="fld">
+                <span>Ink style</span>
+                <select id="insp-stamp-fill">
+                  <option value="">Same as sheet</option>
+                  <option value="outline">Outline</option>
+                  <option value="tinted">Tinted wash</option>
+                  <option value="solid">Solid badge</option>
+                </select>
+              </label>
+              <div class="ctrl-grid full" id="insp-stamp-wash-controls" hidden>
+                <label class="fld">
+                  <span class="lbl-row"><span>Wash level</span><output id="insp-stamp-wash-level-val" for="insp-stamp-wash-level">14%</output></span>
+                  <input type="range" id="insp-stamp-wash-level" min="5" max="100" step="1" value="14">
+                </label>
+                <label class="fld">
+                  <span>Wash source</span>
+                  <select id="insp-stamp-wash-mode">
+                    <option value="">Same as sheet</option>
+                    <option value="same">Match stamp ink</option>
+                    <option value="custom">Custom colour</option>
+                  </select>
+                </label>
+                <div class="fld full" id="insp-stamp-wash-color-wrap">
+                  <span>Wash colour</span>
+                  <div class="wash-swatches" data-wash-target="insp"></div>
+                  <input type="color" id="insp-stamp-wash-color" value="#d9322f" aria-label="Card stamp wash colour">
+                </div>
+              </div>
             </div>
 
             <div class="insp-sub-divider"></div>
@@ -1098,7 +1156,7 @@
                   <span class="lbl-row"><span>Scuff angle</span><output id="tsc-rot-val" for="tsc-rot">0°</output></span>
                   <input type="range" id="tsc-rot" min="-180" max="180" step="5" value="0" data-live>
                 </label>
-                <div class="fld full visual-fld" data-keywords="paper pattern wave halftone hatching crosshatch linen stripes grid chevron">
+                <div class="fld full visual-fld" data-keywords="paper pattern wave halftone hatching crosshatch linen stripes grid chevron vinyl notes hearts">
                   <span class="lbl-row"><span>Paper pattern</span></span>
                   <select id="paper-pattern" class="sr-only" tabindex="-1" aria-hidden="true"></select>
                 </div>
@@ -1106,6 +1164,28 @@
                   <span class="lbl-row"><span>Pattern strength</span><output id="paper-pattern-opacity-val" for="paper-pattern-opacity">24%</output></span>
                   <input type="range" id="paper-pattern-opacity" min="0" max="100" step="2" value="24" data-live>
                 </label>
+                <label class="fld full" data-keywords="paper pattern scale size">
+                  <span class="lbl-row"><span>Pattern scale</span><output id="paper-pattern-scale-val" for="paper-pattern-scale">100%</output></span>
+                  <input type="range" id="paper-pattern-scale" min="50" max="250" step="5" value="100" data-live>
+                </label>
+                <label class="fld full" data-keywords="paper pattern colour source tint rainbow">
+                  <span>Pattern colour source</span>
+                  <select id="paper-pattern-color-mode">
+                    <option value="auto">Auto contrast</option>
+                    <option value="accent">Card accent</option>
+                    <option value="rainbow">Rainbow</option>
+                    <option value="custom">Custom colour</option>
+                  </select>
+                </label>
+                <div class="fld full" id="paper-pattern-color-wrap" data-keywords="paper pattern colour swatches hex">
+                  <span>Pattern colour</span>
+                  <div class="wash-swatches" data-wash-target="doc-pattern"></div>
+                  <input type="color" id="paper-pattern-color" value="#ff5a36" aria-label="Sheet paper pattern colour">
+                </div>
+                <div class="fld full" id="paper-pattern-seed-wrap" hidden data-keywords="paper pattern seed randomise vinyl notes">
+                  <span class="lbl-row"><span>Shared layout seed</span><output id="paper-pattern-seed-val">#101</output></span>
+                  <button class="g sm full" id="paper-pattern-seed-btn" type="button">Randomise sheet pattern</button>
+                </div>
                 <label class="fld full" data-keywords="photo filter colour bw monochrome sepia">
                   <span>Photo filter</span>
                   <select id="design-filter">
@@ -1532,16 +1612,17 @@
                       <input type="range" id="st-wash-level" min="5" max="100" step="1" value="14">
                     </label>
                     <label class="fld" data-keywords="stamp wash color colour alternate">
-                      <span>Wash colour</span>
+                      <span>Wash source</span>
                       <select id="st-wash-color-mode">
                         <option value="same">Match stamp ink</option>
-                        <option value="custom">Alternate colour</option>
+                        <option value="custom">Custom colour</option>
                       </select>
                     </label>
-                    <label class="fld full" id="st-wash-color-wrap" hidden data-keywords="stamp custom wash hex colour">
-                      <span>Alternate wash colour</span>
-                      <input type="color" id="st-wash-color" value="#d9322f" aria-label="Alternate stamp wash colour">
-                    </label>
+                    <div class="fld full" id="st-wash-color-wrap" data-keywords="stamp custom wash hex colour">
+                      <span>Wash colour</span>
+                      <div class="wash-swatches" data-wash-target="st"></div>
+                      <input type="color" id="st-wash-color" value="#d9322f" aria-label="Stamp wash colour">
+                    </div>
                   </div>
                   <label class="fld" data-keywords="stamp stroke weight">
                     <span class="lbl-row"><span>Stroke weight</span><output id="st-weight-val" for="st-weight">1.0×</output></span>
@@ -1821,7 +1902,14 @@
                 <label class="fld pv-vc-fld" hidden><span>Email</span><input type="text" id="pv-email" placeholder="Email"></label>
                 <label class="fld pv-vc-fld w" hidden><span>Website</span><input type="text" id="pv-website" placeholder="https://…"></label>
                 <label class="fld pv-vc-fld w" hidden><span>Address</span><input type="text" id="pv-address" placeholder="Street, City"></label>
-                <label class="fld pv-vc-fld w" hidden><span>QR code text / link</span><input type="text" id="pv-qrtext" placeholder="Auto (website / email / phone)"></label>
+                <label class="fld w" data-keywords="qr code link url nfc back front">
+                  <span id="pv-qr-label">QR code link (Back if backs on, else Front)</span>
+                  <div class="url-row">
+                    <input type="url" id="pv-qrtext" placeholder="https://… (music / ticket URL)">
+                    <button class="g sm" id="pv-qr-generate" type="button">Generate QR</button>
+                    <button class="g sm" id="pv-qr-clear" type="button" aria-label="Remove QR code from card" title="Remove QR code from card">&times;</button>
+                  </div>
+                </label>
               </div>
             </section>
 
@@ -2055,11 +2143,37 @@
                       <span class="lbl-row"><span>Scuff rotation</span><output id="pv-scuff-rot-val" for="pv-scuff-rot">0°</output></span>
                       <input type="range" id="pv-scuff-rot" min="-180" max="180" step="5" value="0">
                     </label>
-                    <div class="fld w full visual-fld" data-keywords="paper pattern wave halftone hatching crosshatch linen stripes grid chevron"><span>Paper pattern</span><select id="pv-paper-pattern" class="sr-only" tabindex="-1" aria-hidden="true" aria-label="Modal paper pattern"></select></div>
+                    <div class="fld w full visual-fld" data-keywords="paper pattern wave halftone hatching crosshatch linen stripes grid chevron vinyl notes hearts"><span>Paper pattern</span><select id="pv-paper-pattern" class="sr-only" tabindex="-1" aria-hidden="true" aria-label="Modal paper pattern"></select></div>
                     <label class="pv-slider-fld full" data-keywords="paper pattern opacity strength">
                       <span class="lbl-row"><span>Pattern strength</span><output id="pv-paper-pattern-opacity-val" for="pv-paper-pattern-opacity">24%</output></span>
                       <input type="range" id="pv-paper-pattern-opacity" min="0" max="100" step="2" value="24">
                     </label>
+                    <label class="pv-slider-fld full" data-keywords="paper pattern scale size">
+                      <span class="lbl-row"><span>Pattern scale</span><output id="pv-paper-pattern-scale-val" for="pv-paper-pattern-scale">100%</output></span>
+                      <input type="range" id="pv-paper-pattern-scale" min="50" max="250" step="5" value="100">
+                    </label>
+                    <label class="fld w full" data-keywords="paper pattern colour tint rainbow">
+                      <span>Pattern colour source</span>
+                      <select id="pv-paper-pattern-color-mode">
+                        <option value="">Same as sheet</option>
+                        <option value="auto">Auto contrast</option>
+                        <option value="accent">Card accent</option>
+                        <option value="rainbow">Rainbow</option>
+                        <option value="custom">Custom colour</option>
+                      </select>
+                    </label>
+                    <div class="fld w full" id="pv-paper-pattern-color-wrap" data-keywords="paper pattern colour swatch hex">
+                      <span>Pattern colour</span>
+                      <div class="wash-swatches" data-wash-target="pv-pattern"></div>
+                      <input type="color" id="pv-paper-pattern-color" value="#ff5a36" aria-label="Modal card paper pattern colour">
+                    </div>
+                    <div class="fld w full" id="pv-paper-pattern-seed-wrap" hidden data-keywords="paper pattern random seed vinyl notes">
+                      <span class="lbl-row"><span>Pattern seed</span><output id="pv-paper-pattern-seed-val">Shared #101</output></span>
+                      <div style="display:flex;gap:6px;">
+                        <button class="g sm" id="pv-paper-pattern-seed-btn" type="button" style="flex:1;">Randomise card</button>
+                        <button class="g sm" id="pv-paper-pattern-seed-reset" type="button" hidden>Use shared</button>
+                      </div>
+                    </div>
                   </div>
                   <button class="g sm" id="pv-wear-reset" type="button" hidden>Reset paper wear to sheet</button>
                 </div>
@@ -2229,23 +2343,24 @@
                     <option value="dotted">Dotted</option>
                   </select>
                 </label>
-                <div class="ctrl-grid full" id="pv-stamp-wash-controls" hidden>
+                <div class="ctrl-grid w full" id="pv-stamp-wash-controls" hidden>
                   <label class="pv-slider-fld" data-keywords="stamp wash level">
                     <span class="lbl-row"><span>Wash level</span><output id="pv-stamp-wash-level-val" for="pv-stamp-wash-level">14%</output></span>
                     <input type="range" id="pv-stamp-wash-level" min="5" max="100" step="1" value="14">
                   </label>
                   <label class="fld" data-keywords="stamp wash color alternate">
-                    <span>Wash colour</span>
+                    <span>Wash source</span>
                     <select id="pv-stamp-wash-mode">
                       <option value="">Same as sheet</option>
                       <option value="same">Match stamp ink</option>
-                      <option value="custom">Alternate colour</option>
+                      <option value="custom">Custom colour</option>
                     </select>
                   </label>
-                  <label class="fld full" id="pv-stamp-wash-color-wrap" hidden data-keywords="stamp wash custom hex">
-                    <span>Alternate wash colour</span>
-                    <input type="color" id="pv-stamp-wash-color" value="#d9322f" aria-label="Card alternate wash colour">
-                  </label>
+                  <div class="fld full" id="pv-stamp-wash-color-wrap" data-keywords="stamp wash custom hex">
+                    <span>Wash colour</span>
+                    <div class="wash-swatches" data-wash-target="pv"></div>
+                    <input type="color" id="pv-stamp-wash-color" value="#d9322f" aria-label="Card wash colour">
+                  </div>
                 </div>
                 <label class="fld" data-keywords="stamp inner frame">
                   <span>Inner frame</span>
@@ -2676,11 +2791,34 @@
                 <h3 class="pv-section-title">Paper Surface Pattern</h3>
               </div>
               <div class="pv-ed-grid">
-                <div class="fld w full visual-fld" data-keywords="back paper pattern wave halftone"><span>Pattern</span><select id="card-back-paper-pattern" class="sr-only" tabindex="-1" aria-hidden="true" aria-label="Card back paper pattern"></select></div>
+                <div class="fld w full visual-fld" data-keywords="back paper pattern wave halftone vinyl notes hearts"><span>Pattern</span><select id="card-back-paper-pattern" class="sr-only" tabindex="-1" aria-hidden="true" aria-label="Card back paper pattern"></select></div>
                 <label class="pv-slider-fld full">
                   <span class="lbl-row"><span>Pattern strength</span><output id="card-back-paper-opacity-val">24%</output></span>
                   <input type="range" id="card-back-paper-opacity" min="0" max="100" step="2" value="24">
                 </label>
+                <label class="pv-slider-fld full">
+                  <span class="lbl-row"><span>Pattern scale</span><output id="card-back-paper-scale-val">100%</output></span>
+                  <input type="range" id="card-back-paper-scale" min="50" max="250" step="5" value="100">
+                </label>
+                <label class="fld w full">
+                  <span>Pattern colour source</span>
+                  <select id="card-back-paper-color-mode">
+                    <option value="">Same as sheet front</option>
+                    <option value="auto">Auto contrast</option>
+                    <option value="accent">Card accent</option>
+                    <option value="rainbow">Rainbow</option>
+                    <option value="custom">Custom colour</option>
+                  </select>
+                </label>
+                <div class="fld w full" id="card-back-paper-color-wrap">
+                  <span>Pattern colour</span>
+                  <div class="wash-swatches" data-wash-target="back-pattern"></div>
+                  <input type="color" id="card-back-paper-color" value="#ff5a36" aria-label="Card back pattern colour">
+                </div>
+                <div class="fld w full" id="card-back-paper-seed-wrap" hidden>
+                  <span class="lbl-row"><span>Back pattern seed</span><output id="card-back-paper-seed-val">#202</output></span>
+                  <button class="g sm full" id="card-back-paper-seed-btn" type="button">Randomise back pattern</button>
+                </div>
               </div>
             </section>
           </div>
@@ -2767,22 +2905,23 @@
                     <option value="solid">Solid badge</option>
                   </select>
                 </label>
-                <div class="ctrl-grid full" id="card-back-stamp-wash-wrap" hidden>
+                <div class="ctrl-grid w full" id="card-back-stamp-wash-wrap" hidden>
                   <label class="pv-slider-fld">
                     <span class="lbl-row"><span>Wash level</span><output id="card-back-stamp-wash-level-val" for="card-back-stamp-wash-level">14%</output></span>
                     <input type="range" id="card-back-stamp-wash-level" min="5" max="100" step="1" value="14">
                   </label>
                   <label class="fld">
-                    <span>Wash colour</span>
+                    <span>Wash source</span>
                     <select id="card-back-stamp-wash-mode">
                       <option value="same">Match stamp ink</option>
-                      <option value="custom">Alternate colour</option>
+                      <option value="custom">Custom colour</option>
                     </select>
                   </label>
-                  <label class="fld w full" id="card-back-stamp-wash-color-wrap" hidden>
-                    <span>Alternate wash colour</span>
-                    <input type="color" id="card-back-stamp-wash-color" value="#d9322f" aria-label="Card back alternate wash colour">
-                  </label>
+                  <div class="fld w full" id="card-back-stamp-wash-color-wrap">
+                    <span>Wash colour</span>
+                    <div class="wash-swatches" data-wash-target="card-back"></div>
+                    <input type="color" id="card-back-stamp-wash-color" value="#d9322f" aria-label="Card back wash colour">
+                  </div>
                 </div>
                 <label class="pv-slider-fld">
                   <span class="lbl-row"><span>Stamp wash / wear</span><output id="card-back-stamp-wear-val">0%</output></span>

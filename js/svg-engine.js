@@ -7,7 +7,7 @@ import { SKINDS, STAMPS, renderStampMarkup, resolveStampStyle, resolveStampTrans
 import { renderQrSvgMarkup } from "./qr.mjs?v=phase12c-fix3";
 import { SIZES, isVisitingSize } from "./card-sizes.mjs?v=phase12c-fix3";
 import { renderGradientDefinition, renderGradientWaveOverlay } from "./gradient-renderer.mjs?v=phase12c-fix3";
-import { PAPER_PATTERNS, renderPaperPatternMarkup } from "./paper-patterns.mjs?v=phase12c-fix3";
+import { PAPER_PATTERNS, isIntermittentPattern, renderIntermittentPatternMarkup, renderPaperPatternMarkup, renderRainbowGradientDef } from "./paper-patterns.mjs?v=phase12c-fix3";
 
 export { SKINDS, STAMPS };
 export { SIZES, isVisitingSize };
@@ -16,28 +16,79 @@ export { PAPER_PATTERNS };
 export const CW = 170;
 const VALID_PAPER_PATTERNS = new Set(PAPER_PATTERNS.map(p => p.id));
 
-export function renderPaperPatternSwatchSvg(patternId, theme = {}, scope = "sw") {
+export function renderPaperPatternSwatchSvg(patternId, theme = {}, scope = "sw", explicitColor = "") {
   const bg = theme.bg || "#f2eadb";
   const isDark = lum(bg) < 0.45;
-  const strokeCol = isDark ? "#ffffff" : "#261b12";
+  const isRainbow = String(explicitColor || "").trim().toLowerCase() === "rainbow";
   const pid = `pp-${scope}-${patternId}-${isDark ? "d" : "l"}`;
+  const rbId = `${pid}-rb`;
+  const rbDef = isRainbow ? renderRainbowGradientDef(rbId, 48, 34, 0, 0) : "";
+  const strokeCol = isRainbow
+    ? `url(#${rbId})`
+    : (HEX6_RE.test(String(explicitColor || "").trim())
+      ? String(explicitColor).trim().toLowerCase()
+      : (isDark ? "#ffffff" : "#261b12"));
   if (patternId === "none" || !VALID_PAPER_PATTERNS.has(patternId)) {
-    return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true"><rect width="48" height="34" rx="3" fill="${bg}"/><path d="M12 25L36 9" stroke="${strokeCol}" stroke-opacity=".45" stroke-width="1.4" stroke-dasharray="3 2.5"/></svg>`;
+    return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true">${rbDef ? `<defs>${rbDef}</defs>` : ""}<rect width="48" height="34" rx="3" fill="${bg}"/><path d="M12 25L36 9" stroke="${strokeCol}" stroke-opacity=".45" stroke-width="1.4" stroke-dasharray="3 2.5"/></svg>`;
   }
-  const def = renderPaperPatternMarkup(patternId, pid, strokeCol, 1.5);
+  if (isIntermittentPattern(patternId)) {
+    const scatter = renderIntermittentPatternMarkup(patternId, { width: 48, height: 34, strokeColor: strokeCol, strokeScale: 1.35, rainbow: isRainbow, swatch: true });
+    return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true"><rect width="48" height="34" rx="3" fill="${bg}"/><g opacity=".65">${scatter}</g></svg>`;
+  }
+  const def = `${rbDef}${renderPaperPatternMarkup(patternId, pid, strokeCol, 1.5, 1)}`;
   return `<svg viewBox="0 0 48 34" width="60" height="42" aria-hidden="true"><defs>${def}</defs><rect width="48" height="34" rx="3" fill="${bg}"/><rect width="48" height="34" rx="3" fill="url(#${pid})" opacity=".65"/></svg>`;
 }
 
-function renderPaperPatternBg({ uid, CW, CH, bl = 0, bgHex = "#f2eadb", paperPattern = "none", paperPatternOpacity = 24 }) {
+export function resolvePatternStrokeColor({ mode = "auto", customColor = "", bgHex = "#f2eadb", accent = "" }) {
+  if (mode === "rainbow") return "rainbow";
+  if (mode === "custom" && HEX6_RE.test(String(customColor || "").trim())) {
+    return String(customColor).trim().toLowerCase();
+  }
+  if (mode === "accent" && HEX6_RE.test(String(accent || "").trim())) {
+    return String(accent).trim().toLowerCase();
+  }
+  return lum(bgHex) < 0.45 ? "#ffffff" : "#261b12";
+}
+
+function renderPaperPatternBg({
+  uid, CW, CH, bl = 0, bgHex = "#f2eadb",
+  paperPattern = "none", paperPatternOpacity = 24, paperPatternScale = 100,
+  paperPatternColorMode = "auto", paperPatternColor = "", accent = "",
+  paperPatternSeed = 101
+}) {
   const pat = VALID_PAPER_PATTERNS.has(paperPattern) ? paperPattern : "none";
   const patOp = Math.max(0, Math.min(100, Number(paperPatternOpacity ?? 24) || 0));
   if (pat === "none" || patOp <= 0) return { def: "", overlay: "" };
-  const dkp = lum(bgHex) < 0.45;
-  const patCol = dkp ? "#ffffff" : "#261b12";
+  const patScale = Math.max(0.5, Math.min(2.5, (Number(paperPatternScale) || 100) / 100));
+  const isRainbow = paperPatternColorMode === "rainbow";
+  const patCol = isRainbow
+    ? "#ff5a36"
+    : resolvePatternStrokeColor({ mode: paperPatternColorMode, customColor: paperPatternColor, bgHex, accent });
   const bx = -bl, by = -bl, bw = CW + 2 * bl, bh = CH + 2 * bl;
+  const opStr = (patOp / 100 * 0.42).toFixed(2);
+  if (isIntermittentPattern(pat)) {
+    const scattered = renderIntermittentPatternMarkup(pat, {
+      xOffset: bx,
+      yOffset: by,
+      width: bw,
+      height: bh,
+      strokeColor: patCol,
+      strokeScale: 1,
+      patternScale: patScale,
+      seed: paperPatternSeed,
+      rainbow: isRainbow
+    });
+    return {
+      def: "",
+      overlay: `<g opacity="${opStr}" pointer-events="none">${scattered}</g>`
+    };
+  }
+  const rbId = `pprb${uid}`;
+  const rbDef = isRainbow ? renderRainbowGradientDef(rbId, bw, bh, bx, by) : "";
+  const tiledStroke = isRainbow ? `url(#${rbId})` : patCol;
   return {
-    def: renderPaperPatternMarkup(pat, `ppat${uid}`, patCol),
-    overlay: `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="url(#ppat${uid})" opacity="${(patOp / 100 * 0.42).toFixed(2)}" pointer-events="none"/>`
+    def: `${rbDef}${renderPaperPatternMarkup(pat, `ppat${uid}`, tiledStroke, 1, patScale)}`,
+    overlay: `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="url(#ppat${uid})" opacity="${opStr}" pointer-events="none"/>`
   };
 }
 
@@ -441,6 +492,16 @@ export function resolveCardRenderOptions(c0 = {}, cfg = {}) {
       : (cfg.scuffRotation !== undefined && cfg.scuffRotation !== "" && Number.isFinite(Number(cfg.scuffRotation)) ? Number(cfg.scuffRotation) : null),
     paperPattern: VALID_PAPER_PATTERNS.has(c0.paperPattern) ? c0.paperPattern : (VALID_PAPER_PATTERNS.has(cfg.paperPattern) ? cfg.paperPattern : "none"),
     paperPatternOpacity: c0.paperPatternOpacity ?? cfg.paperPatternOpacity ?? 24,
+    paperPatternScale: Math.max(50, Math.min(250, Number(c0.paperPatternScale ?? cfg.paperPatternScale ?? 100) || 100)),
+    paperPatternColorMode: ["auto", "accent", "custom", "rainbow"].includes(c0.paperPatternColorMode)
+      ? c0.paperPatternColorMode
+      : (["auto", "accent", "custom", "rainbow"].includes(cfg.paperPatternColorMode) ? cfg.paperPatternColorMode : "auto"),
+    paperPatternColor: HEX6_RE.test(String(c0.paperPatternColor || "").trim())
+      ? String(c0.paperPatternColor).trim().toLowerCase()
+      : (HEX6_RE.test(String(cfg.paperPatternColor || "").trim()) ? String(cfg.paperPatternColor).trim().toLowerCase() : "#ff5a36"),
+    paperPatternSeed: (Number.isFinite(Number(c0.paperPatternSeed)) && Number(c0.paperPatternSeed) > 0)
+      ? Math.round(Number(c0.paperPatternSeed))
+      : ((Number.isFinite(Number(cfg.paperPatternSeed)) && Number(cfg.paperPatternSeed) > 0) ? Math.round(Number(cfg.paperPatternSeed)) : 101),
     cornerHardware: normalizeCornerHardware(c0.cornerHardware || cfg.cornerHardware || "none", "none")
   };
 }
@@ -500,6 +561,13 @@ function cropMarksSvg({ CW, CH, bl, isVisiting = false, MX = 24, MY = 24 }) {
  * @param {Number} i - Card index
  * @param {Object} cfg - Global rendering settings & layout
  */
+export function resolveCardQrPlacement(c0 = {}, cfg = {}) {
+  const qrText = String(c0?.qrText || "").trim();
+  if (!qrText) return { qrText: "", side: "none" };
+  const hasBacks = cfg.qrBackAllowed !== undefined ? Boolean(cfg.qrBackAllowed) : Boolean(cfg.cardBack);
+  return { qrText, side: hasBacks ? "back" : "front" };
+}
+
 export function renderCard(c0, i, cfg) {
   const { K = 1, CH = 239, COLS = 3, PER = 9, GX = 22, GY = 20, MX = 0, MY = 0, CWp = 170, CHp = 239, isVisiting = false, orientation = "landscape" } = cfg.lay || {};
   const c = {
@@ -667,7 +735,12 @@ export function renderCard(c0, i, cfg) {
     bl,
     bgHex: T.bg,
     paperPattern: resolved.paperPattern,
-    paperPatternOpacity: resolved.paperPatternOpacity
+    paperPatternOpacity: resolved.paperPatternOpacity,
+    paperPatternScale: resolved.paperPatternScale,
+    paperPatternColorMode: resolved.paperPatternColorMode,
+    paperPatternColor: resolved.paperPatternColor,
+    accent: A,
+    paperPatternSeed: resolved.paperPatternSeed
   });
   const tex = renderPaperSurfaceFx({
     uid: i,
@@ -681,7 +754,9 @@ export function renderCard(c0, i, cfg) {
     seedBase: i + 5
   });
 
-  let nfc = cardNfc
+  const qrPlan = isVisiting ? { qrText: "", side: "none" } : resolveCardQrPlacement(c0, cfg);
+  const showFrontQr = qrPlan.side === "front";
+  let nfc = (cardNfc && !showFrontQr)
     ? renderNfcBadge({
         CW,
         D,
@@ -889,6 +964,13 @@ export function renderCard(c0, i, cfg) {
   }
 
   const isMinimal = cfg.minimalLayout === true || Boolean(T.min);
+  const frontQrSize = isPolaroid ? 22 : 23;
+  const frontQrX = Number((CW - (isPolaroid ? 12 : 14) - frontQrSize).toFixed(2));
+  const frontQrY = Number((CH - (isPolaroid ? 10 : 11) - frontQrSize).toFixed(2));
+  const frontQrMarkup = showFrontQr
+    ? `<g class="card-qr card-qr-front">${renderQrSvgMarkup(qrPlan.qrText, { x: frontQrX, y: frontQrY, size: frontQrSize, fg: "#111111", bg: "#ffffff", radius: 1.5 })}<rect x="${frontQrX.toFixed(1)}" y="${frontQrY.toFixed(1)}" width="${frontQrSize.toFixed(1)}" height="${frontQrSize.toFixed(1)}" rx="1.5" fill="none" stroke="${T.frame}" stroke-opacity=".28" stroke-width=".45"/></g>`
+    : "";
+
   if (isMinimal) {
     const useCustomMinimalBorder = resolvedBorder.style !== 0 || hasBorderOverrides(resolvedBorder);
     const minimalBorderDefs = useCustomMinimalBorder ? borderDefs : "";
@@ -899,15 +981,16 @@ export function renderCard(c0, i, cfg) {
       ? titleLines.map((line, lineIndex) => `<text x="${tx}" y="${(185 + lineIndex * 12 + D).toFixed(1)}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}">${esc(line)}</text>`).join("")
       : `<text x="${tx}" y="${187 + D}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}">${esc(titleLines[0])}</text>`;
     const minimalSubY = titleLayoutResult.wrapped ? 210 + D : 200 + D;
+    const minSubMaxW = showFrontQr ? (tcn ? 88 : 104) : (tcn ? 120 : 136);
     const minSubLayout = isAlbum
-      ? subtitleLayout(gl, 5.4 * subScale, tcn ? 120 : 136, sf.k || 0.64)
-      : separateSubtitleLinesLayout(c.genre, c.loc, 5.4 * subScale, tcn ? 120 : 136, sf.k || 0.64);
+      ? subtitleLayout(gl, 5.4 * subScale, minSubMaxW, sf.k || 0.64)
+      : separateSubtitleLinesLayout(c.genre, c.loc, 5.4 * subScale, minSubMaxW, sf.k || 0.64);
     const minimalSubMarkup = minSubLayout.wrapped
       ? minSubLayout.lines.map((line, li) => `<text x="${tx}" y="${(minimalSubY + li * 7.5).toFixed(1)}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${minSubLayout.size.toFixed(1)}" font-weight="${sf.w || 500}" letter-spacing=".3">${esc(line)}</text>`).join("")
       : `<text x="${tx}" y="${minimalSubY}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${minSubLayout.size.toFixed(1)}" font-weight="${sf.w || 500}" letter-spacing=".3">${esc(minSubLayout.lines[0])}</text>`;
     const minimalAccentLine = `<path d="M${tcn ? CW / 2 - 10 : 17} ${169 + D}h20" stroke="${ink}" stroke-opacity=".28" stroke-width=".6" fill="none"/>`;
     const minimalCornerHw = c0.cornerHardware ? renderCornerHardware({ style: c0.cornerHardware, index: i, CW, CH, accent: A, theme: T }) : "";
-    return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${minimalBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${minimalBorderMarkup}${minimalCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}${minimalAccentLine}${minimalTitleMarkup}${minimalSubMarkup}<text x="${tx}" y="${CH - 14}"${ta} fill="${mute}" font-size="5" font-weight="500" letter-spacing=".6" ${FT}>${esc(c.year)}</text>${nfc}${tex}${drag}${mk}</g>`;
+    return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${minimalBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${minimalBorderMarkup}${minimalCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}${minimalAccentLine}${minimalTitleMarkup}${minimalSubMarkup}<text x="${tx}" y="${CH - 14}"${ta} fill="${mute}" font-size="5" font-weight="500" letter-spacing=".6" ${FT}>${esc(c.year)}</text>${nfc}${tex}${frontQrMarkup}${drag}${mk}</g>`;
   }
 
   if (isPolaroid) {
@@ -931,7 +1014,7 @@ export function renderCard(c0, i, cfg) {
       : (c0.year === "" ? "" : String(c.year));
     const yearMarkup = polaroidBottomText ? `<text x="${CW / 2}" y="${yearY}" text-anchor="middle" fill="${mute}" opacity=".85" font-family="${sf.f || tf.f}" font-weight="${sf.w || tf.w}" font-size="${((tf.ys || 8) * subScale).toFixed(1)}" letter-spacing="1.2">${esc(polaroidBottomText)}</text>` : "";
     const polaroidCornerHw = c0.cornerHardware ? renderCornerHardware({ style: c0.cornerHardware, index: i, CW, CH, accent: A, theme: T }) : "";
-    return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${polaroidBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${polaroidBorderMarkup}${polaroidCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="none" stroke="${T.frame}" stroke-width=".7"/><path d="M${PX + 0.5} ${PB - 0.5}V${PY + 0.5}H${PX + PS - 0.5}" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1.1"/>${polaroidTitleMarkup}${yearMarkup}${nfc}${tex}${drag}${mk}</g>`;
+    return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${polaroidBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${polaroidBorderMarkup}${polaroidCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="none" stroke="${T.frame}" stroke-width=".7"/><path d="M${PX + 0.5} ${PB - 0.5}V${PY + 0.5}H${PX + PS - 0.5}" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1.1"/>${polaroidTitleMarkup}${yearMarkup}${nfc}${tex}${frontQrMarkup}${drag}${mk}</g>`;
   }
 
   const subLayout = isAlbum
@@ -959,7 +1042,7 @@ export function renderCard(c0, i, cfg) {
    <text x="${CW - 17}" y="175.2" text-anchor="end" fill="${A}" font-size="5.2" font-weight="800" letter-spacing=".5" ${FT}>${U(passLabel)}</text>
    ${titleMarkup}
    ${subMarkup}
-   </g>${nfc}${tex}${stamp}${extraStampsMarkup}${drag}${mk}${stampUi}</g>`;
+   </g>${nfc}${tex}${frontQrMarkup}${stamp}${extraStampsMarkup}${drag}${mk}${stampUi}</g>`;
 }
 
 /**
@@ -1087,6 +1170,17 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   const backPatOp = (cfg.cardBackPaperPattern && cfg.cardBackPaperPattern !== "none" && cfg.cardBackPaperPatternOpacity !== undefined && cfg.cardBackPaperPatternOpacity !== null)
     ? cfg.cardBackPaperPatternOpacity
     : resolved.paperPatternOpacity;
+  const backPatScale = (cfg.cardBackPaperPatternScale !== undefined && cfg.cardBackPaperPatternScale !== "" && (Number(cfg.cardBackPaperPatternScale) !== 100 || (cfg.cardBackPaperPattern && cfg.cardBackPaperPattern !== "none")))
+    ? Math.max(50, Math.min(250, Number(cfg.cardBackPaperPatternScale) || 100))
+    : resolved.paperPatternScale;
+  const hasOwnBackSeed = Number.isFinite(Number(cfg.cardBackPaperPatternSeed)) && Number(cfg.cardBackPaperPatternSeed) > 0;
+  const backPatSeed = hasOwnBackSeed ? Math.round(Number(cfg.cardBackPaperPatternSeed)) : resolved.paperPatternSeed;
+  const backPatColorMode = ["auto", "accent", "custom", "rainbow"].includes(cfg.cardBackPaperPatternColorMode)
+    ? cfg.cardBackPaperPatternColorMode
+    : resolved.paperPatternColorMode;
+  const backPatColor = HEX6_RE.test(String(cfg.cardBackPaperPatternColor || "").trim())
+    ? String(cfg.cardBackPaperPatternColor).trim().toLowerCase()
+    : resolved.paperPatternColor;
   const backPaperPat = renderPaperPatternBg({
     uid,
     CW,
@@ -1094,7 +1188,12 @@ export function renderCardBack(slotIndex, cfg, card = null) {
     bl,
     bgHex: effectivePaperHex,
     paperPattern: backPat,
-    paperPatternOpacity: backPatOp
+    paperPatternOpacity: backPatOp,
+    paperPatternScale: backPatScale,
+    paperPatternColorMode: backPatColorMode,
+    paperPatternColor: backPatColor,
+    accent: cardAccent,
+    paperPatternSeed: backPatSeed
   });
   const tex = renderPaperSurfaceFx({
     uid,
@@ -1138,6 +1237,9 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   const stampWearFilterDef = stampWear > 0
     ? `<filter id="${stampWearFilterId}" x="-12%" y="-12%" width="124%" height="124%"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="42" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="${(stampWear / 100 * 1.4).toFixed(2)}"/></filter>`
     : "";
+  const qrPlan = isVisiting ? { qrText: "", side: "none" } : resolveCardQrPlacement(card || {}, cfg);
+  const showBackQr = qrPlan.side === "back";
+  const stampPy = (showBackQr && sk !== "none") ? Number((CH * 0.40).toFixed(1)) : CH / 2;
   const centerStamp = sk === "none"
     ? ""
     : renderStampMarkup({
@@ -1146,7 +1248,7 @@ export function renderCardBack(slotIndex, cfg, card = null) {
         year: backStampYear,
         scale: centerScale,
         px: CW / 2,
-        py: CH / 2,
+        py: stampPy,
         rotation: stampRot,
         color: backStampColor,
         wear: stampWear,
@@ -1156,6 +1258,13 @@ export function renderCardBack(slotIndex, cfg, card = null) {
         themeBg: effectivePaperHex
       });
 
+  const backQrSize = Math.max(30, Math.min(40, Math.round(Math.min(CW, CH) * 0.225)));
+  const backQrX = Number(((CW - backQrSize) / 2).toFixed(2));
+  const backQrY = Number((CH - 15 - backQrSize).toFixed(2));
+  const backQrMarkup = showBackQr
+    ? `<g class="card-qr card-qr-back">${renderQrSvgMarkup(qrPlan.qrText, { x: backQrX, y: backQrY, size: backQrSize, fg: "#111111", bg: "#ffffff", radius: 1.5, quiet: 3 })}<rect x="${backQrX.toFixed(1)}" y="${backQrY.toFixed(1)}" width="${backQrSize.toFixed(1)}" height="${backQrSize.toFixed(1)}" rx="1.5" fill="none" stroke="${T.frame}" stroke-opacity=".28" stroke-width=".5"/></g>`
+    : "";
+
   const mk = (cfg.cropMarks && !cfg.one)
     ? cropMarksSvg({ CW, CH, bl, isVisiting, MX, MY })
     : "";
@@ -1163,7 +1272,7 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   return `<g class="card-back" data-bi="${slotIndex}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})">
    <defs>${gradDef}${backPaperPat.def}${borderDefs}${stampWearFilterDef}<clipPath id="ck${uid}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs>
    <g clip-path="url(#ck${uid})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${backPaperPat.overlay}</g>
-   ${borderRendered.markup}${centerStamp}${tex}${mk}</g>`;
+   ${borderRendered.markup}${centerStamp}${tex}${backQrMarkup}${mk}</g>`;
 }
 
 export function regMarksSvg(W, H, enabled) {
