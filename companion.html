@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0f0e0d">
 <title>Card Binder Companion — Ticket Card Studio</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12c-fix3">
@@ -147,6 +147,9 @@
               <option value="title-desc">Title: Z–A</option>
               <option value="type">Card Type</option>
             </select>
+            <button class="mc-btn mc-btn-accent" type="button" id="mc-grid-new-btn" title="Add a new blank card to this deck">
+              <span data-icon="plus"></span><span>New</span>
+            </button>
             <button class="mc-btn" type="button" id="mc-select-mode-btn" aria-pressed="false" title="Toggle multi-card selection mode">Select</button>
           </div>
         </div>
@@ -191,6 +194,9 @@
             <span data-icon="cards"></span><span>Paste Style</span>
           </button>
           <span class="mc-strip-sep" aria-hidden="true"></span>
+          <button class="mc-chip-btn" type="button" id="mc-new-card-btn" title="Create a new blank card">
+            <span data-icon="plus"></span><span>New Card</span>
+          </button>
           <button class="mc-chip-btn" type="button" id="mc-dup-card-btn" title="Duplicate active card">
             <span data-icon="duplicate"></span><span>Duplicate</span>
           </button>
@@ -737,14 +743,6 @@
                 <option value="nfc">NFC Text Only</option>
               </select>
             </label>
-            <label class="mc-fld mc-span-2" title="Target streaming URL or custom link to open or write to an NTAG213 card">
-              <span>NFC / Streaming Link (NTAG213 URI)</span>
-              <input type="url" id="mc-in-nfc-url" placeholder="https://music.youtube.com/… (auto-fills if blank)">
-            </label>
-            <div class="mc-nfc-action-row mc-span-2">
-              <button class="mc-btn" type="button" id="mc-nfc-open-btn" title="Open this card's streaming/NFC URL">Open Link</button>
-              <button class="mc-btn mc-btn-accent" type="button" id="mc-nfc-write-btn" title="Write this URL onto a physical NTAG213 NFC card on Android">Write NTAG213 NFC</button>
-            </div>
             <label class="mc-fld mc-span-2" title="Physical card cut dimensions for deck preview, print, and export">
               <span>Card Size Format</span>
               <select id="mc-in-card-size">
@@ -818,18 +816,6 @@
       </button>
     </div>
     <div class="mc-library-list" id="mc-library-list"></div>
-  </div>
-</div>
-
-<!-- NFC Tag Writer Modal (Feature 7) -->
-<div class="mc-modal-backdrop" id="mc-nfc-modal" role="dialog" aria-modal="true" aria-labelledby="mc-nfc-modal-title" hidden>
-  <div class="mc-modal-card">
-    <h3 id="mc-nfc-modal-title">Ready to Write NTAG213</h3>
-    <p id="mc-nfc-modal-msg">Hold your blank or rewritable NTAG213 NFC card against the back of your phone…</p>
-    <div class="mc-nfc-target-preview" id="mc-nfc-target-preview"></div>
-    <div class="mc-modal-actions">
-      <button class="mc-btn" type="button" id="mc-nfc-modal-cancel">Cancel</button>
-    </div>
   </div>
 </div>
 
