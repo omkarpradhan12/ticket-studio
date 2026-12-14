@@ -1,19 +1,27 @@
 /* Card Binder Companion — Studio & Binder UI */
 
+html,
 .mc-page {
+  width: 100%;
+  max-width: 100%;
   min-height: 100dvh;
   background: #0b0b0d;
   color: var(--ink);
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow: hidden;
+  overflow-x: hidden;
   user-select: none;
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
 .mc-shell {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 100%;
   height: 100dvh;
+  overflow-x: hidden;
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -1544,19 +1552,73 @@
   }
 }
 
+@media (max-width: 680px) {
+  .mc-topbar {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .mc-top-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .mc-top-actions {
+    order: 1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .mc-top-actions .mc-theme-toggle {
+    flex: 0 0 34px;
+    width: 34px;
+    min-width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .mc-top-actions .mc-theme-toggle .theme-toggle-label {
+    display: none;
+  }
+
+  .mc-top-actions > button:not(.mc-theme-toggle) {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 6px;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mc-view-switch {
+    order: 2;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+  }
+
+  .mc-view-tab {
+    padding: 5px 4px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+}
+
 @media (max-width: 520px) {
   .mc-stage {
-    padding: 8px 10px 10px;
+    padding: 8px 8px 10px;
+    overflow: hidden;
   }
 
   .mc-app-name,
   .mc-sep {
     display: none;
-  }
-
-  .mc-view-tab {
-    padding: 5px 8px;
-    font-size: 11px;
   }
 
   .mc-btn {
@@ -1567,17 +1629,28 @@
   }
 
   .mc-nav-overlay {
-    gap: 4px;
+    width: 100%;
+    max-width: 100%;
+    gap: 2px;
   }
 
   .mc-nav-arrow {
-    width: 34px;
-    height: 34px;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
     font-size: 18px;
   }
 
   .mc-cf-slide {
-    width: min(78%, 276px);
+    width: min(72%, 248px);
+  }
+
+  .mc-collection-bar,
+  .mc-bulk-bar,
+  .mc-binder-bar {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .mc-collection-grid {
@@ -1601,8 +1674,18 @@
     font-size: 11px;
   }
 
+  .mc-stage-footer {
+    width: 100%;
+    max-width: 100%;
+    gap: 6px;
+    padding-top: 4px;
+  }
+
   .mc-quick-strip {
+    width: 100%;
+    max-width: 100%;
     gap: 4px;
+    justify-content: center;
   }
 
   .mc-strip-sep {
@@ -1618,13 +1701,16 @@
 
   .mc-dock {
     width: 100%;
-    gap: 5px;
+    max-width: 100%;
+    gap: 4px;
     padding: 4px;
   }
 
   .mc-dock .mc-btn {
-    padding: 0 9px;
-    font-size: 11.5px;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 7px;
+    font-size: 11px;
     gap: 4px;
   }
 
@@ -2646,31 +2732,6 @@
 
 :root[data-ui-theme="light"] .mc-library-row {
   background: var(--surface-2);
-  border-color: var(--line);
-  color: var(--ink);
-}
-
-/* NFC Action Row & Writer Modal (Feature 7) */
-.mc-nfc-action-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.mc-nfc-target-preview {
-  margin-top: 8px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--ink-secondary);
-  font-size: 11px;
-  font-family: ui-monospace, Consolas, monospace;
-  word-break: break-all;
-}
-
-:root[data-ui-theme="light"] .mc-nfc-target-preview {
-  background: var(--surface-1);
   border-color: var(--line);
   color: var(--ink);
 }

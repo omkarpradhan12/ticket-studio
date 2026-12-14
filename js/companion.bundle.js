@@ -4317,21 +4317,6 @@
     }
     return extras;
   }
-  function resolveCardNfcUrl(card = {}, settings = {}) {
-    const candidates = [card?.nfcUrl, card?.qrText, card?.website];
-    for (const raw of candidates) {
-      const clean = String(raw || "").trim();
-      if (/^https?:\/\//i.test(clean)) return clean;
-    }
-    const title = String(card?.title || card?.name || "").trim();
-    if (!title) return "";
-    const queryText = [title, card?.genre, card?.loc].filter(Boolean).slice(0, 2).join(" ");
-    const encoded = encodeURIComponent(queryText || title);
-    const style = String(card?.nfcStyle || settings?.nfcStyle || "ytmusic").toLowerCase();
-    if (style === "spotify") return `https://open.spotify.com/search/${encoded}`;
-    if (style === "applemusic") return `https://music.apple.com/search?term=${encoded}`;
-    return `https://music.youtube.com/search?q=${encoded}`;
-  }
   function hexToHslComponents(raw) {
     const clean = normalizeHex(raw, "");
     const rgb = hexToRgb(clean);
@@ -6282,11 +6267,6 @@
     $("mc-in-cardback").checked = Boolean(settings.cardBack);
     $("mc-in-nfc").checked = card.nfc !== void 0 ? Boolean(card.nfc) : Boolean(settings.nfc);
     $("mc-in-nfc-style").value = card.nfcStyle || settings.nfcStyle || "ytmusic";
-    if ($("mc-in-nfc-url")) {
-      $("mc-in-nfc-url").value = card.nfcUrl || "";
-      const resolved = resolveCardNfcUrl(card, settings);
-      if (resolved) $("mc-in-nfc-url").placeholder = resolved;
-    }
     $("mc-in-card-size").value = settings.cardSize || "ticket";
     $("mc-in-bleed").checked = Boolean(state.includeBleed);
     $("mc-in-punch").checked = card.punchHole !== void 0 ? Boolean(card.punchHole) : Boolean(settings.punchHole);
@@ -6871,10 +6851,6 @@ ${doc.svg}`], { type: "image/svg+xml" });
       if (e.key === "Escape") {
         if (activeConfirmResolver) {
           resolveConfirmModal(false);
-          return;
-        }
-        if ($("mc-nfc-modal") && !$("mc-nfc-modal").hidden) {
-          $("mc-nfc-modal-cancel")?.click();
           return;
         }
         if ($("mc-library-modal") && !$("mc-library-modal").hidden) {
@@ -7634,89 +7610,6 @@ ${doc.svg}`], { type: "image/svg+xml" });
     });
     bindChange("mc-in-nfc-style", (c, el) => {
       c.nfcStyle = el.value;
-    });
-    $("mc-in-nfc-url")?.addEventListener("input", (e) => {
-      const { card } = getActiveCard();
-      if (!card) return;
-      const val = String(e.target.value || "").trim();
-      if (val) card.nfcUrl = val;
-      else delete card.nfcUrl;
-      commitEdit("Change card NFC link", "card:nfcUrl");
-    });
-    $("mc-nfc-open-btn")?.addEventListener("click", () => {
-      const { card } = getActiveCard();
-      const url = resolveCardNfcUrl(card, state.project.settings);
-      if (!url) {
-        setStatus("Enter a song/band title or NFC URL first.");
-        return;
-      }
-      window.open(url, "_blank", "noopener,noreferrer");
-    });
-    const closeNfcWriteModal = async (cancelPlugin = false) => {
-      const modal = $("mc-nfc-modal");
-      if (modal) modal.hidden = true;
-      if (cancelPlugin) {
-        try {
-          await window.Capacitor?.Plugins?.NfcWriter?.cancelWrite?.();
-        } catch {
-        }
-      }
-    };
-    $("mc-nfc-modal-cancel")?.addEventListener("click", () => closeNfcWriteModal(true));
-    $("mc-nfc-modal")?.addEventListener("click", (e) => {
-      if (e.target === $("mc-nfc-modal")) closeNfcWriteModal(true);
-    });
-    $("mc-nfc-write-btn")?.addEventListener("click", async () => {
-      const { card } = getActiveCard();
-      const url = resolveCardNfcUrl(card, state.project.settings);
-      if (!url) {
-        showAlertBanner("Enter a card title or paste a valid https:// URL before writing NFC.", "warn");
-        return;
-      }
-      const nfcWriter = window.Capacitor?.Plugins?.NfcWriter;
-      if (nfcWriter && isNativeCapacitor()) {
-        const modal = $("mc-nfc-modal");
-        if ($("mc-nfc-target-preview")) $("mc-nfc-target-preview").textContent = url;
-        if ($("mc-nfc-modal-msg")) {
-          $("mc-nfc-modal-msg").textContent = "Hold your blank or rewritable NTAG213 NFC card against the back of your phone…";
-        }
-        if (modal) modal.hidden = false;
-        setStatus("Waiting for NTAG213 card tap…");
-        try {
-          await nfcWriter.writeUri({ url });
-          if (modal) modal.hidden = true;
-          setStatus(`Written to NTAG213 tag: ${url}`);
-          showAlertBanner(`NFC tag programmed successfully (${url}).`, "info", 5e3);
-        } catch (err) {
-          if (modal) modal.hidden = true;
-          const msg = err?.message || String(err || "NFC write cancelled or failed.");
-          if (!/cancel/i.test(msg)) {
-            showAlertBanner(`NFC Write failed: ${msg}`, "error");
-          }
-          setStatus(msg);
-        }
-        return;
-      }
-      if (typeof window !== "undefined" && "NDEFReader" in window) {
-        try {
-          const ndef = new window.NDEFReader();
-          setStatus("Tap an NTAG213 card to your device…");
-          await ndef.write({ records: [{ recordType: "url", data: url }] });
-          setStatus(`Written to NTAG213 tag: ${url}`);
-          showAlertBanner(`NFC tag programmed (${url}).`, "info", 5e3);
-        } catch (err) {
-          const msg = err?.message || String(err || "Web NFC write failed.");
-          showAlertBanner(`Web NFC error: ${msg}`, "warn");
-          setStatus(msg);
-        }
-        return;
-      }
-      try {
-        await navigator.clipboard?.writeText?.(url);
-        setStatus(`Copied link for NFC tagger (${url}) — tap Write NFC inside Android APK to flash directly.`);
-      } catch {
-        setStatus(`Ready link (${url}) — use the Android Companion APK to flash physical NTAG213 tags.`);
-      }
     });
     $("mc-in-card-size")?.addEventListener("change", (e) => {
       history.endCoalescing();
