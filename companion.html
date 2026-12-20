@@ -9,6 +9,7 @@
 <link rel="manifest" href="companion.webmanifest">
 <script defer src="js/vendor/jspdf.umd.min.js"></script>
 <script>try{if(localStorage.getItem("ticketStudioUiTheme")==="light")document.documentElement.dataset.uiTheme="light";}catch{}</script>
+<link rel="stylesheet" href="css/fonts-offline.css?v=phase12c-fix3">
 <link rel="stylesheet" href="css/tokens.css?v=phase12c-fix3">
 <link rel="stylesheet" href="css/companion.css?v=phase12c-fix3">
 </head>
@@ -47,6 +48,16 @@
         <a class="mc-nav-pill is-active" href="companion.html" aria-current="page">Card Binder</a>
         <a class="mc-nav-pill" href="spincrate.html">SpinCrate</a>
       </nav>
+
+      <div class="mc-mode-switch" role="group" aria-label="Companion binder collection">
+        <button type="button" class="mc-mode-tab is-active" id="mc-mode-tickets" data-mc-binder-mode="tickets" aria-pressed="true">Tickets</button>
+        <button type="button" class="mc-mode-tab" id="mc-mode-memories" data-mc-binder-mode="memories" aria-pressed="false">Memories</button>
+      </div>
+
+      <div class="mc-mem-theme-switch" id="mc-mem-theme-switch" role="group" aria-label="Memories aesthetic" hidden>
+        <button type="button" class="mc-mem-theme-tab is-active" id="mc-mem-darkroom" data-mc-mem-theme="darkroom" aria-pressed="true">Darkroom</button>
+        <button type="button" class="mc-mem-theme-tab" id="mc-mem-scrapbook" data-mc-mem-theme="scrapbook" aria-pressed="false">Scrapbook</button>
+      </div>
 
       <div class="mc-view-switch" role="tablist" aria-label="Browsing mode">
         <button type="button" role="tab" class="mc-view-tab is-active" id="mc-view-showcase" data-mc-view-btn="showcase" aria-selected="true">Showcase</button>
@@ -89,9 +100,16 @@
       <!-- Fullscreen Clean Showcase Floating Controls -->
       <div class="mc-zen-hud" id="mc-zen-hud" hidden>
         <span class="mc-pill" id="mc-zen-index">1 / 1</span>
+        <button class="mc-btn mc-btn-xs" type="button" id="mc-zen-spin" title="Spin roulette to draw a random card">Spin</button>
         <button class="mc-btn mc-btn-xs" type="button" id="mc-zen-flip" title="Flip card front / back">Flip</button>
         <button class="mc-btn mc-btn-xs" type="button" id="mc-zen-zoom" aria-pressed="false" title="Zoom inspect card">Zoom</button>
         <button class="mc-btn mc-btn-xs mc-btn-accent" type="button" id="mc-zen-exit" title="Exit clean showcase (Esc)">Exit</button>
+      </div>
+
+      <!-- Direct Drag-Adjust Mode Banner -->
+      <div class="mc-adjust-hud" id="mc-adjust-hud" hidden>
+        <span id="mc-adjust-hud-label">Drag on card to adjust photo crop</span>
+        <button class="mc-btn mc-btn-xs mc-btn-accent" type="button" id="mc-adjust-done">Done</button>
       </div>
 
       <!-- Showcase View -->
@@ -143,6 +161,7 @@
               <option value="ticket">Music Tickets</option>
               <option value="visiting">Visiting Cards</option>
               <option value="album">Album Cards</option>
+              <option value="memory">Memory Cards</option>
             </select>
             <select class="mc-col-select" id="mc-collection-sort" aria-label="Sort binder cards" title="Sort order">
               <option value="custom">Order: Deck</option>
@@ -150,6 +169,10 @@
               <option value="title-desc">Title: Z–A</option>
               <option value="type">Card Type</option>
             </select>
+            <button class="mc-btn" type="button" id="mc-merge-json-btn" title="Append cards from another .json deck into this deck">
+              <span data-icon="upload"></span><span>Merge</span>
+            </button>
+            <input type="file" id="mc-merge-file" accept=".json,application/json" hidden>
             <button class="mc-btn mc-btn-accent" type="button" id="mc-grid-new-btn" title="Add a new blank card to this deck">
               <span data-icon="plus"></span><span>New</span>
             </button>
@@ -181,6 +204,14 @@
           <strong id="mc-card-label">Three Days Grace</strong>
           <span class="mc-muted" id="mc-card-subline">Ticket · cream</span>
         </div>
+        <div class="mc-memory-story-card" id="mc-memory-story-card" hidden>
+          <div class="mc-memory-story-head">
+            <span class="mc-memory-story-meta" id="mc-memory-story-meta">Trip · Date</span>
+            <button class="mc-btn mc-btn-xs" type="button" id="mc-edit-story-btn" title="Edit this memory story">Edit Story</button>
+          </div>
+          <p class="mc-memory-story-text" id="mc-memory-story-text"></p>
+        </div>
+        <p class="mc-card-notes-preview" id="mc-card-notes-preview" hidden></p>
 
         <div class="mc-quick-strip" role="group" aria-label="History and card actions">
           <button class="mc-chip-btn" type="button" id="mc-undo-btn" disabled title="Undo last change (Ctrl+Z)">
@@ -215,6 +246,9 @@
           </button>
           <button class="mc-chip-btn" type="button" id="mc-sound-btn" aria-pressed="true" title="Toggle roulette spin sound">
             <span class="mc-sound-icon" data-icon="volumeOn"></span><span id="mc-sound-lbl">Sound</span>
+          </button>
+          <button class="mc-chip-btn mc-btn-roulette" type="button" id="mc-spin-roulette-btn" title="Spin the card roulette to pick a random card">
+            <span data-icon="randomise"></span><span>Spin</span>
           </button>
         </div>
 
@@ -329,25 +363,42 @@
           </div>
 
           <div class="mc-grid-2">
+            <label class="mc-fld mc-span-2" id="mc-kind-fld" title="Choose Music Ticket, Album Card, or Polaroid Memory Card">
+              <span>Card Type</span>
+              <select id="mc-in-kind">
+                <option value="">Same as sheet</option>
+                <option value="ticket">Music Ticket</option>
+                <option value="album">Album Card</option>
+                <option value="memory">Memory Card (Polaroid)</option>
+              </select>
+            </label>
             <label class="mc-fld mc-span-2" title="Primary card heading displayed on the front artwork">
               <span id="mc-lbl-title">Artist / Title</span>
               <input type="text" id="mc-in-title" placeholder="Card title">
             </label>
-            <label class="mc-fld" title="Music genre or visiting card job role">
+            <label class="mc-fld" title="Music genre, front memory caption, or visiting card role">
               <span id="mc-lbl-genre">Genre / Role</span>
               <input type="text" id="mc-in-genre" placeholder="Genre or role">
             </label>
-            <label class="mc-fld" title="City, venue, or company name">
+            <label class="mc-fld" title="City, trip place, venue, or company">
               <span id="mc-lbl-loc">Location / Company</span>
               <input type="text" id="mc-in-loc" placeholder="Place or company">
             </label>
-            <label class="mc-fld" title="Release year or contact phone number">
+            <label class="mc-fld" title="Release year, trip date, or contact phone">
               <span id="mc-lbl-year">Year / Phone</span>
               <input type="text" id="mc-in-year" placeholder="2026">
             </label>
-            <label class="mc-fld" title="Short ticket code badge or website URL">
+            <label class="mc-fld" id="mc-code-fld" title="Short ticket code badge or website URL">
               <span id="mc-lbl-code">Code / Website</span>
               <input type="text" id="mc-in-code" placeholder="TDG">
+            </label>
+            <label class="mc-fld mc-span-2" title="Personal story, trip note, or concert memory">
+              <span id="mc-lbl-notes">Collector / Memory Note</span>
+              <textarea id="mc-in-notes" rows="2" maxlength="400" placeholder="Concert memory, trip story, or personal note…"></textarea>
+            </label>
+            <label class="mc-fld mc-check mc-span-2" id="mc-print-note-wrap" hidden title="Print this memory story on the back when Printable Card Back is enabled">
+              <input type="checkbox" id="mc-in-print-note" checked>
+              <span>Print memory note on card back</span>
             </label>
           </div>
 
@@ -375,6 +426,7 @@
           <div class="mc-section-title">Card Artwork Photo</div>
           <div class="mc-row-btns">
             <button class="mc-btn mc-btn-accent" type="button" id="mc-pick-photo" title="Upload an image from this device">Choose Photo</button>
+            <button class="mc-btn" type="button" id="mc-drag-photo-btn" aria-pressed="false" title="Drag directly on the card preview to reposition the photo crop">Drag Crop</button>
             <button class="mc-btn" type="button" id="mc-clear-photo" title="Remove photo from this card">Remove Photo</button>
             <input type="file" id="mc-photo-file" accept="image/*" hidden>
           </div>
@@ -735,6 +787,9 @@
                   <input type="range" id="mc-in-st-y" min="10" max="92" step="2" value="76">
                 </label>
               </div>
+              <div class="mc-row-btns mc-mt-10">
+                <button class="mc-btn mc-btn-xs" type="button" id="mc-drag-stamp-btn" aria-pressed="false" title="Drag directly on the card preview to place the main stamp">Drag Stamp on Card</button>
+              </div>
               <div class="mc-divider"></div>
               <div class="mc-section-head">
                 <span class="mc-section-title">Extra Stamps (up to 6)</span>
@@ -865,6 +920,17 @@
                 <option value="nfc">NFC Text Only</option>
               </select>
             </label>
+            <label class="mc-fld mc-span-2" id="mc-deck-kind-fld" title="Default card format for this entire deck">
+              <span>Global Card Format</span>
+              <div class="mc-url-row">
+                <select id="mc-in-deck-kind">
+                  <option value="ticket">Music Ticket</option>
+                  <option value="album">Album Card</option>
+                  <option value="memory">Memory Card (Polaroid)</option>
+                </select>
+                <button class="mc-btn mc-btn-xs" type="button" id="mc-apply-deck-kind" title="Clear per-card type overrides so every card in this deck uses this format">Apply All</button>
+              </div>
+            </label>
             <label class="mc-fld mc-span-2" title="Physical card cut dimensions for deck preview, print, and export">
               <span>Card Size Format</span>
               <select id="mc-in-card-size">
@@ -935,6 +1001,9 @@
     <div class="mc-library-actions-top">
       <button class="mc-btn mc-btn-accent" type="button" id="mc-library-save-current">
         <span data-icon="save"></span><span>Save Current Deck to Shelf</span>
+      </button>
+      <button class="mc-btn" type="button" id="mc-library-save-desktop" hidden title="Save into Studio's local saves/ folder">
+        <span data-icon="folder"></span><span>Save to Studio Folder</span>
       </button>
     </div>
     <div class="mc-library-list" id="mc-library-list"></div>

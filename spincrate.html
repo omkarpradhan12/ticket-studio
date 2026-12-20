@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SpinCrate — Ticket Card Studio</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12c-fix3">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Oswald:wght@700&family=Permanent+Marker&family=Space+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="css/fonts-offline.css?v=phase12c-fix3">
 <script>try{if(localStorage.getItem("ticketStudioUiTheme")==="light")document.documentElement.dataset.uiTheme="light";}catch{}</script>
 <link rel="stylesheet" href="css/tokens.css?v=phase12c-fix3">
 <link rel="stylesheet" href="css/app.css?v=phase12c-fix3">
@@ -236,6 +236,7 @@
             <span class="switch-text">Auto</span>
           </label>
           <span class="sc-audio-badge" id="sc-audio-status" aria-live="polite">Ready</span>
+          <button class="g xs" type="button" id="sc-send-sheet-btn" hidden title="Send this vinyl to Sheet Editor as a printable card with QR code"><span data-icon="cards"></span> To Sheet</button>
           <a class="g xs sc-ytm-link" id="sc-ytm-link" href="#" target="_blank" rel="noopener noreferrer" hidden>YT Music ↗</a>
         </div>
         <div class="sc-transport-sliders">

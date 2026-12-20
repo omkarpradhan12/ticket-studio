@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Concert-Ticket NFC Card Studio</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=phase12c-fix3">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Covered+By+Your+Grace&family=Dancing+Script:wght@700&family=Great+Vibes&family=Oswald:wght@700&family=Permanent+Marker&family=Reenie+Beanie&family=Rock+Salt&family=Space+Mono:wght@700&display=swap">
+<link rel="stylesheet" href="css/fonts-offline.css?v=phase12c-fix3">
 <script defer src="js/vendor/jspdf.umd.min.js?v=phase12c-fix3"></script>
 <script>try{if(localStorage.getItem("ticketStudioUiTheme")==="light")document.documentElement.dataset.uiTheme="light";}catch{}</script>
 <link rel="stylesheet" href="css/tokens.css?v=phase12c-fix3">
@@ -233,6 +233,7 @@
         <button class="g tool-row-btn" type="button" id="tools-surprise"><span data-icon="surprise"></span> Surprise unlocked cards</button>
         <button class="g tool-row-btn" type="button" id="tools-surprise-opts"><span data-icon="sliders"></span> Surprise me options…</button>
         <button class="g tool-row-btn" type="button" id="tools-randomise"><span data-icon="randomise"></span> Randomise all cards</button>
+        <button class="g tool-row-btn" type="button" id="tools-batch-qr"><span data-icon="search"></span> Auto-fill missing QR links</button>
         <button class="g tool-row-btn" type="button" id="tools-reset-cards"><span data-icon="reset"></span> Clear custom card styling</button>
       </div>
 
@@ -290,6 +291,17 @@
                   <option value="vc_90">Wide Visiting (90 × 50 mm)</option>
                 </optgroup>
               </select>
+            </label>
+            <label class="fld full" id="card-kind-wrap" data-keywords="card format global ticket album memory polaroid">
+              <span>Global card format</span>
+              <div style="display:flex;gap:6px;align-items:center">
+                <select id="card-kind" data-live style="flex:1;min-width:0">
+                  <option value="ticket">Music Ticket</option>
+                  <option value="album">Album Card</option>
+                  <option value="memory">Memory Card (Polaroid)</option>
+                </select>
+                <button class="g sm" id="apply-card-kind-all" type="button" title="Clear individual card type overrides so every card uses this format">Apply all</button>
+              </div>
             </label>
             <label class="fld full" data-keywords="corner radius rounded cutter">
               <span>Corner radius</span>
@@ -588,22 +600,46 @@
           <button class="g sm" id="insp-duplicate" type="button"><span data-icon="duplicate"></span> Duplicate</button>
           <button class="danger sm" id="insp-delete" type="button" aria-label="Delete selected card" data-tooltip="Delete selected card"><span data-icon="delete"></span></button>
         </div>
+        <div class="insp-utility-strip">
+          <button class="g sm" id="insp-copy-style" type="button" title="Copy this card's visual styling"><span data-icon="palette"></span> Copy style</button>
+          <button class="g sm" id="insp-paste-style" type="button" disabled title="Paste copied styling onto this card"><span data-icon="cards"></span> Paste</button>
+          <button class="g sm" id="insp-export-png" type="button" title="Download this card as 300 dpi PNG"><span data-icon="download"></span> PNG</button>
+          <button class="g sm" id="insp-export-pdf" type="button" title="Download this card as print-ready PDF"><span data-icon="pages"></span> PDF</button>
+        </div>
 
         <details class="insp-sec" open>
           <summary><span>Content &amp; Photo</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
           <div class="insp-sec-body">
             <div class="ctrl-grid">
+              <label class="fld full insp-kind-fld">
+                <span>Card type</span>
+                <select id="insp-kind">
+                  <option value="">Same as sheet</option>
+                  <option value="ticket">Music Ticket</option>
+                  <option value="album">Album Card</option>
+                  <option value="memory">Memory Card (Polaroid)</option>
+                </select>
+              </label>
               <label class="fld full"><span id="insp-title-label">Artist / band name</span><input type="text" id="insp-title-in" placeholder="Artist / band name"></label>
               <label class="fld insp-band-fld"><span id="insp-genre-lbl">Genre</span><input type="text" id="insp-genre-in" placeholder="Genre"></label>
               <label class="fld insp-band-fld"><span id="insp-loc-lbl">Origin / place</span><input type="text" id="insp-loc-in" placeholder="Place"></label>
-              <label class="fld insp-band-fld"><span>Year</span><input type="text" id="insp-year-in" placeholder="Year"></label>
-              <label class="fld insp-band-fld"><span>Code</span><input type="text" id="insp-code-in" placeholder="Abbr"></label>
+              <label class="fld insp-band-fld"><span id="insp-year-lbl">Year</span><input type="text" id="insp-year-in" placeholder="Year"></label>
+              <label class="fld insp-band-fld insp-code-fld"><span>Code</span><input type="text" id="insp-code-in" placeholder="Abbr"></label>
               <label class="fld insp-vc-fld" hidden><span>Job title</span><input type="text" id="insp-role-in" placeholder="Job title"></label>
               <label class="fld insp-vc-fld" hidden><span>Company</span><input type="text" id="insp-company-in" placeholder="Company"></label>
               <label class="fld insp-vc-fld" hidden><span>Phone</span><input type="text" id="insp-phone-in" placeholder="Phone"></label>
               <label class="fld insp-vc-fld" hidden><span>Email</span><input type="text" id="insp-email-in" placeholder="Email"></label>
               <label class="fld full insp-vc-fld" hidden><span>Website</span><input type="text" id="insp-website-in" placeholder="https://…"></label>
               <label class="fld full insp-vc-fld" hidden><span>Address</span><input type="text" id="insp-address-in" placeholder="Street, City"></label>
+              <label class="fld full">
+                <span id="insp-notes-lbl">Collector / memory note</span>
+                <textarea id="insp-notes-in" rows="2" maxlength="400" placeholder="Concert memory, trip story, or personal note…"></textarea>
+              </label>
+              <label class="switch-row full" id="insp-print-note-wrap" hidden>
+                <input type="checkbox" role="switch" class="switch-input" id="insp-print-note" checked>
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="switch-text">Print memory note on card back</span>
+              </label>
             </div>
 
             <div class="insp-sub-divider"></div>
@@ -1008,6 +1044,8 @@
           <summary><span>Batch Actions</span><span class="disclosure-icon" data-icon="chevron"></span></summary>
           <div class="insp-sec-body">
             <div class="insp-action-stack">
+              <button class="g sm" type="button" id="multi-paste-style" disabled><span data-icon="cards"></span> Paste copied style to selected</button>
+              <button class="g sm" type="button" id="multi-batch-qr"><span data-icon="search"></span> Auto-fill QR links on selected</button>
               <button class="g sm" type="button" id="multi-surprise"><span data-icon="surprise"></span> Surprise selected cards</button>
               <button class="g sm" type="button" id="multi-lock"><span data-icon="lock"></span> Lock selected styling</button>
               <button class="g sm" type="button" id="multi-unlock"><span data-icon="lock"></span> Unlock selected styling</button>
@@ -1862,6 +1900,7 @@
           <div class="pv-preview-exports">
             <button class="g sm" id="pve" type="button">Jump to list</button>
             <button class="g sm" id="pvpng" type="button">PNG</button>
+            <button class="g sm" id="pvpdf" type="button">PDF</button>
             <button class="g sm" id="pvsvg" type="button">SVG</button>
           </div>
         </div>
@@ -1892,17 +1931,35 @@
             <section class="pv-section">
               <h3 class="pv-section-title">Card Details</h3>
               <div class="pv-ed-grid">
+                <label class="fld w pv-kind-fld" data-keywords="card type ticket album memory polaroid">
+                  <span>Card type</span>
+                  <select id="pv-kind">
+                    <option value="">Same as sheet</option>
+                    <option value="ticket">Music Ticket</option>
+                    <option value="album">Album Card</option>
+                    <option value="memory">Memory Card (Polaroid)</option>
+                  </select>
+                </label>
                 <label class="fld w" data-keywords="name artist band"><span id="pv-title-label">Artist / band name</span><input type="text" id="pv-title" placeholder="Artist / band name"></label>
-                <label class="fld pv-band-fld" data-keywords="genre"><span>Genre</span><input type="text" id="pv-genre" placeholder="Genre"></label>
-                <label class="fld pv-band-fld" data-keywords="place origin"><span>Origin / place</span><input type="text" id="pv-loc" placeholder="Place"></label>
-                <label class="fld pv-band-fld" data-keywords="year"><span>Year</span><input type="text" id="pv-year" placeholder="Year"></label>
-                <label class="fld pv-band-fld" data-keywords="code abbr"><span>Code</span><input type="text" id="pv-code" placeholder="Abbr"></label>
+                <label class="fld pv-band-fld" data-keywords="genre"><span id="pv-genre-lbl">Genre</span><input type="text" id="pv-genre" placeholder="Genre"></label>
+                <label class="fld pv-band-fld" data-keywords="place origin"><span id="pv-loc-lbl">Origin / place</span><input type="text" id="pv-loc" placeholder="Place"></label>
+                <label class="fld pv-band-fld" data-keywords="year"><span id="pv-year-lbl">Year</span><input type="text" id="pv-year" placeholder="Year"></label>
+                <label class="fld pv-band-fld pv-code-fld" data-keywords="code abbr"><span>Code</span><input type="text" id="pv-code" placeholder="Abbr"></label>
                 <label class="fld pv-vc-fld" hidden><span>Job title</span><input type="text" id="pv-role" placeholder="Job title"></label>
                 <label class="fld pv-vc-fld" hidden><span>Company</span><input type="text" id="pv-company" placeholder="Company"></label>
                 <label class="fld pv-vc-fld" hidden><span>Phone</span><input type="text" id="pv-phone" placeholder="Phone"></label>
                 <label class="fld pv-vc-fld" hidden><span>Email</span><input type="text" id="pv-email" placeholder="Email"></label>
                 <label class="fld pv-vc-fld w" hidden><span>Website</span><input type="text" id="pv-website" placeholder="https://…"></label>
                 <label class="fld pv-vc-fld w" hidden><span>Address</span><input type="text" id="pv-address" placeholder="Street, City"></label>
+                <label class="fld w" data-keywords="memory collector note story">
+                  <span id="pv-notes-lbl">Collector / memory note</span>
+                  <textarea id="pv-notes" rows="3" maxlength="400" placeholder="Story, trip memory, or personal note…"></textarea>
+                </label>
+                <label class="switch-row w" id="pv-print-note-wrap" hidden>
+                  <input type="checkbox" role="switch" class="switch-input" id="pv-print-note" checked>
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="switch-text">Print memory note on card back</span>
+                </label>
                 <label class="fld w" data-keywords="qr code link url nfc back front">
                   <span id="pv-qr-label">QR code link (Back if backs on, else Front)</span>
                   <div class="url-row">
@@ -2420,6 +2477,8 @@
     <footer class="pv-footer">
       <div class="pv-footer-left">
         <button class="g sm" id="pv-reset-style" type="button" data-tooltip="Reset custom card styling to sheet defaults"><span data-icon="reset"></span> Reset</button>
+        <button class="g sm" id="pv-copy-style" type="button" title="Copy this card's visual styling"><span data-icon="palette"></span> Copy style</button>
+        <button class="g sm" id="pv-paste-style" type="button" disabled title="Paste copied styling onto this card"><span data-icon="cards"></span> Paste style</button>
       </div>
       <div class="pv-footer-right">
         <button class="g" id="pv-cancel" type="button">Cancel</button>

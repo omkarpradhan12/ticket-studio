@@ -168,6 +168,55 @@ export const displayText = (t, n) => {
   return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
 };
 
+function wrapNoteLines(rawText, maxChars = 28, maxLines = 8) {
+  const normalized = String(rawText || "").replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return [];
+  const paragraphs = normalized.split("\n");
+  const lines = [];
+  let truncated = false;
+  for (let p = 0; p < paragraphs.length; p++) {
+    const words = paragraphs[p].trim().split(/\s+/).filter(Boolean);
+    if (!words.length) {
+      if (lines.length && lines.length < maxLines) lines.push("");
+      continue;
+    }
+    let current = "";
+    for (let w = 0; w < words.length; w++) {
+      let word = words[w];
+      if (word.length > maxChars) {
+        word = word.slice(0, Math.max(1, maxChars - 1)) + "…";
+      }
+      const next = current ? `${current} ${word}` : word;
+      if (next.length <= maxChars) {
+        current = next;
+      } else {
+        if (lines.length >= maxLines - 1) {
+          lines.push(current);
+          truncated = true;
+          break;
+        }
+        if (current) lines.push(current);
+        current = word;
+      }
+    }
+    if (truncated) break;
+    if (current) {
+      if (lines.length >= maxLines) {
+        truncated = true;
+        break;
+      }
+      lines.push(current);
+    }
+  }
+  if (truncated && lines.length) {
+    const last = lines[lines.length - 1];
+    lines[lines.length - 1] = last.endsWith("…")
+      ? last
+      : `${last.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
+  }
+  return lines.slice(0, maxLines);
+}
+
 function wrapToTwoLines(clean, maxChars) {
   const words = clean.split(/\s+/).filter(Boolean);
   const lines = [];
@@ -621,6 +670,16 @@ export function resolveCardQrPlacement(c0 = {}, cfg = {}) {
   return { qrText, side: hasBacks ? "back" : "front" };
 }
 
+export function resolveCardKind(c0 = {}, cfg = {}) {
+  const rawCard = String(c0?.kind || "").trim().toLowerCase();
+  if (rawCard === "ticket" || rawCard === "album" || rawCard === "memory" || rawCard === "visiting") {
+    return rawCard;
+  }
+  const rawSheet = String(cfg?.cardKind || "").trim().toLowerCase();
+  if (rawSheet === "album" || rawSheet === "memory") return rawSheet;
+  return "ticket";
+}
+
 export function renderCard(c0, i, cfg) {
   const { K = 1, CH = 239, COLS = 3, PER = 9, GX = 22, GY = 20, MX = 0, MY = 0, CWp = 170, CHp = 239, isVisiting = false, orientation = "landscape" } = cfg.lay || {};
   const c = {
@@ -653,7 +712,9 @@ export function renderCard(c0, i, cfg) {
   const accLum = (T.fixed || customAccent) ? lum(T.fixed || customAccent) : hslLum(c.h ?? 35, effS, effL);
   const bt = T.bt || (accLum > 0.52 ? "#111" : "#fff");
 
-  const isPolaroid = !isVisiting && Boolean(T.polaroid) && cfg.minimalLayout !== true;
+  const effectiveKind = resolveCardKind(c0, cfg);
+  const isMemory = !isVisiting && effectiveKind === "memory";
+  const isPolaroid = !isVisiting && ((Boolean(T.polaroid) && cfg.minimalLayout !== true) || isMemory);
   const odd = i % 2;
   const { PX, PY, PS, PH } = getCardPhotoRect({ isPolaroid, isVisiting, orientation, CH });
   const PB = PY + PH, PM = PX + PS / 2, PMY = PY + PH / 2;
@@ -672,7 +733,7 @@ export function renderCard(c0, i, cfg) {
   const ss = (resolved.stampSize || 100) / 100;
   const rn = k => { const v = Math.sin((i + 1) * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
 
-  const skw = c0.sk || cfg.stampShape || "round";
+  const skw = c0.sk || (isMemory ? "none" : (cfg.stampShape || "round"));
   const sk = skw === "mixed" ? SKINDS[Math.floor(rn(4) * SKINDS.length)] : skw;
   const sco = resolved.stampAuto ? A : resolved.stampColor;
   const resolvedStampStyle = resolved.resolvedStampStyle;
@@ -682,7 +743,7 @@ export function renderCard(c0, i, cfg) {
 
   const cardStampYear = c0.stampYear !== undefined ? String(c0.stampYear) : (cfg.stampYear || "2026");
   const cardStamp2 = c0.stamp2 !== undefined ? String(c0.stamp2) : (cfg.stamp2 || "");
-  const cardNfc = c0.nfc !== undefined ? Boolean(c0.nfc) : Boolean(cfg.nfc);
+  const cardNfc = c0.nfc !== undefined ? Boolean(c0.nfc) : (isMemory ? false : Boolean(cfg.nfc));
   const cardNfcStyle = c0.nfcStyle || cfg.nfcStyle || "";
   const cardNfcWithYt = c0.nfcWithYt !== undefined ? Boolean(c0.nfcWithYt) : cfg.nfcWithYt !== false;
   const cardNfcScale = c0.nfcScale !== undefined ? (Number(c0.nfcScale) || 100) : (Number(cfg.nfcScale ?? 100) || 100);
@@ -776,7 +837,10 @@ export function renderCard(c0, i, cfg) {
     ? `${skw === "none" ? "" : mkStUi(0, st0, st0Scale)}${firstExtraHasText ? mkStUi(1, st1, st1Scale) : ""}`
     : "";
 
-  const tf = resolved.titleFont;
+  const memTitleFont = (isMemory && !c0.titleFont && (!cfg.titleFont || cfg.titleFont === "theme") && !T.polaroid)
+    ? TF.script
+    : resolved.titleFont;
+  const tf = memTitleFont;
   const sf = resolved.subFont;
   const subScale = resolved.subScale || 1;
   const grVal = resolved.grain, ewVal = resolved.edgeWear, scVal = resolved.scuffs;
@@ -829,7 +893,7 @@ export function renderCard(c0, i, cfg) {
     ? cropMarksSvg({ CW, CH, bl, isVisiting, MX, MY })
     : "";
 
-  const isAlbum = c0.kind === "album";
+  const isAlbum = effectiveKind === "album";
   const gl = isAlbum
     ? (String(c0.loc || "").trim() || String(c0.genre || "").trim() || "Artist")
     : `${c.genre} · ${c.loc}`;
@@ -1052,6 +1116,33 @@ export function renderCard(c0, i, cfg) {
     const polaroidBorderMarkup = useCustomPolaroidBorder
       ? borderRendered.markup
       : `<rect x=".3" y=".3" width="${CW - 0.6}" height="${CH - 0.6}" fill="none" stroke="${T.frame}" stroke-width=".6"/>`;
+    const polaroidCornerHw = c0.cornerHardware ? renderCornerHardware({ style: c0.cornerHardware, index: i, CW, CH, accent: A, theme: T }) : "";
+    if (isMemory) {
+      const memTitleText = String(c0.title || "Untitled Memory");
+      const memMaxW = (showFrontQr || cardNfc) ? 114 : 138;
+      const memCx = (showFrontQr || cardNfc) ? 73 : CW / 2;
+      const memTitleLayout = titleLayout(memTitleText, tf, memMaxW, resolved.titleScale);
+      const memTitleMarkup = memTitleLayout.wrapped
+        ? memTitleLayout.lines.map((line, lineIndex) =>
+            `<text x="${memCx}" y="${(182 + lineIndex * 13 + D).toFixed(1)}" text-anchor="middle" fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${memTitleLayout.size.toFixed(1)}" letter-spacing=".3">${esc(line)}</text>`
+          ).join("")
+        : `<text x="${memCx}" y="${(188 + D).toFixed(1)}" text-anchor="middle" fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${memTitleLayout.size.toFixed(1)}" letter-spacing=".3">${esc(memTitleLayout.lines[0])}</text>`;
+      const memLoc = String(c0.loc || "").trim();
+      const memDate = String(c0.year || "").trim();
+      const memMetaText = [memLoc, memDate].filter(Boolean).join(" · ");
+      const memMetaY = memTitleLayout.wrapped ? (206 + D) : (201 + D);
+      const memMetaMarkup = memMetaText
+        ? `<text x="${memCx}" y="${memMetaY.toFixed(1)}" text-anchor="middle" fill="${A}" font-family="${sf.f || tf.f}" font-weight="700" font-size="${(5.8 * subScale).toFixed(1)}" letter-spacing=".7">${esc(memMetaText.toUpperCase())}</text>`
+        : "";
+      const memCaption = String(c0.genre || "").trim();
+      const memCapLines = memCaption ? wrapNoteLines(memCaption, (showFrontQr || cardNfc) ? 24 : 32, 2) : [];
+      const memCapStartY = memMetaText ? memMetaY + 10.5 : (memTitleLayout.wrapped ? 208 + D : 202 + D);
+      const memCaptionMarkup = memCapLines.map((line, idx) =>
+        `<text x="${memCx}" y="${(memCapStartY + idx * 8).toFixed(1)}" text-anchor="middle" fill="${mute}" opacity=".9" font-family="${sf.f || tf.f}" font-weight="500" font-size="${(5.4 * subScale).toFixed(1)}">${esc(line)}</text>`
+      ).join("");
+      const memMounts = Array.isArray(c0.photoMounts) && c0.photoMounts.length ? tp : "";
+      return `<g data-ci="${i}" data-kind="memory" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${inkFilter("ink" + i, i + 3, resolved.stampWear)}${polaroidBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${polaroidBorderMarkup}${polaroidCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="none" stroke="${T.frame}" stroke-width=".75"/><path d="M${PX + 0.5} ${PB - 0.5}V${PY + 0.5}H${PX + PS - 0.5}" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1.1"/>${memMounts}${memTitleMarkup}${memMetaMarkup}${memCaptionMarkup}${nfc}${tex}${frontQrMarkup}${stamp}${extraStampsMarkup}${drag}${mk}${stampUi}</g>`;
+    }
     const polaroidTitleLayout = titleLayout(cleanTitle, tf, 138, resolved.titleScale);
     const polaroidLines = polaroidTitleLayout.lines;
     const polaroidSize = polaroidTitleLayout.size;
@@ -1066,7 +1157,6 @@ export function renderCard(c0, i, cfg) {
       ? `${albumArtist}${c0.year === "" ? "" : ` · ${c.year}`}`
       : (c0.year === "" ? "" : String(c.year));
     const yearMarkup = polaroidBottomText ? `<text x="${CW / 2}" y="${yearY}" text-anchor="middle" fill="${mute}" opacity=".85" font-family="${sf.f || tf.f}" font-weight="${sf.w || tf.w}" font-size="${((tf.ys || 8) * subScale).toFixed(1)}" letter-spacing="1.2">${esc(polaroidBottomText)}</text>` : "";
-    const polaroidCornerHw = c0.cornerHardware ? renderCornerHardware({ style: c0.cornerHardware, index: i, CW, CH, accent: A, theme: T }) : "";
     return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${polaroidBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${polaroidBorderMarkup}${polaroidCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="none" stroke="${T.frame}" stroke-width=".7"/><path d="M${PX + 0.5} ${PB - 0.5}V${PY + 0.5}H${PX + PS - 0.5}" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1.1"/>${polaroidTitleMarkup}${yearMarkup}${nfc}${tex}${frontQrMarkup}${drag}${mk}</g>`;
   }
 
@@ -1294,24 +1384,8 @@ export function renderCardBack(slotIndex, cfg, card = null) {
     : "";
   const qrPlan = isVisiting ? { qrText: "", side: "none" } : resolveCardQrPlacement(card || {}, cfg);
   const showBackQr = qrPlan.side === "back";
-  const stampPy = (showBackQr && sk !== "none") ? Number((CH * 0.40).toFixed(1)) : CH / 2;
-  const centerStamp = sk === "none"
-    ? ""
-    : renderStampMarkup({
-        shapeKey: sk,
-        text: backStampText,
-        year: backStampYear,
-        scale: centerScale,
-        px: CW / 2,
-        py: stampPy,
-        rotation: stampRot,
-        color: backStampColor,
-        wear: stampWear,
-        filterId: stampWearFilterId,
-        idAttr: "",
-        style: cleanStyle,
-        themeBg: effectivePaperHex
-      });
+  const rawMemoryNote = String(card?.notes || "").trim();
+  const isMemoryNoteBack = resolveCardKind(card || {}, cfg) === "memory" && Boolean(rawMemoryNote) && card?.printMemoryNote !== false;
 
   const backQrSize = Math.max(30, Math.min(40, Math.round(Math.min(CW, CH) * 0.225)));
   const backQrX = Number(((CW - backQrSize) / 2).toFixed(2));
@@ -1320,6 +1394,67 @@ export function renderCardBack(slotIndex, cfg, card = null) {
     ? `<g class="card-qr card-qr-back">${renderQrSvgMarkup(qrPlan.qrText, { x: backQrX, y: backQrY, size: backQrSize, fg: "#111111", bg: "#ffffff", radius: 1.5, quiet: 3 })}<rect x="${backQrX.toFixed(1)}" y="${backQrY.toFixed(1)}" width="${backQrSize.toFixed(1)}" height="${backQrSize.toFixed(1)}" rx="1.5" fill="none" stroke="${T.frame}" stroke-opacity=".28" stroke-width=".5"/></g>`
     : "";
 
+  let centerStamp = "";
+  let memoryBackMarkup = "";
+  if (isMemoryNoteBack) {
+    const noteInk = lum(effectivePaperHex) < 0.45 ? "#f5efe5" : "#1e1b18";
+    const noteHeader = [card?.title, card?.loc, card?.year].map(v => String(v || "").trim()).filter(Boolean).join(" · ") || "MEMORY KEEPSAKE";
+    const noteHeaderW = CW - 34;
+    const noteHeaderSize = fit(noteHeader, 6.4, noteHeaderW, 0.56);
+    const hasCustomPostmark = sk !== "none" && Boolean(cardBackOverride?.cardBackStampShape || card?.sk);
+    if (hasCustomPostmark) {
+      const postmarkStyle = { ...cleanStyle, opacity: Math.min(34, cleanStyle.opacity || 100) };
+      centerStamp = renderStampMarkup({
+        shapeKey: sk,
+        text: backStampText,
+        year: backStampYear,
+        scale: Number((centerScale * 0.44).toFixed(2)),
+        px: CW - 32,
+        py: 30,
+        rotation: stampRot,
+        color: backStampColor,
+        wear: stampWear,
+        filterId: stampWearFilterId,
+        idAttr: "",
+        style: postmarkStyle,
+        themeBg: effectivePaperHex
+      });
+    }
+    const maxNoteLines = showBackQr ? Math.max(4, Math.floor((backQrY - 52) / 14.5)) : Math.max(6, Math.floor((CH - 58) / 14.5));
+    const maxCharsPerLine = Math.max(18, Math.round((CW - 32) / 4.2));
+    const noteLines = wrapNoteLines(rawMemoryNote, maxCharsPerLine, maxNoteLines);
+    const noteFont = TF.script?.f || "Caveat,cursive,sans-serif";
+    let ruleLines = "";
+    let textLines = "";
+    for (let li = 0; li < noteLines.length; li++) {
+      const ly = 54 + li * 14.5;
+      ruleLines += `<line x1="16" y1="${(ly + 2.8).toFixed(1)}" x2="${CW - 16}" y2="${(ly + 2.8).toFixed(1)}" stroke="${noteInk}" stroke-opacity=".16" stroke-width=".45"/>`;
+      if (noteLines[li]) {
+        textLines += `<text x="17" y="${ly.toFixed(1)}" fill="${noteInk}" font-family="${noteFont}" font-weight="700" font-size="9.6" letter-spacing=".2">${esc(noteLines[li])}</text>`;
+      }
+    }
+    memoryBackMarkup = `<g class="card-memory-note-back"><text x="${CW / 2}" y="27" text-anchor="middle" fill="${cardAccent}" font-size="${noteHeaderSize}" font-weight="800" letter-spacing=".6" ${FT}>${esc(noteHeader.toUpperCase())}</text><line x1="16" y1="33.5" x2="${CW - 16}" y2="33.5" stroke="${cardAccent}" stroke-opacity=".38" stroke-width=".65"/>${ruleLines}${textLines}</g>`;
+  } else {
+    const stampPy = (showBackQr && sk !== "none") ? Number((CH * 0.40).toFixed(1)) : CH / 2;
+    centerStamp = sk === "none"
+      ? ""
+      : renderStampMarkup({
+          shapeKey: sk,
+          text: backStampText,
+          year: backStampYear,
+          scale: centerScale,
+          px: CW / 2,
+          py: stampPy,
+          rotation: stampRot,
+          color: backStampColor,
+          wear: stampWear,
+          filterId: stampWearFilterId,
+          idAttr: "",
+          style: cleanStyle,
+          themeBg: effectivePaperHex
+        });
+  }
+
   const mk = (cfg.cropMarks && !cfg.one)
     ? cropMarksSvg({ CW, CH, bl, isVisiting, MX, MY })
     : "";
@@ -1327,7 +1462,7 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   return `<g class="card-back" data-bi="${slotIndex}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})">
    <defs>${gradDef}${backPaperPat.def}${borderDefs}${stampWearFilterDef}<clipPath id="ck${uid}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs>
    <g clip-path="url(#ck${uid})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${backPaperPat.overlay}</g>
-   ${borderRendered.markup}${centerStamp}${tex}${backQrMarkup}${mk}</g>`;
+   ${borderRendered.markup}${centerStamp}${memoryBackMarkup}${tex}${backQrMarkup}${mk}</g>`;
 }
 
 export function regMarksSvg(W, H, enabled) {

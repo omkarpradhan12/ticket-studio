@@ -202,7 +202,9 @@ export function buildProjectPayload(settings, cards, count, meta = {}) {
         abbreviation: c.code || abbr(c.kind === "album" ? (c.loc || c.title) : c.title),
         accent: hslToHex(c)
       };
-      if (c.kind === "album" || c.kind === "visiting") r.kind = c.kind;
+      if (c.kind === "ticket" || c.kind === "album" || c.kind === "visiting" || c.kind === "memory") r.kind = c.kind;
+      if (c.notes !== undefined && String(c.notes).trim()) r.notes = String(c.notes);
+      if (c.printMemoryNote !== undefined) r.printMemoryNote = Boolean(c.printMemoryNote);
       if (c.role) r.role = c.role;
       if (c.company) r.company = c.company;
       if (c.phone) r.phone = c.phone;
