@@ -1,5 +1,6 @@
 import { bindTapTooltips, hydrateIcons, iconMarkup } from "./icons.mjs?v=phase12c-fix3";
 import { createRouletteAudioController } from "./roulette-audio.mjs?v=phase12c-fix3";
+import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c-fix3";
 import { BORDER_STYLES, COLOR_MODES, CORNER_KINDS, ORNAMENT_KINDS, PATTERN_KINDS } from "./borders.mjs?v=phase12c-fix3";
 import { CORNER_HARDWARE_OPTIONS } from "./corners.mjs?v=phase12c-fix3";
 import { rasterizeSvg, triggerDownload } from "./export.js?v=phase12c-fix3";
@@ -8,7 +9,7 @@ import { compressImageToCardData, hexToHS, hslToHex, processImageUrl } from "./i
 import { PAPER_PATTERNS, isIntermittentPattern } from "./paper-patterns.mjs?v=phase12c-fix3";
 import { STAMPS, resolveStampStyle } from "./stamps.mjs?v=phase12c-fix3";
 import { SAMPLE_CARDS, SET0, loadSession, persistSession } from "./storage.js?v=phase12c-fix3";
-import { renderCard, renderCardBack } from "./svg-engine.js?v=phase12c-fix3";
+import { renderCard, renderCardBack, resolveCardKind } from "./svg-engine.js?v=phase12c-fix3";
 import { THEMES, TF, populateThemeSelect } from "./themes.js?v=phase12c-fix3";
 import { CARD_STYLE_OVERRIDE_KEYS, MAX_CARDS_LIMIT } from "./card-styles.mjs?v=phase12c-fix3";
 import { History } from "./history.mjs?v=phase12c-fix3";
@@ -17,17 +18,22 @@ import {
   buildSingleCardSvg,
   computeCompanionCardLayout,
   createSampleCompanionDeck,
+  createSampleMemoriesDeck,
   ensureCardBorderObject,
   ensureCardExtraStamps,
   normalizeCompanionCard,
   normalizeHex,
   parseCompanionProject,
+  scopeSvgIds,
   serializeCompanionProject,
   validateCompanionProjectInput
 } from "./companion-utils.mjs?v=phase12c-fix3";
 
 const $ = id => document.getElementById(id);
 const COMPANION_STORAGE_KEY = "ticketStudioCompanionV1";
+const COMPANION_MEMORIES_STORAGE_KEY = "ticketStudioCompanionMemoriesV1";
+const COMPANION_BINDER_MODE_KEY = "ticketStudioCompanionModeV1";
+const COMPANION_MEMORIES_THEME_KEY = "ticketStudioMemoriesThemeV1";
 const COMPANION_LIBRARY_KEY = "ticketStudioCompanionLibraryV1";
 const COMPANION_IDB_NAME = "ticketgen_companion_db";
 const COMPANION_IDB_STORE = "decks";
@@ -38,12 +44,15 @@ const state = {
   activeIndex: 0,
   flipped: false,
   includeBleed: false,
+  binderMode: "tickets", // "tickets" | "memories"
+  memoriesTheme: "darkroom", // "darkroom" | "scrapbook"
   activeTab: "content",
   viewMode: "showcase", // "showcase" | "binder" | "collection"
   binderPage: 0,
   binderFlipAll: false,
   zenMode: false,
   zoomInspect: false,
+  adjustMode: "none", // "none" | "photo" | "stamp"
   collectionSearch: "",
   collectionFilter: "all",
   collectionSort: "custom",
@@ -58,10 +67,13 @@ const state = {
 };
 
 const gridThumbCache = new WeakMap();
+const binderThumbCache = new WeakMap();
 
 const COPYABLE_STYLE_KEYS = Object.freeze([
   ...new Set([...CARD_STYLE_OVERRIDE_KEYS, "h", "s", "accent", "stx", "borderStyle"])
 ]);
+const desktopSaveStore = createProjectSaveStore();
+let gridDraggedIdx = -1;
 
 const STYLE_RECIPES = Object.freeze({
   obsidian: {
@@ -156,7 +168,50 @@ function syncHistoryButtons() {
   }
 }
 
-const history = new History({ limit: 40, onChange: syncHistoryButtons });
+const historiesByMode = {
+  tickets: new History({ limit: 40, onChange: syncHistoryButtons }),
+  memories: new History({ limit: 40, onChange: syncHistoryButtons })
+};
+let history = historiesByMode.tickets;
+const modeSessions = { tickets: null, memories: null };
+
+function getActiveStorageKey(mode = state.binderMode) {
+  return mode === "memories" ? COMPANION_MEMORIES_STORAGE_KEY : COMPANION_STORAGE_KEY;
+}
+
+function syncBinderModeUi() {
+  const isMem = state.binderMode === "memories";
+  const shell = $("mc-shell");
+  if (shell) {
+    shell.dataset.mcBinderMode = state.binderMode;
+    shell.dataset.mcMemTheme = state.memoriesTheme;
+  }
+  document.querySelectorAll("[data-mc-binder-mode]").forEach(btn => {
+    const active = btn.dataset.mcBinderMode === state.binderMode;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  const memSwitch = $("mc-mem-theme-switch");
+  if (memSwitch) memSwitch.hidden = !isMem;
+  document.querySelectorAll("[data-mc-mem-theme]").forEach(btn => {
+    const active = btn.dataset.mcMemTheme === state.memoriesTheme;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  const storyCard = $("mc-memory-story-card");
+  if (storyCard) storyCard.hidden = !isMem;
+  if ($("mc-app-name")) $("mc-app-name").textContent = isMem ? "Memory Album" : "Card Binder";
+}
+
+function setMemoriesTheme(theme = "darkroom") {
+  const next = theme === "scrapbook" ? "scrapbook" : "darkroom";
+  state.memoriesTheme = next;
+  try {
+    localStorage.setItem(COMPANION_MEMORIES_THEME_KEY, next);
+  } catch {}
+  syncBinderModeUi();
+  setStatus(`Memories aesthetic: ${next === "scrapbook" ? "Scrapbook" : "Darkroom"}`);
+}
 
 let alertDismissTimer = null;
 function showAlertBanner(message, level = "error", autoHideMs = 0) {
@@ -465,6 +520,7 @@ async function pushCompanionStateToSheet({ force = false, quiet = true } = {}) {
 }
 
 async function persistLocalCompanionState({ syncSheet = true } = {}) {
+  const storageKey = getActiveStorageKey();
   const payload = {
     project: state.project,
     activeIndex: state.activeIndex,
@@ -473,8 +529,9 @@ async function persistLocalCompanionState({ syncSheet = true } = {}) {
     sourceLabel: state.sourceLabel,
     savedAtMs: Date.now()
   };
+  modeSessions[state.binderMode] = cloneSnapshotValue(payload);
   try {
-    await companionIdbOp("readwrite", st => st.put(payload, COMPANION_STORAGE_KEY));
+    await companionIdbOp("readwrite", st => st.put(payload, storageKey));
   } catch {
     try {
       // Fallback to localStorage without bulky embedded data URIs if IDB is unavailable
@@ -482,7 +539,7 @@ async function persistLocalCompanionState({ syncSheet = true } = {}) {
         ...c,
         img: c.img && c.img.startsWith("data:") ? null : c.img
       }));
-      localStorage.setItem(COMPANION_STORAGE_KEY, JSON.stringify({
+      localStorage.setItem(storageKey, JSON.stringify({
         ...payload,
         project: { ...payload.project, cards: lightCards }
       }));
@@ -490,7 +547,7 @@ async function persistLocalCompanionState({ syncSheet = true } = {}) {
       // Ignore quota overflow
     }
   }
-  if (syncSheet && state.sourceLabel === "Sheet Editor") {
+  if (syncSheet && state.binderMode === "tickets" && state.sourceLabel === "Sheet Editor") {
     await pushCompanionStateToSheet({ force: false, quiet: true });
   }
 }
@@ -543,15 +600,36 @@ async function loadSheetSessionIntoCompanion({ preserveIndex = false, notifyEmpt
   }
 }
 
-async function loadLocalCompanionState() {
+async function loadLocalCompanionState(targetMode = state.binderMode) {
+  const storageKey = getActiveStorageKey(targetMode);
   let raw = null;
   try {
-    raw = await companionIdbOp("readonly", st => st.get(COMPANION_STORAGE_KEY));
+    raw = await companionIdbOp("readonly", st => st.get(storageKey));
   } catch {}
   if (!raw) {
     try {
-      raw = JSON.parse(localStorage.getItem(COMPANION_STORAGE_KEY) || "null");
+      raw = JSON.parse(localStorage.getItem(storageKey) || "null");
     } catch {}
+  }
+
+  if (targetMode === "memories") {
+    if (raw && typeof raw === "object" && raw.project) {
+      const check = validateCompanionProjectInput(raw.project, raw.project.name || "Memory Album");
+      if (check.ok) {
+        state.project = check.project;
+        state.activeIndex = Math.max(0, Math.min(getActiveCards().length - 1, Number(raw.activeIndex) || 0));
+        state.includeBleed = Boolean(raw.includeBleed);
+        state.sourceLabel = String(raw.sourceLabel || "Memories Deck");
+        setDirty(Boolean(raw.isDirty));
+        return;
+      }
+    }
+    state.project = createSampleMemoriesDeck();
+    state.activeIndex = 0;
+    state.includeBleed = false;
+    state.sourceLabel = "Sample Memory Album";
+    setDirty(false);
+    return;
   }
 
   const preferDesktopSheet = !isNativeCapacitor() && window.location?.protocol !== "file:";
@@ -570,6 +648,10 @@ async function loadLocalCompanionState() {
       const check = validateCompanionProjectInput(raw.project, raw.project.name || "Saved Companion Deck");
       if (!check.ok) {
         showAlertBanner(`Could not restore previous local session (${check.error}). Loaded sample deck instead.`, "warn");
+        state.project = createSampleCompanionDeck(6);
+        state.activeIndex = 0;
+        state.sourceLabel = "Sample Preview";
+        setDirty(false);
         return;
       }
       state.project = check.project;
@@ -580,10 +662,67 @@ async function loadLocalCompanionState() {
       if (raw.isDirty) {
         showAlertBanner(`Recovered unsaved local changes for "${state.project.name || "Deck"}".`, "info", 7000);
       }
+      return;
     }
   } catch {
     // Keep clean sample deck on parse error
   }
+  state.project = createSampleCompanionDeck(6);
+  state.activeIndex = 0;
+  state.sourceLabel = "Sample Preview";
+  setDirty(false);
+}
+
+async function setBinderMode(nextMode = "tickets") {
+  const resolved = nextMode === "memories" ? "memories" : "tickets";
+  if (resolved === state.binderMode) return;
+  stopDeckInertia({ snapToCenter: true });
+  setZoomInspect(false);
+  if (state.adjustMode !== "none") setAdjustMode("none");
+  history.endCoalescing();
+
+  // Save current mode session in-memory and to storage before switching
+  await persistLocalCompanionState({ syncSheet: false });
+
+  state.binderMode = resolved;
+  try {
+    localStorage.setItem(COMPANION_BINDER_MODE_KEY, resolved);
+  } catch {}
+  history = historiesByMode[resolved];
+  state.selectedIndices = [];
+  state.selectMode = false;
+  state.flipped = false;
+  state.projectGeneration += 1;
+  const gen = state.projectGeneration;
+
+  const cached = modeSessions[resolved];
+  if (cached?.project) {
+    state.project = cloneSnapshotValue(cached.project);
+    state.activeIndex = Math.max(0, Math.min(getActiveCards().length - 1, Number(cached.activeIndex) || 0));
+    state.includeBleed = Boolean(cached.includeBleed);
+    state.sourceLabel = String(cached.sourceLabel || (resolved === "memories" ? "Memories Deck" : "Local Session"));
+    setDirty(Boolean(cached.isDirty));
+  } else {
+    await loadLocalCompanionState(resolved);
+    modeSessions[resolved] = {
+      project: cloneSnapshotValue(state.project),
+      activeIndex: state.activeIndex,
+      includeBleed: state.includeBleed,
+      isDirty: state.isDirty,
+      sourceLabel: state.sourceLabel
+    };
+    history.initialize(captureHistorySnapshot());
+  }
+
+  state.renderStamp += 1;
+  syncBinderModeUi();
+  syncHistoryButtons();
+  renderStage({ structural: true, resetTrack: true });
+  if (!$("mc-editor")?.hidden) syncEditorInputs();
+  hydrateProjectImages(gen);
+  setStatus(resolved === "memories"
+    ? `Switched to Memories Mode (${state.memoriesTheme === "scrapbook" ? "Scrapbook" : "Darkroom"})`
+    : "Switched to Ticket Card Binder");
 }
 
 async function loadDeckShelf() {
@@ -642,9 +781,53 @@ async function renderDeckShelfModal() {
   const listEl = $("mc-library-list");
   if (!listEl) return;
   const shelf = await loadDeckShelf();
+  let desktopRes = null;
+  try {
+    desktopRes = await desktopSaveStore.listSaves();
+  } catch {
+    desktopRes = null;
+  }
+  const hasDesktopSaves = desktopRes?.backend === "python" && Array.isArray(desktopRes.saves);
+  if ($("mc-library-save-desktop")) $("mc-library-save-desktop").hidden = !(desktopRes?.backend === "python");
+
   listEl.replaceChildren();
+  if (hasDesktopSaves) {
+    const h = document.createElement("div");
+    h.className = "mc-library-section-title";
+    h.textContent = "Desktop Save Library (saves/)";
+    listEl.append(h);
+    if (!desktopRes.saves.length) {
+      const emptyDesk = document.createElement("div");
+      emptyDesk.className = "mc-collection-empty";
+      emptyDesk.textContent = "No .json files inside Studio saves/ folder yet.";
+      listEl.append(emptyDesk);
+    } else {
+      desktopRes.saves.forEach(meta => {
+        const row = document.createElement("div");
+        row.className = "mc-library-row";
+        const when = meta.updatedAt ? new Date(meta.updatedAt).toLocaleDateString() : "";
+        row.innerHTML = `
+          <div class="mc-library-meta">
+            <strong>${escapeHtml(meta.name || meta.file)}</strong>
+            <span>${Number(meta.cardCount) || 0} card${meta.cardCount === 1 ? "" : "s"} · Studio Save${meta.style ? ` · ${escapeHtml(meta.style)}` : ""}${when ? ` · ${escapeHtml(when)}` : ""}</span>
+          </div>
+          <div class="mc-library-row-actions">
+            <button class="mc-btn mc-btn-xs mc-btn-accent" type="button" data-desktop-load="${escapeHtml(meta.file)}">Load</button>
+          </div>`;
+        listEl.append(row);
+      });
+    }
+    const h2 = document.createElement("div");
+    h2.className = "mc-library-section-title";
+    h2.textContent = "Offline Binder Shelf";
+    listEl.append(h2);
+  }
+
   if (!shelf.length) {
-    listEl.innerHTML = `<div class="mc-collection-empty">No decks saved in shelf yet. Open a JSON file or tap "Save Current Deck to Shelf".</div>`;
+    const emptyShelf = document.createElement("div");
+    emptyShelf.className = "mc-collection-empty";
+    emptyShelf.textContent = 'No decks saved in shelf yet. Open a JSON file or tap "Save Current Deck to Shelf".';
+    listEl.append(emptyShelf);
     return;
   }
   shelf.forEach(entry => {
@@ -867,8 +1050,59 @@ const deckMotion = {
   spinning: false,
   settling: false,
   hadSpin: false,
-  crossedCards: 0
+  crossedCards: 0,
+  isRouletteDraw: false
 };
+
+function setAdjustMode(mode = "none") {
+  const next = mode === "photo" || mode === "stamp" ? mode : "none";
+  const toggled = state.adjustMode === next && next !== "none" ? "none" : next;
+  if (toggled !== "none" && state.viewMode !== "showcase") {
+    setViewMode("showcase");
+  }
+  state.adjustMode = toggled;
+  if ($("mc-stage")) $("mc-stage").dataset.adjustMode = state.adjustMode;
+  const hud = $("mc-adjust-hud");
+  if (hud) hud.hidden = state.adjustMode === "none";
+  if ($("mc-adjust-hud-label")) {
+    $("mc-adjust-hud-label").textContent = state.adjustMode === "stamp"
+      ? "Drag on card to move main stamp"
+      : "Drag on card to pan photo crop (scroll to zoom)";
+  }
+  if ($("mc-drag-photo-btn")) {
+    const active = state.adjustMode === "photo";
+    $("mc-drag-photo-btn").classList.toggle("is-ready", active);
+    $("mc-drag-photo-btn").setAttribute("aria-pressed", String(active));
+  }
+  if ($("mc-drag-stamp-btn")) {
+    const active = state.adjustMode === "stamp";
+    $("mc-drag-stamp-btn").classList.toggle("is-ready", active);
+    $("mc-drag-stamp-btn").setAttribute("aria-pressed", String(active));
+  }
+  if (state.adjustMode !== "none") {
+    stopDeckInertia({ snapToCenter: true });
+    if (typeof window !== "undefined" && window.innerWidth < 900) {
+      setEditorOpen(false);
+    }
+  }
+}
+
+function launchRouletteSpin() {
+  const list = getActiveCards();
+  if (list.length <= 1) {
+    setStatus("Add at least 2 cards to spin the roulette!");
+    return;
+  }
+  setAdjustMode("none");
+  setZoomInspect(false);
+  if (state.viewMode !== "showcase") setViewMode("showcase");
+  rouletteAudio.unlock();
+  const dir = Math.random() < 0.5 ? -1 : 1;
+  const vel = dir * (16 + Math.random() * 12);
+  deckMotion.isRouletteDraw = true;
+  startDeckSpin({ velocity: vel, settleOnly: false });
+  setStatus("Spinning roulette… tap the deck anytime to stop!");
+}
 
 const rouletteAudio = createRouletteAudioController();
 
@@ -1042,6 +1276,7 @@ function stopDeckInertia({ snapToCenter = false } = {}) {
     deckMotion.fanBlend = 0;
     deckMotion.hadSpin = false;
     deckMotion.crossedCards = 0;
+    deckMotion.isRouletteDraw = false;
     setMotionActiveAttr(false);
     const track = $("mc-coverflow");
     if (track) delete track.dataset.dragging;
@@ -1051,6 +1286,7 @@ function stopDeckInertia({ snapToCenter = false } = {}) {
 
 function startDeckSpin({ velocity = 0, settleOnly = false } = {}) {
   const preservedCrossed = deckMotion.crossedCards;
+  const preservedRoulette = deckMotion.isRouletteDraw;
   stopDeckInertia({ snapToCenter: false });
   const track = $("mc-coverflow");
   if (track) track.dataset.dragging = "true";
@@ -1059,6 +1295,7 @@ function startDeckSpin({ velocity = 0, settleOnly = false } = {}) {
   deckMotion.spinning = true;
   deckMotion.settling = Boolean(settleOnly);
   deckMotion.hadSpin = !settleOnly || preservedCrossed > 0;
+  deckMotion.isRouletteDraw = preservedRoulette;
   deckMotion.lastTs = performance.now();
 
   const tick = now => {
@@ -1094,9 +1331,21 @@ function startDeckSpin({ velocity = 0, settleOnly = false } = {}) {
       deckMotion.fanBlend *= Math.pow(0.008, dt);
       if (Math.abs(deckMotion.offset) < 0.004 && deckMotion.fanBlend < 0.012) {
         const shouldPlaySettle = deckMotion.hadSpin;
+        const wasRoulette = deckMotion.isRouletteDraw;
         stopDeckInertia({ snapToCenter: true });
         if (shouldPlaySettle) rouletteAudio.playSettle();
         renderStage({ structural: true, moveDir: 0 });
+        if (wasRoulette) {
+          const { card: winCard, index: winIdx } = getActiveCard();
+          const winSlide = $("mc-coverflow")?.querySelector(".mc-cf-slide.is-active");
+          if (winSlide) {
+            winSlide.classList.add("is-roulette-winner");
+            setTimeout(() => winSlide.classList.remove("is-roulette-winner"), 1600);
+          }
+          if (winCard) {
+            setStatus(`Roulette landed on #${winIdx + 1}: ${winCard.title || `Card #${winIdx + 1}`}!`);
+          }
+        }
         if (!$("mc-editor")?.hidden) syncEditorInputs();
         persistLocalCompanionState();
         return;
@@ -1297,7 +1546,34 @@ function renderStage({ structural = true, moveDir = 0, resetTrack = false, refre
   if ($("mc-zen-index")) $("mc-zen-index").textContent = `${index + 1} / ${list.length}`;
   if (state.viewMode === "binder") renderBinderSheet();
   if ($("mc-card-label")) $("mc-card-label").textContent = card.title || `Card #${index + 1}`;
-  if ($("mc-card-subline")) $("mc-card-subline").textContent = `${themeName} · ${card.stx || settings.stamp || "Stamp"}`;
+  if ($("mc-card-subline")) {
+    const effKind = resolveCardKind(card, settings);
+    const subTag = effKind === "memory"
+      ? ([card.loc, card.year, themeName].filter(Boolean).join(" · "))
+      : `${themeName} · ${card.stx || settings.stamp || "Stamp"}`;
+    $("mc-card-subline").textContent = subTag;
+  }
+  const notesPrev = $("mc-card-notes-preview");
+  const isMemMode = state.binderMode === "memories";
+  if (notesPrev) {
+    const noteTxt = String(card.notes || "").trim();
+    notesPrev.hidden = isMemMode || !noteTxt;
+    notesPrev.textContent = (!isMemMode && noteTxt) ? `“${noteTxt}”` : "";
+  }
+  const storyCard = $("mc-memory-story-card");
+  if (storyCard) {
+    storyCard.hidden = !isMemMode;
+    if (isMemMode) {
+      const metaParts = [card.loc, card.year, card.genre].map(v => String(v || "").trim()).filter(Boolean);
+      if ($("mc-memory-story-meta")) {
+        $("mc-memory-story-meta").textContent = metaParts.join(" · ") || "Polaroid Memory";
+      }
+      if ($("mc-memory-story-text")) {
+        const story = String(card.notes || "").trim();
+        $("mc-memory-story-text").textContent = story || "Tap Edit Story to write the memory behind this photo…";
+      }
+    }
+  }
 
   if ($("mc-prev-card")) $("mc-prev-card").disabled = list.length <= 1;
   if ($("mc-next-card")) $("mc-next-card").disabled = list.length <= 1;
@@ -1327,8 +1603,7 @@ function renderStage({ structural = true, moveDir = 0, resetTrack = false, refre
 
 function getCardCategory(card, settings = state.project.settings, lay = computeCompanionCardLayout(settings)) {
   if (card?.kind === "visiting" || lay.isVisiting) return "visiting";
-  if (card?.kind === "album") return "album";
-  return "ticket";
+  return resolveCardKind(card, settings);
 }
 
 function getFilteredSortedCards() {
@@ -1436,6 +1711,7 @@ function renderCollectionGrid() {
     return;
   }
 
+  const allowDragReorder = !hasFilter && String(state.collectionSort || "custom") === "custom" && list.length > 1;
   matches.forEach(({ card, idx }) => {
     const isSelected = selectedSet.has(idx);
     const tile = document.createElement("div");
@@ -1443,9 +1719,10 @@ function renderCollectionGrid() {
     tile.dataset.mcGridIdx = String(idx);
     tile.setAttribute("role", "listitem");
     tile.tabIndex = 0;
+    tile.draggable = allowDragReorder;
     tile.style.setProperty("--mc-aspect", `${lay.CW} / ${lay.CH}`);
 
-    const cacheKey = `${idx}|${card.theme || settings.style || ""}|${settings.cardSize || ""}|${settings.bleedMm || 0}|${state.renderStamp}`;
+    const cacheKey = `${idx}|${card.kind || ""}|${settings.cardKind || ""}|${card.theme || settings.style || ""}|${settings.cardSize || ""}|${settings.bleedMm || 0}|${state.renderStamp}`;
     const cached = gridThumbCache.get(card);
     let frontSvg;
     if (cached && cached.key === cacheKey) {
@@ -1477,6 +1754,55 @@ function renderCollectionGrid() {
         </div>
         <span class="mc-grid-sub">${escapeHtml(subParts || "Trading Card")}</span>
       </div>`;
+    if (allowDragReorder) {
+      tile.addEventListener("dragstart", ev => {
+        gridDraggedIdx = idx;
+        tile.classList.add("is-dragging");
+        if (ev.dataTransfer) {
+          ev.dataTransfer.effectAllowed = "move";
+          ev.dataTransfer.setData("text/x-mc-grid-idx", String(idx));
+        }
+      });
+      tile.addEventListener("dragend", () => {
+        gridDraggedIdx = -1;
+        grid.querySelectorAll(".mc-grid-card").forEach(el => el.classList.remove("is-dragging", "is-drop-before", "is-drop-after"));
+      });
+      tile.addEventListener("dragover", ev => {
+        if (gridDraggedIdx < 0 || gridDraggedIdx === idx) return;
+        ev.preventDefault();
+        const rect = tile.getBoundingClientRect();
+        const after = ev.clientX > rect.left + rect.width / 2;
+        tile.classList.toggle("is-drop-before", !after);
+        tile.classList.toggle("is-drop-after", after);
+      });
+      tile.addEventListener("dragleave", () => {
+        tile.classList.remove("is-drop-before", "is-drop-after");
+      });
+      tile.addEventListener("drop", ev => {
+        ev.preventDefault();
+        const rect = tile.getBoundingClientRect();
+        const after = ev.clientX > rect.left + rect.width / 2;
+        tile.classList.remove("is-drop-before", "is-drop-after");
+        const from = gridDraggedIdx;
+        gridDraggedIdx = -1;
+        if (from < 0 || from >= list.length || from === idx) return;
+        let to = after ? idx + 1 : idx;
+        if (from < to) to -= 1;
+        if (from === to) return;
+        history.endCoalescing();
+        const nextCards = state.project.cards.slice();
+        const [moved] = nextCards.splice(from, 1);
+        nextCards.splice(to, 0, moved);
+        state.project.cards = nextCards;
+        state.activeIndex = to;
+        state.renderStamp += 1;
+        setDirty(true);
+        renderStage({ structural: true, resetTrack: true });
+        history.record(captureHistorySnapshot(), "Reorder cards in grid");
+        persistLocalCompanionState();
+        setStatus(`Moved "${moved?.title || `Card #${from + 1}`}" to slot #${to + 1}.`);
+      });
+    }
     grid.append(tile);
   });
 }
@@ -1572,11 +1898,24 @@ function createNewCard() {
   const settings = state.project.settings || {};
   const lay = computeCompanionCardLayout(settings);
   const nextNum = cards.length + 1;
-  const freshCard = normalizeCompanionCard({
-    title: `New Card ${nextNum}`,
-    year: String(new Date().getFullYear()),
-    ...(lay.isVisiting ? { kind: "visiting" } : {})
-  }, cards.length);
+  const isMemMode = state.binderMode === "memories";
+  const freshCard = normalizeCompanionCard(
+    isMemMode
+      ? {
+          kind: "memory",
+          title: `Memory #${nextNum}`,
+          year: String(new Date().getFullYear()),
+          theme: "polaroid",
+          nfc: false,
+          printMemoryNote: true
+        }
+      : {
+          title: `New Card ${nextNum}`,
+          year: String(new Date().getFullYear()),
+          ...(lay.isVisiting ? { kind: "visiting" } : {})
+        },
+    cards.length
+  );
 
   const insertPos = cards.length ? Math.min(cards.length, state.activeIndex + 1) : 0;
   cards.splice(insertPos, 0, freshCard);
@@ -1712,6 +2051,9 @@ function renderBinderSheet({ turnDir = 0 } = {}) {
       turnGhost = sheetEl.cloneNode(true);
       turnGhost.removeAttribute("id");
       turnGhost.setAttribute("aria-hidden", "true");
+      turnGhost.querySelectorAll("svg").forEach((svgEl, gi) => {
+        svgEl.innerHTML = scopeSvgIds(svgEl.innerHTML, `ghost-${gi}-`);
+      });
       turnGhost.classList.add("mc-binder-sheet-ghost", turnDir > 0 ? "is-turn-out-next" : "is-turn-out-prev");
       stageEl.append(turnGhost);
     }
@@ -1757,10 +2099,10 @@ function renderBinderSheet({ turnDir = 0 } = {}) {
     pocket.classList.toggle("is-active", isActive);
     pocket.tabIndex = 0;
     pocket.dataset.mcBinderIdx = String(cardIdx);
-    const cacheKey = `${cardIdx}|${showBack ? "b" : "f"}|${card.theme || settings.style || ""}|${settings.cardSize || ""}|${state.renderStamp}`;
+    const cacheKey = `${cardIdx}|${showBack ? "b" : "f"}|${card.kind || ""}|${settings.cardKind || ""}|${card.theme || settings.style || ""}|${settings.cardSize || ""}|${state.renderStamp}`;
     let svgMarkup;
     if (!showBack) {
-      const cached = gridThumbCache.get(card);
+      const cached = binderThumbCache.get(card);
       if (cached && cached.key === cacheKey) svgMarkup = cached.svg;
     }
     if (!svgMarkup) {
@@ -1774,7 +2116,7 @@ function renderBinderSheet({ turnDir = 0 } = {}) {
         renderFront: renderCard,
         renderBack: renderCardBack
       }).svg;
-      if (!showBack) gridThumbCache.set(card, { key: cacheKey, svg: svgMarkup });
+      if (!showBack) binderThumbCache.set(card, { key: cacheKey, svg: svgMarkup });
     }
 
     pocket.innerHTML = `
@@ -1807,6 +2149,7 @@ function turnBinderPage(delta) {
 function setViewMode(mode = "showcase") {
   stopDeckInertia({ snapToCenter: true });
   setZoomInspect(false);
+  if (state.adjustMode !== "none") setAdjustMode("none");
   if (mode === "binder") state.viewMode = "binder";
   else if (mode === "collection") state.viewMode = "collection";
   else state.viewMode = "showcase";
@@ -2014,20 +2357,31 @@ function syncEditorInputs() {
   const settings = state.project.settings || {};
   const lay = computeCompanionCardLayout(settings);
   const isVisiting = lay.isVisiting || card.kind === "visiting";
+  const effKind = resolveCardKind(card, settings);
+  const isMemory = !isVisiting && effKind === "memory";
 
   if ($("mc-edit-subtitle")) $("mc-edit-subtitle").textContent = `Card #${index + 1} — edits apply to this card only`;
+  if ($("mc-kind-fld")) $("mc-kind-fld").hidden = lay.isVisiting;
+  if ($("mc-deck-kind-fld")) $("mc-deck-kind-fld").hidden = lay.isVisiting;
+  if ($("mc-in-kind")) $("mc-in-kind").value = (card.kind === "ticket" || card.kind === "album" || card.kind === "memory") ? card.kind : "";
+  if ($("mc-in-deck-kind")) $("mc-in-deck-kind").value = (settings.cardKind === "album" || settings.cardKind === "memory") ? settings.cardKind : "ticket";
+  if ($("mc-code-fld")) $("mc-code-fld").hidden = isMemory;
   if ($("mc-visiting-extra")) $("mc-visiting-extra").hidden = !isVisiting;
-  if ($("mc-lbl-title")) $("mc-lbl-title").textContent = isVisiting ? "Full Name" : "Artist / Title";
-  if ($("mc-lbl-genre")) $("mc-lbl-genre").textContent = isVisiting ? "Role / Title" : "Genre";
-  if ($("mc-lbl-loc")) $("mc-lbl-loc").textContent = isVisiting ? "Company" : "Location";
-  if ($("mc-lbl-year")) $("mc-lbl-year").textContent = isVisiting ? "Phone" : "Year";
+  if ($("mc-lbl-title")) $("mc-lbl-title").textContent = isVisiting ? "Full Name" : (isMemory ? "Memory Title" : "Artist / Title");
+  if ($("mc-lbl-genre")) $("mc-lbl-genre").textContent = isVisiting ? "Role / Title" : (isMemory ? "Front Caption" : "Genre");
+  if ($("mc-lbl-loc")) $("mc-lbl-loc").textContent = isVisiting ? "Company" : (isMemory ? "Trip / Place" : "Location");
+  if ($("mc-lbl-year")) $("mc-lbl-year").textContent = isVisiting ? "Phone" : (isMemory ? "Date" : "Year");
   if ($("mc-lbl-code")) $("mc-lbl-code").textContent = isVisiting ? "Website" : "Code Badge";
+  if ($("mc-lbl-notes")) $("mc-lbl-notes").textContent = isMemory ? "Memory Story (prints on back)" : "Collector / Memory Note";
+  if ($("mc-print-note-wrap")) $("mc-print-note-wrap").hidden = !isMemory;
 
   $("mc-in-title").value = card.title || "";
   $("mc-in-genre").value = (isVisiting ? card.role : card.genre) || card.genre || "";
   $("mc-in-loc").value = (isVisiting ? card.company : card.loc) || card.loc || "";
   $("mc-in-year").value = (isVisiting ? card.phone : card.year) || card.year || "";
   $("mc-in-code").value = (isVisiting ? card.website : card.code) || card.code || "";
+  if ($("mc-in-notes") && document.activeElement !== $("mc-in-notes")) $("mc-in-notes").value = card.notes || "";
+  if ($("mc-in-print-note")) $("mc-in-print-note").checked = card.printMemoryNote !== false;
   $("mc-in-email").value = card.email || "";
   $("mc-in-qr").value = card.qrText || "";
   $("mc-in-address").value = card.address || "";
@@ -2791,7 +3145,56 @@ function bindEvents() {
     setStatus(`Saved "${entry.name}" (${entry.count} cards) to offline shelf.`);
     await renderDeckShelfModal();
   });
+  $("mc-library-save-desktop")?.addEventListener("click", async () => {
+    try {
+      const payload = JSON.parse(serializeCompanionProject(state.project));
+      const res = await desktopSaveStore.writeSave({ name: state.project.name || "Ticket Card Deck", payload });
+      setDirty(false);
+      setStatus(`Saved "${res.meta?.name || state.project.name}" to Studio saves/ (${res.file}).`);
+      await renderDeckShelfModal();
+    } catch (err) {
+      setStatus(`Could not save to Studio folder: ${err?.message || err}`);
+    }
+  });
   $("mc-library-list")?.addEventListener("click", async e => {
+    const deskFile = e.target.closest("[data-desktop-load]")?.dataset?.desktopLoad;
+    if (deskFile) {
+      if (state.isDirty) {
+        const ok = await confirmAction({
+          title: "Replace Unsaved Deck?",
+          message: `You have unsaved edits in "${state.project.name || "this deck"}". Loading "${deskFile}" will replace them unless you save first.`,
+          confirmLabel: "Load Studio Save",
+          danger: true
+        });
+        if (!ok) return;
+      }
+      try {
+        const loaded = await desktopSaveStore.readSave(deskFile);
+        const check = validateCompanionProjectInput(loaded?.data, deskFile);
+        if (!check.ok) {
+          showAlertBanner(`Could not load "${deskFile}": ${check.error}`, "error");
+          return;
+        }
+        state.projectGeneration += 1;
+        const gen = state.projectGeneration;
+        state.project = check.project;
+        state.activeIndex = 0;
+        state.flipped = false;
+        state.selectedIndices = [];
+        state.sourceLabel = `Studio Save · ${deskFile}`;
+        setDirty(false);
+        closeDeckShelfModal();
+        renderStage({ structural: true, resetTrack: true });
+        if (!$("mc-editor")?.hidden) syncEditorInputs();
+        history.initialize(captureHistorySnapshot());
+        persistLocalCompanionState();
+        setStatus(`Loaded "${check.project.name}" (${getActiveCards().length} cards) from Studio saves/.`);
+        hydrateProjectImages(gen);
+      } catch (err) {
+        showAlertBanner(`Could not read "${deskFile}": ${err?.message || err}`, "error");
+      }
+      return;
+    }
     const loadId = e.target.closest("[data-shelf-load]")?.dataset?.shelfLoad;
     const delId = e.target.closest("[data-shelf-del]")?.dataset?.shelfDel;
     const shelf = await loadDeckShelf();
@@ -2850,6 +3253,10 @@ function bindEvents() {
         closePrintPreviewModal();
         return;
       }
+      if (state.adjustMode !== "none") {
+        setAdjustMode("none");
+        return;
+      }
       if (state.zoomInspect) {
         setZoomInspect(false);
         return;
@@ -2894,6 +3301,11 @@ function bindEvents() {
   $("mc-zen-zoom")?.addEventListener("click", () => setZoomInspect(!state.zoomInspect));
   $("mc-zen-btn")?.addEventListener("click", () => setZenMode(!state.zenMode));
   $("mc-zen-exit")?.addEventListener("click", () => setZenMode(false));
+  $("mc-spin-roulette-btn")?.addEventListener("click", launchRouletteSpin);
+  $("mc-zen-spin")?.addEventListener("click", launchRouletteSpin);
+  $("mc-drag-photo-btn")?.addEventListener("click", () => setAdjustMode("photo"));
+  $("mc-drag-stamp-btn")?.addEventListener("click", () => setAdjustMode("stamp"));
+  $("mc-adjust-done")?.addEventListener("click", () => setAdjustMode("none"));
   $("mc-sound-btn")?.addEventListener("click", () => {
     const next = rouletteAudio.setEnabled(!rouletteAudio.isEnabled());
     syncSoundToggleButton();
@@ -2979,6 +3391,26 @@ function bindEvents() {
   });
   $("mc-close-editor")?.addEventListener("click", () => setEditorOpen(false));
 
+  $("mc-edit-story-btn")?.addEventListener("click", () => {
+    setEditorOpen(true);
+    setActiveEditorTab("content");
+    setTimeout(() => {
+      $("mc-in-notes")?.focus();
+    }, 40);
+  });
+
+  document.querySelectorAll("[data-mc-binder-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      setBinderMode(btn.dataset.mcBinderMode);
+    });
+  });
+
+  document.querySelectorAll("[data-mc-mem-theme]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      setMemoriesTheme(btn.dataset.mcMemTheme);
+    });
+  });
+
   document.querySelectorAll("[data-mc-tab]").forEach(btn => {
     btn.addEventListener("click", () => {
       setActiveEditorTab(btn.dataset.mcTab);
@@ -3033,9 +3465,32 @@ function bindEvents() {
   const coverflow = $("mc-coverflow");
   let pointerStart = null;
   let suppressSlideClickUntil = 0;
+  let adjustDragState = null;
 
   touchZone?.addEventListener("pointerdown", e => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (state.adjustMode !== "none" && state.viewMode === "showcase") {
+      const { card } = getActiveCard();
+      const card3d = $("mc-card-3d");
+      const rect = card3d?.getBoundingClientRect();
+      if (card && rect?.width && rect?.height) {
+        e.preventDefault();
+        try { touchZone.setPointerCapture?.(e.pointerId); } catch {}
+        adjustDragState = {
+          id: e.pointerId,
+          mode: state.adjustMode,
+          startX: e.clientX,
+          startY: e.clientY,
+          rect,
+          basePx: Number(card.px) || 0,
+          basePy: Number(card.py) || 0,
+          baseSx: Number(card.stampPos?.x ?? 0.82),
+          baseSy: Number(card.stampPos?.y ?? 0.76),
+          moved: false
+        };
+        return;
+      }
+    }
     rouletteAudio.unlock();
     const wasSpinning = deckMotion.spinning || Math.abs(deckMotion.offset) > 0.01;
     if (wasSpinning) {
@@ -3061,6 +3516,32 @@ function bindEvents() {
   });
 
   touchZone?.addEventListener("pointermove", e => {
+    if (adjustDragState && e.pointerId === adjustDragState.id) {
+      const { card } = getActiveCard();
+      if (!card) return;
+      const dx = e.clientX - adjustDragState.startX;
+      const dy = e.clientY - adjustDragState.startY;
+      if (Math.hypot(dx, dy) > 2) adjustDragState.moved = true;
+      if (adjustDragState.mode === "photo") {
+        const spanW = Math.max(80, adjustDragState.rect.width * 0.45);
+        const spanH = Math.max(80, adjustDragState.rect.height * 0.45);
+        card.px = Math.max(-100, Math.min(100, Math.round(adjustDragState.basePx + (dx / spanW) * 100)));
+        card.py = Math.max(-100, Math.min(100, Math.round(adjustDragState.basePy + (dy / spanH) * 100)));
+      } else if (adjustDragState.mode === "stamp") {
+        const nx = Math.max(0.10, Math.min(0.92, adjustDragState.baseSx + dx / adjustDragState.rect.width));
+        const ny = Math.max(0.10, Math.min(0.92, adjustDragState.baseSy + dy / adjustDragState.rect.height));
+        card.stampPos = {
+          ...(card.stampPos || {}),
+          x: Number(nx.toFixed(3)),
+          y: Number(ny.toFixed(3)),
+          r: Number(card.stampPos?.r ?? -14)
+        };
+      }
+      state.renderStamp += 1;
+      renderStage({ structural: false });
+      if (!$("mc-editor")?.hidden) syncEditorInputs();
+      return;
+    }
     if (pointerStart && e.pointerId === pointerStart.id && getActiveCards().length > 1) {
       const dx = e.clientX - pointerStart.x;
       const dy = e.clientY - pointerStart.y;
@@ -3126,6 +3607,16 @@ function bindEvents() {
   });
 
   const resetTilt = e => {
+    if (adjustDragState && (!e.pointerId || e.pointerId === adjustDragState.id)) {
+      const moved = adjustDragState.moved;
+      const mode = adjustDragState.mode;
+      try { if (e.pointerId) touchZone.releasePointerCapture?.(e.pointerId); } catch {}
+      adjustDragState = null;
+      if (moved) {
+        commitEdit(mode === "stamp" ? "Move stamp on card" : "Adjust photo crop");
+      }
+      return;
+    }
     const card3d = $("mc-card-3d");
     if (card3d) {
       card3d.dataset.tilting = "false";
@@ -3185,6 +3676,18 @@ function bindEvents() {
   touchZone?.addEventListener("pointerup", resetTilt);
   touchZone?.addEventListener("pointerleave", resetTilt);
   touchZone?.addEventListener("pointercancel", resetTilt);
+  touchZone?.addEventListener("wheel", e => {
+    if (state.adjustMode !== "photo" || state.viewMode !== "showcase") return;
+    const { card } = getActiveCard();
+    if (!card) return;
+    e.preventDefault();
+    const curZm = Number(card.zm) || 1;
+    const nextZm = Math.max(1, Math.min(2.5, Number((curZm + (e.deltaY < 0 ? 0.08 : -0.08)).toFixed(2))));
+    if (nextZm === curZm) return;
+    card.zm = nextZm;
+    if (!$("mc-editor")?.hidden) syncEditorInputs();
+    commitEdit("Zoom card photo", "wheel:zm");
+  }, { passive: false });
 
   coverflow?.addEventListener("click", e => {
     if (Date.now() < suppressSlideClickUntil) return;
@@ -3306,6 +3809,51 @@ function bindEvents() {
     commitEdit("Update card option");
   });
 
+  $("mc-merge-json-btn")?.addEventListener("click", () => $("mc-merge-file")?.click());
+  $("mc-merge-file")?.addEventListener("change", async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const validation = validateCompanionProjectInput(text, file.name);
+      if (!validation.ok) {
+        showAlertBanner(`Could not merge "${file.name}": ${validation.error}`, "error");
+        return;
+      }
+      const existingCards = getActiveCards();
+      const incoming = validation.project.cards || [];
+      const room = Math.max(0, MAX_CARDS_LIMIT - existingCards.length);
+      if (!room) {
+        showAlertBanner(`Deck is already at the ${MAX_CARDS_LIMIT}-card limit.`, "warn");
+        return;
+      }
+      const mergedSlice = incoming.slice(0, room).map(c => cloneSnapshotValue(c));
+      if (!mergedSlice.length) return;
+      history.endCoalescing();
+      const firstNewIdx = existingCards.length;
+      state.project.cards = [...existingCards, ...mergedSlice];
+      state.project.count = state.project.cards.length;
+      state.renderStamp += 1;
+      state.activeIndex = firstNewIdx;
+      setDirty(true);
+      renderStage({ structural: true, resetTrack: true });
+      if (!$("mc-editor")?.hidden) syncEditorInputs();
+      history.record(captureHistorySnapshot(), `Merge ${mergedSlice.length} cards`);
+      persistLocalCompanionState();
+      setStatus(`Merged ${mergedSlice.length} card${mergedSlice.length === 1 ? "" : "s"} from ${file.name} (${state.project.cards.length} total).`);
+      hydrateProjectImages(state.projectGeneration);
+    } catch (err) {
+      showAlertBanner(`Failed merging "${file.name}": ${err?.message || err}`, "error");
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  bindChange("mc-in-kind", (c, el) => {
+    if (el.value) c.kind = el.value;
+    else delete c.kind;
+    syncEditorInputs();
+  });
   bindVal("mc-in-title", (c, el) => { c.title = el.value; });
   bindVal("mc-in-genre", (c, el) => {
     if (computeCompanionCardLayout(state.project.settings).isVisiting || c.kind === "visiting") c.role = el.value;
@@ -3324,6 +3872,8 @@ function bindEvents() {
     c.code = el.value;
   });
   bindVal("mc-in-email", (c, el) => { c.email = el.value; });
+  bindVal("mc-in-notes", (c, el) => { c.notes = el.value; });
+  bindChange("mc-in-print-note", (c, el) => { c.printMemoryNote = Boolean(el.checked); });
   bindVal("mc-in-qr", (c, el) => { c.qrText = el.value; });
   bindVal("mc-in-address", (c, el) => { c.address = el.value; });
 
@@ -3845,6 +4395,32 @@ function bindEvents() {
   });
   bindChange("mc-in-nfc", (c, el) => { c.nfc = Boolean(el.checked); });
   bindChange("mc-in-nfc-style", (c, el) => { c.nfcStyle = el.value; });
+  $("mc-in-deck-kind")?.addEventListener("change", e => {
+    history.endCoalescing();
+    state.project.settings.cardKind = e.target.value || "ticket";
+    state.renderStamp += 1;
+    setDirty(true);
+    syncEditorInputs();
+    renderStage({ structural: true });
+    history.record(captureHistorySnapshot(), "Change global card format");
+    persistLocalCompanionState();
+  });
+  $("mc-apply-deck-kind")?.addEventListener("click", () => {
+    const nextKind = $("mc-in-deck-kind")?.value || "ticket";
+    history.endCoalescing();
+    state.project.settings.cardKind = nextKind;
+    (state.project.cards || []).forEach(c => {
+      if (c && c.kind !== "visiting") delete c.kind;
+    });
+    state.renderStamp += 1;
+    setDirty(true);
+    syncEditorInputs();
+    renderStage({ structural: true });
+    history.record(captureHistorySnapshot(), `Apply ${nextKind} format to all cards`);
+    persistLocalCompanionState();
+    const label = nextKind === "memory" ? "Memory Card (Polaroid)" : (nextKind === "album" ? "Album Card" : "Music Ticket");
+    setStatus(`Applied ${label} format to all ${(state.project.cards || []).length} cards.`);
+  });
   $("mc-in-card-size")?.addEventListener("change", e => {
     history.endCoalescing();
     state.project.settings.cardSize = e.target.value;
@@ -3880,12 +4456,32 @@ function bindEvents() {
 }
 
 async function init() {
+  try {
+    const savedMemTheme = localStorage.getItem(COMPANION_MEMORIES_THEME_KEY);
+    if (savedMemTheme === "scrapbook" || savedMemTheme === "darkroom") {
+      state.memoriesTheme = savedMemTheme;
+    }
+    const savedMode = localStorage.getItem(COMPANION_BINDER_MODE_KEY);
+    if (savedMode === "memories" || savedMode === "tickets") {
+      state.binderMode = savedMode;
+    }
+  } catch {}
+  history = historiesByMode[state.binderMode];
+
   hydrateIcons();
   syncSoundToggleButton();
+  syncBinderModeUi();
   bindTapTooltips();
   populateEditorSelects();
   bindEvents();
-  await loadLocalCompanionState();
+  await loadLocalCompanionState(state.binderMode);
+  modeSessions[state.binderMode] = {
+    project: cloneSnapshotValue(state.project),
+    activeIndex: state.activeIndex,
+    includeBleed: state.includeBleed,
+    isDirty: state.isDirty,
+    sourceLabel: state.sourceLabel
+  };
   history.initialize(captureHistorySnapshot());
   syncHistoryButtons();
   syncStyleClipboardButtons();

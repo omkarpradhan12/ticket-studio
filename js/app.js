@@ -3,7 +3,7 @@ import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGrouped
 import { processImageFile, processImageUrl, fetchServerCachedImageMap, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c-fix3";
 import { searchOnlineBands } from "./band-lookup-providers.mjs?v=phase12c-fix3";
 import { searchOnlineAlbums } from "./album-lookup-providers.mjs?v=phase12c-fix3";
-import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, resolvePatternStrokeColor, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix3";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, resolveCardKind, resolvePatternStrokeColor, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix3";
 import { isIntermittentPattern } from "./paper-patterns.mjs?v=phase12c-fix3";
 import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportCardPrinterZip, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c-fix3";
 import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c-fix3";
@@ -47,6 +47,7 @@ import {
   uniqueStampPresetName
 } from "./stamps.mjs?v=phase12c-fix3";
 import {
+  CARD_STYLE_OVERRIDE_KEYS,
   MAX_CARDS_LIMIT,
   blendHex,
   clearCardStylingRecord,
@@ -57,6 +58,7 @@ import {
   sanitizeCardBackOverrides,
   sanitizeCardStyleOverrides
 } from "./card-styles.mjs?v=phase12c-fix3";
+import { resolveCardNfcUrl } from "./companion-utils.mjs?v=phase12c-fix3";
 import {
   generateSeed,
   getSurprisePrefs,
@@ -106,7 +108,7 @@ const SETTINGS_FIELDS = {
   doors: "gdoors", side: "gside", leftMargin: "gleft", admitText: "gadmit", passText: "gpass",
   stamp: "gstamp", stampYear: "gsyear", stampSize: "ssize",
   stampColor: "scol", stampWear: "wear", borderWear: "bwear",
-  gradientSpread: "gspread", gradMode: "grad-mode", paper: "paper", cardSize: "csize",
+  gradientSpread: "gspread", gradMode: "grad-mode", paper: "paper", cardSize: "csize", cardKind: "card-kind",
   cutterCorners: "crad", bleedMm: "bleed-mm",
   grain: "tgr", edgeWear: "tew", scuffs: "tsc", scuffRotation: "tsc-rot",
   paperPattern: "paper-pattern", paperPatternOpacity: "paper-pattern-opacity",
@@ -223,6 +225,9 @@ let cardSearchQuery = "";
 let lastSurpriseSeed = generateSeed();
 let pendingPhotoUploadIndex = -1;
 let sharedPhotoFileInput = null;
+let copiedCardStyle = null;
+let draggedCardIndex = -1;
+const COPYABLE_STYLE_KEYS = Object.freeze([...new Set([...CARD_STYLE_OVERRIDE_KEYS, "h", "s", "accent", "borderStyle"])]);
 const coalescingTimers = new Map();
 const history = new History({ limit: HISTORY_LIMIT, onChange: updateHistoryControls });
 
@@ -690,6 +695,7 @@ function syncVisitingControlsUi() {
   const visiting = isVisitingSize($("csize")?.value);
   if ($("corient-wrap")) $("corient-wrap").hidden = !visiting;
   if ($("vc-badge-wrap")) $("vc-badge-wrap").hidden = !visiting;
+  if ($("card-kind-wrap")) $("card-kind-wrap").hidden = visiting;
   syncCardBackControls();
 }
 
@@ -819,6 +825,7 @@ function renderConfig(one = false, interactive = false) {
   return {
     lay: currentLayout,
     style: settings.style,
+    cardKind: settings.cardKind || "ticket",
     one,
     interactive,
     bleed: settings.bleed,
@@ -3796,9 +3803,12 @@ function buildRows() {
     const imgSrc = card.img || card.imgUrl;
     const isCustomStyled = hasCustomCardStyling(card);
     const isLocked = Boolean(card.locked);
+    const effKind = resolveCardKind(card, studioState.settings);
     const metaText = isVisitingMode
       ? [card.role, card.company].filter(Boolean).join(" · ") || "Visiting card"
-      : [card.genre, card.year].filter(Boolean).join(" · ") || "Ticket card";
+      : (effKind === "memory"
+          ? ([card.loc, card.year].filter(Boolean).join(" · ") || "Memory card")
+          : ([card.genre, card.year].filter(Boolean).join(" · ") || "Ticket card"));
     row.innerHTML = `
       <div class="cv-wrap">
         <div class="cv" tabindex="0" role="button" aria-label="Choose photo for card ${index + 1}">${imgSrc ? "" : `${iconMarkup("upload")}`}</div>
@@ -3806,6 +3816,7 @@ function buildRows() {
       </div>
       <div class="row-content">
         <div class="row-heading">
+          <span class="row-drag-handle" draggable="true" title="Drag to reorder card" aria-hidden="true">⋮⋮</span>
           <button class="card-name" type="button" data-action="select-card" aria-label="Select card ${index + 1}">${index + 1}. ${escapeHtml(card.title || "Untitled card")}</button>
           <span class="card-badges">
             ${isCustomStyled ? `<span class="card-custom-badge" title="Card has custom styling">Custom</span>` : ""}
@@ -3848,11 +3859,48 @@ function buildRows() {
         ensureSharedPhotoInput().click();
       }
     });
-    row.addEventListener("dragover", event => { event.preventDefault(); row.classList.add("drag-over"); });
-    row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
+    const handle = row.querySelector(".row-drag-handle");
+    handle?.addEventListener("dragstart", event => {
+      draggedCardIndex = index;
+      row.classList.add("is-dragging");
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/x-ticket-card-idx", String(index));
+      }
+    });
+    handle?.addEventListener("dragend", () => {
+      draggedCardIndex = -1;
+      document.querySelectorAll("#rows .row").forEach(el => el.classList.remove("is-dragging", "is-drop-before", "is-drop-after", "drag-over"));
+    });
+    row.addEventListener("dragover", event => {
+      event.preventDefault();
+      if (draggedCardIndex >= 0 && draggedCardIndex !== index) {
+        const rect = row.getBoundingClientRect();
+        const after = event.clientY > rect.top + rect.height / 2;
+        row.classList.toggle("is-drop-before", !after);
+        row.classList.toggle("is-drop-after", after);
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      } else {
+        row.classList.add("drag-over");
+      }
+    });
+    row.addEventListener("dragleave", () => {
+      row.classList.remove("drag-over", "is-drop-before", "is-drop-after");
+    });
     row.addEventListener("drop", async event => {
       event.preventDefault();
-      row.classList.remove("drag-over");
+      const rect = row.getBoundingClientRect();
+      const after = event.clientY > rect.top + rect.height / 2;
+      row.classList.remove("drag-over", "is-drop-before", "is-drop-after");
+      const rawIdx = event.dataTransfer?.getData("text/x-ticket-card-idx");
+      const fromIdx = rawIdx !== "" && rawIdx !== undefined ? Number(rawIdx) : draggedCardIndex;
+      if (Number.isInteger(fromIdx) && fromIdx >= 0 && fromIdx < studioState.count && draggedCardIndex >= 0) {
+        draggedCardIndex = -1;
+        let toIdx = after ? index + 1 : index;
+        if (fromIdx < toIdx) toIdx -= 1;
+        if (fromIdx !== toIdx) reorderCard(fromIdx, toIdx);
+        return;
+      }
       const dropped = event.dataTransfer?.files?.[0];
       if (dropped) await setImage(index, () => processImageFile(dropped));
     });
@@ -3981,6 +4029,150 @@ function moveCard(from, to) {
   render();
 }
 
+function reorderCard(from, to) {
+  const clampedFrom = Math.max(0, Math.min(studioState.count - 1, from));
+  const clampedTo = Math.max(0, Math.min(studioState.count - 1, to));
+  if (clampedFrom === clampedTo) return;
+  const active = studioState.cards.slice(0, studioState.count);
+  const trailing = studioState.cards.slice(studioState.count);
+  const [moved] = active.splice(clampedFrom, 1);
+  active.splice(clampedTo, 0, moved);
+  studioState.cards = [...active, ...trailing];
+  studioState.selectedCard = clampedTo;
+  selectedCards = new Set([clampedTo]);
+  recordDiscrete("reorder cards");
+  currentLayout = layoutFromControls();
+  buildRows();
+  render();
+  message(`Moved "${moved?.title || `Card #${clampedFrom + 1}`}" to position #${clampedTo + 1}.`);
+}
+
+function syncStyleClipboardButtons() {
+  const ready = Boolean(copiedCardStyle);
+  ["insp-paste-style", "pv-paste-style", "multi-paste-style"].forEach(id => {
+    const el = $(id);
+    if (el) el.disabled = !ready;
+  });
+}
+
+function copyStyleFromCard(idx) {
+  const card = studioState.cards[idx];
+  if (!card) return;
+  const snap = {};
+  COPYABLE_STYLE_KEYS.forEach(k => {
+    if (card[k] !== undefined) {
+      snap[k] = typeof structuredClone === "function" ? structuredClone(card[k]) : JSON.parse(JSON.stringify(card[k]));
+    }
+  });
+  copiedCardStyle = snap;
+  syncStyleClipboardButtons();
+  message(`Copied style from "${card.title || `Card #${idx + 1}`}".`);
+}
+
+function pasteStyleToCards(indices = []) {
+  if (!copiedCardStyle) return;
+  const targets = indices.filter(i => Number.isInteger(i) && i >= 0 && i < studioState.count);
+  if (!targets.length) return;
+  targets.forEach(idx => {
+    const cur = studioState.cards[idx];
+    if (!cur) return;
+    const next = { ...cur };
+    COPYABLE_STYLE_KEYS.forEach(k => { delete next[k]; });
+    Object.entries(copiedCardStyle).forEach(([k, val]) => {
+      next[k] = typeof structuredClone === "function" ? structuredClone(val) : JSON.parse(JSON.stringify(val));
+    });
+    cardIds.set(next, cardIdentity(cur));
+    studioState.cards = studioState.cards.map((c, ci) => (ci === idx ? next : c));
+  });
+  recordDiscrete(targets.length > 1 ? `paste style to ${targets.length} cards` : "paste card style");
+  buildRows();
+  render();
+  message(`Pasted style onto ${targets.length} card${targets.length === 1 ? "" : "s"}.`);
+}
+
+function batchAutoFillQr(indices = null) {
+  const targets = Array.isArray(indices) && indices.length
+    ? indices.filter(i => Number.isInteger(i) && i >= 0 && i < studioState.count)
+    : Array.from({ length: studioState.count }, (_, i) => i);
+  const cfg = renderConfig();
+  let updated = 0;
+  targets.forEach(idx => {
+    const card = studioState.cards[idx];
+    if (!card || String(card.qrText || "").trim()) return;
+    const url = resolveCardNfcUrl(card, cfg);
+    if (!url) return;
+    updateCard(idx, { qrText: url });
+    updated += 1;
+  });
+  if (!updated) {
+    message("All targeted cards already have QR links (or lack a title/link).");
+    return;
+  }
+  recordDiscrete(`auto-fill QR on ${updated} card${updated === 1 ? "" : "s"}`);
+  buildRows();
+  render();
+  message(`Generated QR links on ${updated} card${updated === 1 ? "" : "s"}.`);
+}
+
+function cardExportSlug(idx) {
+  const card = studioState.cards[idx];
+  const slug = String(card?.title || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return slug || `card-${idx + 1}`;
+}
+
+async function exportSingleCardPng(idx) {
+  if (idx < 0 || !studioState.cards[idx]) return;
+  try {
+    message(`Rendering card #${idx + 1} PNG…`);
+    await refreshCardPhotos({ indices: [idx], quietIfNone: true, repairBroken: true });
+    const lay = currentLayout || layoutFromControls();
+    const canvas = await rasterizeSvg(sheetCardPreviewSvg(idx), Math.round((CW + 16) * 12), Math.round((lay.CH + 16) * 12));
+    await new Promise((resolve, reject) => canvas.toBlob(blob => {
+      if (!blob) {
+        reject(new Error("Canvas export failed."));
+        return;
+      }
+      triggerDownload(blob, `${cardExportSlug(idx)}.png`);
+      resolve();
+    }));
+    message(`Saved ${cardExportSlug(idx)}.png (300 dpi).`);
+  } catch (error) {
+    message("Card PNG export failed: " + error.message);
+  }
+}
+
+async function exportSingleCardPdf(idx) {
+  if (idx < 0 || !studioState.cards[idx]) return;
+  const J = window.jspdf && window.jspdf.jsPDF;
+  if (!J) {
+    message("PDF library offline. Try PNG or SVG.");
+    return;
+  }
+  try {
+    message(`Rendering card #${idx + 1} PDF…`);
+    await refreshCardPhotos({ indices: [idx], quietIfNone: true, repairBroken: true });
+    const lay = currentLayout || layoutFromControls();
+    const ptW = (lay.physW || 60) * 72 / 25.4;
+    const ptH = (lay.physH || 84) * 72 / 25.4;
+    const ori = ptW > ptH ? "landscape" : "portrait";
+    const doc = new J({ unit: "pt", format: [ptW, ptH], orientation: ori });
+    const pxW = Math.max(600, Math.round(ptW / 72 * 300));
+    const pxH = Math.max(600, Math.round(ptH / 72 * 300));
+    const frontCanvas = await rasterizeSvg(sheetCardPreviewSvg(idx), pxW, pxH);
+    doc.addImage(frontCanvas.toDataURL("image/jpeg", 0.94), "JPEG", 0, 0, ptW, ptH);
+    if (Boolean($("card-back")?.checked)) {
+      const backCanvas = await rasterizeSvg(backCardPreviewSvg(idx), pxW, pxH);
+      doc.addPage([ptW, ptH], ori);
+      doc.addImage(backCanvas.toDataURL("image/jpeg", 0.94), "JPEG", 0, 0, ptW, ptH);
+    }
+    const fname = `${cardExportSlug(idx)}.pdf`;
+    doc.save(fname);
+    message(`Saved ${fname} (300 dpi).`);
+  } catch (error) {
+    message("Card PDF export failed: " + error.message);
+  }
+}
+
 function setCount(value) {
   studioState.count = Math.max(1, Math.min(MAX_CARDS, Number.parseInt(value, 10) || 1));
   if (studioState.cards.length < studioState.count) {
@@ -4042,7 +4234,9 @@ async function importJson(text, { cardsOnly = false } = {}) {
       px: Math.max(-100, Math.min(100, Number(item.photoX) || 0)),
       py: Math.max(-100, Math.min(100, Number(item.photoY) || 0)),
       ...styleOverrides,
-      ...(item.kind === "album" || item.kind === "visiting" ? { kind: item.kind } : {}),
+      ...(item.kind === "ticket" || item.kind === "album" || item.kind === "visiting" || item.kind === "memory" ? { kind: item.kind } : {}),
+      ...(item.notes !== undefined && String(item.notes).trim() ? { notes: String(item.notes) } : (item.memoryNote !== undefined && String(item.memoryNote).trim() ? { notes: String(item.memoryNote) } : {})),
+      ...(item.printMemoryNote !== undefined ? { printMemoryNote: Boolean(item.printMemoryNote) } : {}),
       ...(item.role ? { role: String(item.role) } : {}),
       ...(item.company ? { company: String(item.company) } : {}),
       ...(item.phone ? { phone: String(item.phone) } : {}),
@@ -4593,14 +4787,25 @@ function syncPreviewControls() {
   const triState = val => val === undefined ? "" : (val ? "1" : "0");
   const cfg = renderConfig();
   const isVisitingMode = isVisitingSize($("csize")?.value);
-  if ($("pv-title-label")) $("pv-title-label").textContent = isVisitingMode ? "Full name" : "Artist / band name";
+  const isMemoryMode = !isVisitingMode && resolveCardKind(card, cfg) === "memory";
+  if ($("pv-kind")?.closest(".pv-kind-fld")) $("pv-kind").closest(".pv-kind-fld").hidden = isVisitingMode;
+  setVal("pv-kind", card.kind === "ticket" || card.kind === "album" || card.kind === "memory" ? card.kind : "");
+  if ($("pv-title-label")) $("pv-title-label").textContent = isVisitingMode ? "Full name" : (isMemoryMode ? "Memory title" : "Artist / band name");
+  if ($("pv-genre-lbl")) $("pv-genre-lbl").textContent = isMemoryMode ? "Short front caption" : "Genre";
+  if ($("pv-loc-lbl")) $("pv-loc-lbl").textContent = isMemoryMode ? "Trip / place" : "Origin / place";
+  if ($("pv-year-lbl")) $("pv-year-lbl").textContent = isMemoryMode ? "Date" : "Year";
   document.querySelectorAll(".pv-band-fld").forEach(el => { el.hidden = isVisitingMode; });
+  document.querySelectorAll(".pv-code-fld").forEach(el => { el.hidden = isVisitingMode || isMemoryMode; });
   document.querySelectorAll(".pv-vc-fld").forEach(el => { el.hidden = !isVisitingMode; });
   setVal("pv-title", card.title || "");
   setVal("pv-genre", card.genre || "");
   setVal("pv-loc", card.loc || "");
   setVal("pv-year", card.year || "");
   setVal("pv-code", card.code || "");
+  setVal("pv-notes", card.notes || "");
+  setVal("pv-print-note", card.printMemoryNote !== false);
+  if ($("pv-print-note-wrap")) $("pv-print-note-wrap").hidden = !isMemoryMode;
+  if ($("pv-notes-lbl")) $("pv-notes-lbl").textContent = isMemoryMode ? "Memory note / story (prints on back)" : "Collector note";
   setVal("pv-role", card.role ?? "");
   setVal("pv-company", card.company ?? "");
   setVal("pv-phone", card.phone ?? "");
@@ -6333,6 +6538,34 @@ function bindEvents() {
     syncCardBackControls();
     scheduleRender();
   }));
+  $("card-kind")?.addEventListener("change", () => {
+    studioState.settings.cardKind = $("card-kind")?.value || "ticket";
+    buildRows();
+    syncInspector();
+    if (!$("pv")?.hidden) syncPreviewControls();
+    recordDiscrete("change global card format");
+    render();
+  });
+  $("apply-card-kind-all")?.addEventListener("click", () => {
+    const nextKind = $("card-kind")?.value || "ticket";
+    studioState.settings.cardKind = nextKind;
+    studioState.cards = studioState.cards.map(c => {
+      if (!c || c.kind === "visiting") return c;
+      if (!("kind" in c)) return c;
+      const { kind: _k, ...rest } = c;
+      const clean = { ...rest };
+      cardIds.set(clean, cardIdentity(c));
+      return clean;
+    });
+    recordDiscrete(`apply ${nextKind} format to all cards`);
+    buildRows();
+    syncInspector();
+    if (!$("pv")?.hidden) syncPreviewControls();
+    render();
+    const label = nextKind === "memory" ? "Memory Card (Polaroid)" : (nextKind === "album" ? "Album Card" : "Music Ticket");
+    message(`Applied ${label} format to all ${studioState.count} cards.`);
+    showUndoToast(`Applied ${label} format to all cards.`);
+  });
   ["card-back-bg-mode", "card-back-grad-mode", "card-back-paper-pattern", "card-back-paper-color-mode", "card-back-border-style", "card-back-border-mode", "card-back-logo-mode", "card-back-stamp-shape", "card-back-stamp-fill", "card-back-stamp-wash-mode"].forEach(id => {
     $(id)?.addEventListener("change", () => {
       if (pvbEditScope === "card") commitPvbCardOverrides();
@@ -7473,6 +7706,7 @@ function bindEvents() {
   $("tools-surprise")?.addEventListener("click", () => $("surprise-all")?.click());
   $("tools-surprise-opts")?.addEventListener("click", () => $("surprise-tune")?.click());
   $("tools-randomise")?.addEventListener("click", () => $("rnd")?.click());
+  $("tools-batch-qr")?.addEventListener("click", () => batchAutoFillQr(null));
   $("tools-reset-cards")?.addEventListener("click", () => $("reset-all-cards")?.click());
   $("tools-refresh-photos")?.addEventListener("click", () => refreshCardPhotos({ quietIfNone: false, repairBroken: true }));
   $("tools-samples")?.addEventListener("click", () => $("smp")?.click());
@@ -7964,6 +8198,7 @@ function bindEvents() {
     ["pv-email", "email", "change card email"],
     ["pv-website", "website", "change card website"],
     ["pv-address", "address", "change card address"],
+    ["pv-notes", "notes", "change card note"],
     ["pv-qrtext", "qrText", "change card QR value"],
     ["pv-stx", "stx", "change card stamp text"],
     ["pv-left-margin", "leftMargin", "change card left margin text"],
@@ -8451,22 +8686,40 @@ function bindEvents() {
   $("pv-reset-style")?.addEventListener("click", () => {
     if (previewIndex >= 0) resetSingleCardStyling(previewIndex);
   });
-  $("pvsvg").addEventListener("click", downloadCardSvg);
-  $("pvpng").addEventListener("click", async () => {
-    try {
-      await refreshCardPhotos({ indices: [previewIndex], quietIfNone: true, repairBroken: true });
-      const lay = currentLayout || layoutFromControls();
-      const canvas = await rasterizeSvg(sheetCardPreviewSvg(previewIndex), Math.round((CW + 16) * 12), Math.round((lay.CH + 16) * 12));
-      await new Promise((resolve, reject) => canvas.toBlob(blob => {
-        if (!blob) {
-          reject(new Error("Canvas export failed."));
-          return;
-        }
-        triggerDownload(blob, `card-${previewIndex + 1}.png`);
-        resolve();
-      }));
-    } catch (error) { message("Card PNG export failed: " + error.message); }
+  $("pv-copy-style")?.addEventListener("click", () => {
+    if (previewIndex >= 0) copyStyleFromCard(previewIndex);
   });
+  $("pv-paste-style")?.addEventListener("click", () => {
+    if (previewIndex >= 0) pasteStyleToCards([previewIndex]);
+  });
+  $("pv-kind")?.addEventListener("change", event => {
+    if (previewIndex < 0) return;
+    const nextKind = event.target.value;
+    const patch = nextKind ? { kind: nextKind } : { kind: "" };
+    updateCard(previewIndex, patch);
+    if (!nextKind) {
+      const cur = studioState.cards[previewIndex];
+      if (cur && "kind" in cur) {
+        const { kind: _k, ...rest } = cur;
+        const clean = { ...rest };
+        cardIds.set(clean, cardIdentity(cur));
+        studioState.cards = studioState.cards.map((c, ci) => (ci === previewIndex ? clean : c));
+      }
+    }
+    recordDiscrete("change card type");
+    syncPreviewControls();
+    buildRows();
+    render();
+  });
+  $("pv-print-note")?.addEventListener("change", event => {
+    if (previewIndex < 0) return;
+    updateCard(previewIndex, { printMemoryNote: Boolean(event.target.checked) });
+    recordDiscrete("toggle print memory note");
+    render();
+  });
+  $("pvsvg").addEventListener("click", downloadCardSvg);
+  $("pvpdf")?.addEventListener("click", () => exportSingleCardPdf(previewIndex));
+  $("pvpng").addEventListener("click", () => exportSingleCardPng(previewIndex));
   $("sheets").addEventListener("click", event => {
     if (event.target.closest(".pp, .st-ui")) return;
     const backElement = event.target.closest(".card-back[data-bi]");
@@ -9166,8 +9419,15 @@ function syncRightInspector() {
   if ($("insp-duplicate")) $("insp-duplicate").disabled = studioState.count >= MAX_CARDS;
 
   const isVisitingMode = isVisitingSize($("csize")?.value);
-  if ($("insp-title-label")) $("insp-title-label").textContent = isVisitingMode ? "Full name" : "Artist / band name";
+  const isMemoryMode = !isVisitingMode && resolveCardKind(card, studioState.settings) === "memory";
+  if ($("insp-kind")?.closest(".insp-kind-fld")) $("insp-kind").closest(".insp-kind-fld").hidden = isVisitingMode;
+  setVal("insp-kind", card.kind === "ticket" || card.kind === "album" || card.kind === "memory" ? card.kind : "");
+  if ($("insp-title-label")) $("insp-title-label").textContent = isVisitingMode ? "Full name" : (isMemoryMode ? "Memory title" : "Artist / band name");
+  if ($("insp-genre-lbl")) $("insp-genre-lbl").textContent = isMemoryMode ? "Short front caption" : "Genre";
+  if ($("insp-loc-lbl")) $("insp-loc-lbl").textContent = isMemoryMode ? "Trip / place" : "Origin / place";
+  if ($("insp-year-lbl")) $("insp-year-lbl").textContent = isMemoryMode ? "Date" : "Year";
   cardPanel?.querySelectorAll(".insp-band-fld").forEach(el => { el.hidden = isVisitingMode; });
+  cardPanel?.querySelectorAll(".insp-code-fld").forEach(el => { el.hidden = isVisitingMode || isMemoryMode; });
   cardPanel?.querySelectorAll(".insp-vc-fld").forEach(el => { el.hidden = !isVisitingMode; });
 
   setVal("insp-title-in", card.title || "");
@@ -9175,6 +9435,11 @@ function syncRightInspector() {
   setVal("insp-loc-in", card.loc || "");
   setVal("insp-year-in", card.year || "");
   setVal("insp-code-in", card.code || "");
+  setVal("insp-notes-in", card.notes || "");
+  setVal("insp-print-note", card.printMemoryNote !== false);
+  if ($("insp-print-note-wrap")) $("insp-print-note-wrap").hidden = !isMemoryMode;
+  if ($("insp-notes-lbl")) $("insp-notes-lbl").textContent = isMemoryMode ? "Memory note / story (prints on back)" : "Collector / memory note";
+  syncStyleClipboardButtons();
   setVal("insp-role-in", card.role ?? "");
   setVal("insp-company-in", card.company ?? "");
   setVal("insp-phone-in", card.phone ?? "");
@@ -9358,6 +9623,40 @@ function applyCardQrAction(idx, rawValue, { fromPreview = false } = {}) {
 
 function bindRightInspectorEvents() {
   $("insp-to-doc")?.addEventListener("click", () => clearCardSelection());
+  $("insp-copy-style")?.addEventListener("click", () => {
+    if (studioState.selectedCard >= 0) copyStyleFromCard(studioState.selectedCard);
+  });
+  $("insp-paste-style")?.addEventListener("click", () => {
+    if (studioState.selectedCard >= 0) pasteStyleToCards([studioState.selectedCard]);
+  });
+  $("insp-export-png")?.addEventListener("click", () => exportSingleCardPng(studioState.selectedCard));
+  $("insp-export-pdf")?.addEventListener("click", () => exportSingleCardPdf(studioState.selectedCard));
+  $("insp-kind")?.addEventListener("change", event => {
+    const idx = studioState.selectedCard;
+    if (idx < 0) return;
+    const nextKind = event.target.value;
+    if (nextKind) {
+      updateCard(idx, { kind: nextKind });
+    } else {
+      const cur = studioState.cards[idx];
+      if (cur && "kind" in cur) {
+        const { kind: _k, ...rest } = cur;
+        const clean = { ...rest };
+        cardIds.set(clean, cardIdentity(cur));
+        studioState.cards = studioState.cards.map((c, ci) => (ci === idx ? clean : c));
+      }
+    }
+    recordDiscrete("change card type");
+    buildRows();
+    render();
+  });
+  $("insp-print-note")?.addEventListener("change", event => {
+    const idx = studioState.selectedCard;
+    if (idx < 0) return;
+    updateCard(idx, { printMemoryNote: Boolean(event.target.checked) });
+    recordDiscrete("toggle print memory note");
+    render();
+  });
   $("insp-open-modal")?.addEventListener("click", () => {
     if (studioState.selectedCard >= 0) openPreview(studioState.selectedCard);
   });
@@ -9409,6 +9708,7 @@ function bindRightInspectorEvents() {
     ["insp-email-in", "email", "change card email"],
     ["insp-website-in", "website", "change card website"],
     ["insp-address-in", "address", "change card address"],
+    ["insp-notes-in", "notes", "change card note"],
     ["insp-qrtext-in", "qrText", "change card QR value"],
     ["insp-left-margin", "leftMargin", "change card left margin text"],
     ["insp-side", "side", "change card right margin text"],
@@ -9885,6 +10185,12 @@ function bindRightInspectorEvents() {
     const val = event.target.value;
     if (val === "__keep__") return;
     applyMultiUpdate(() => ({ cornerHardware: val }), `set hardware on ${selectedCards.size} cards`);
+  });
+  $("multi-paste-style")?.addEventListener("click", () => {
+    pasteStyleToCards([...selectedCards]);
+  });
+  $("multi-batch-qr")?.addEventListener("click", () => {
+    batchAutoFillQr([...selectedCards]);
   });
   $("multi-surprise")?.addEventListener("click", () => {
     const targets = [...selectedCards].filter(i => i >= 0 && i < studioState.count);

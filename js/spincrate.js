@@ -1,6 +1,8 @@
 import { bindTapTooltips, hydrateIcons } from "./icons.mjs?v=phase12c-fix3";
 import { ANGLE_MODES, TURNTABLE_MODELS, createSpinCrate3DController } from "./spincrate-3d.mjs?v=phase12c-fix3";
-import { loadSession } from "./storage.js?v=phase12c-fix3";
+import { MAX_CARDS_LIMIT } from "./card-styles.mjs?v=phase12c-fix3";
+import { processImageUrl } from "./image-utils.js?v=phase12c-fix3";
+import { DEFAULT_CARDS, loadSession, persistSession } from "./storage.js?v=phase12c-fix3";
 import {
   VINYL_COLORS,
   buildMirrorQueries,
@@ -524,6 +526,7 @@ function syncTurntableUi() {
     if ($("sc-now-title")) $("sc-now-title").textContent = "Drag a vinyl LP onto the platter";
     if ($("sc-now-artist")) $("sc-now-artist").textContent = "Titles stay hidden inside sealed sleeves until pulled.";
     if ($("sc-ytm-link")) $("sc-ytm-link").hidden = true;
+    if ($("sc-send-sheet-btn")) $("sc-send-sheet-btn").hidden = true;
     if ($("sc-embed-warning")) $("sc-embed-warning").hidden = true;
     if ($("sc-time-cur")) $("sc-time-cur").textContent = "0:00";
     if ($("sc-time-dur")) $("sc-time-dur").textContent = "0:00";
@@ -572,6 +575,10 @@ function syncTurntableUi() {
   if ($("sc-ytm-link")) {
     $("sc-ytm-link").href = ytmUrl;
     $("sc-ytm-link").hidden = !activeVid && !rec.url;
+  }
+  if ($("sc-send-sheet-btn")) {
+    $("sc-send-sheet-btn").hidden = false;
+    $("sc-send-sheet-btn").disabled = false;
   }
   if ($("sc-ytm-fallback")) $("sc-ytm-fallback").href = ytmUrl;
   renderAlbumDrawer(rec);
@@ -1277,6 +1284,7 @@ function renderManageList() {
       </div>
       <div class="sc-manage-btns">
         <button class="g xs" type="button" data-sc-act="toggle-seal">${rec.revealed ? "Seal" : "Unseal"}</button>
+        <button class="g xs" type="button" data-sc-act="send-sheet" title="Add to Sheet Editor as a card with YouTube Music QR">To Sheet</button>
         <button class="g xs" type="button" data-sc-act="mirror" title="Find and attach a different YouTube audio mirror to this record">Mirror</button>
         <button class="g xs" type="button" data-sc-act="spin">Spin</button>
         <button class="g xs" type="button" data-sc-act="edit">Edit</button>
@@ -1575,7 +1583,89 @@ function bindEvents() {
     }
   });
 
+async function sendVinylToSheet(rec, triggerBtn = null) {
+  if (!rec) return;
+  const origText = triggerBtn?.textContent || "";
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = "Sending…";
+  }
+  try {
+    const existing = await loadSession();
+    const baseCards = Array.isArray(existing?.cards) && existing.cards.length
+      ? existing.cards.slice()
+      : DEFAULT_CARDS.map(c => ({ ...c }));
+    const count = Math.max(1, Math.min(MAX_CARDS_LIMIT, Number(existing?.count) || baseCards.length));
+    const active = baseCards.slice(0, count);
+    if (active.length >= MAX_CARDS_LIMIT) {
+      setStatus(`Sheet Editor is already at the ${MAX_CARDS_LIMIT}-card limit.`);
+      return;
+    }
+    const isAlbum = Array.isArray(rec.tracks) && rec.tracks.length > 1;
+    const links = buildYouTubeLinks(rec.videoId || "");
+    const musicUrl = rec.playlistId
+      ? buildYouTubePlaylistUrl(rec.playlistId)
+      : (rec.url || links.musicUrl || "");
+    const coverSrc = sanitizeCoverUrl(rec.coverUrl || "");
+    let imgData = { img: null, imgUrl: coverSrc, corsLimited: Boolean(coverSrc) };
+    if (coverSrc) {
+      try {
+        imgData = { ...(await processImageUrl(coverSrc)), imgUrl: coverSrc };
+      } catch {
+        imgData = { img: coverSrc, imgUrl: coverSrc, corsLimited: true };
+      }
+    }
+    const waxHues = { obsidian: 24, ruby: 350, cobalt: 215, amber: 38, jade: 152, amethyst: 278, pearl: 42 };
+    const hue = waxHues[rec.vinylColor] ?? 24;
+    const newCard = {
+      title: String(rec.title || "Untitled Vinyl").trim(),
+      genre: String(rec.genre || (isAlbum ? "Album LP" : "Vinyl")).trim(),
+      loc: String(rec.artist || "").trim(),
+      year: String(new Date().getFullYear()),
+      code: String(rec.pressingCode || "").trim(),
+      ...(isAlbum ? { kind: "album" } : {}),
+      ...imgData,
+      h: hue,
+      s: 0.78,
+      sk: "vinyl",
+      stx: String(rec.pressingCode || "VINYL").trim(),
+      nfc: true,
+      nfcStyle: "ytmusic",
+      ...(musicUrl ? { qrText: musicUrl, nfcUrl: musicUrl } : {}),
+      ...(isAlbum ? { notes: `${rec.tracks.length} tracks · SpinCrate Album LP` } : {})
+    };
+    const nextCards = [...active, newCard];
+    await persistSession({
+      ...(existing && typeof existing === "object" ? existing : {}),
+      v: 1,
+      count: nextCards.length,
+      cards: nextCards
+    });
+    setStatus(`Sent "${newCard.title}" to Sheet Editor as Card #${nextCards.length}${musicUrl ? " with scannable QR!" : "!"}`);
+    if (triggerBtn) {
+      triggerBtn.textContent = "Sent ✓";
+      setTimeout(() => {
+        if (triggerBtn.isConnected) {
+          triggerBtn.disabled = false;
+          triggerBtn.textContent = origText || "To Sheet";
+        }
+      }, 1500);
+      return;
+    }
+  } catch (err) {
+    setStatus(`Could not send to Sheet: ${err?.message || err}`);
+  }
+  if (triggerBtn) {
+    triggerBtn.disabled = false;
+    triggerBtn.textContent = origText || "To Sheet";
+  }
+}
+
   $("sc-eject-btn")?.addEventListener("click", ejectTurntableDisc);
+  $("sc-send-sheet-btn")?.addEventListener("click", () => {
+    const rec = crateState.records.find(r => r.id === crateState.currentRecordId);
+    if (rec) sendVinylToSheet(rec, $("sc-send-sheet-btn"));
+  });
 
   $("sc-mute-btn")?.addEventListener("click", () => {
     crateState.muted = !crateState.muted;
@@ -1850,6 +1940,8 @@ function bindEvents() {
     if (act === "spin") {
       $("sc-manage-modal").hidden = true;
       loadRecordOnTurntable(rec.id, { autoplay: true });
+    } else if (act === "send-sheet") {
+      await sendVinylToSheet(rec, btn);
     } else if (act === "mirror") {
       btn.disabled = true;
       btn.textContent = "Searching…";

@@ -16,7 +16,7 @@ const KNOWN_CARD_KEYS = new Set([
   "abbreviation", "abbr", "code", "h", "s", "accent",
   "img", "photo", "imgUrl", "photoUrl", "image", "iw", "ih",
   "zm", "photoZoom", "px", "photoX", "py", "photoY", "corsLimited",
-  "kind", "role", "company", "phone", "email", "website", "address", "qrText", "nfcUrl",
+  "kind", "notes", "memoryNote", "printMemoryNote", "role", "company", "phone", "email", "website", "address", "qrText", "nfcUrl",
   "stampText", "stx", "stampShape", "sk", "borderStyle", "locked",
   ...Object.keys(blankCard()),
   ...CARD_STYLE_OVERRIDE_KEYS
@@ -114,6 +114,72 @@ export function createSampleCompanionDeck(limit = 6) {
   };
 }
 
+export function createSampleMemoriesDeck() {
+  const starter = [
+    {
+      kind: "memory",
+      title: "Evening at Palolem",
+      genre: "Golden hour by the boats",
+      loc: "Goa",
+      year: "Dec 2026",
+      theme: "polaroid",
+      nfc: false,
+      h: 26,
+      s: 0.72,
+      notes: "Stayed past sunset listening to waves roll in while boats drifted back to shore.",
+      printMemoryNote: true
+    },
+    {
+      kind: "memory",
+      title: "Tokyo Station Rain",
+      genre: "Neon reflections on brick",
+      loc: "Tokyo",
+      year: "Nov 2026",
+      theme: "polaroid",
+      nfc: false,
+      h: 212,
+      s: 0.65,
+      notes: "Two crates deep in Shimokitazawa records before catching the last Yamanote train back.",
+      printMemoryNote: true
+    },
+    {
+      kind: "memory",
+      title: "Hilltop Coffee Stop",
+      genre: "Pine mist & warm ceramic mugs",
+      loc: "Manali",
+      year: "Aug 2026",
+      theme: "polaroid",
+      nfc: false,
+      h: 36,
+      s: 0.7,
+      notes: "Pulled off the pass road just as the fog cleared across the valley.",
+      printMemoryNote: true
+    },
+    {
+      kind: "memory",
+      title: "Midnight Coastal Drive",
+      genre: "Windows down, cassette playing",
+      loc: "Konkan",
+      year: "Oct 2026",
+      theme: "polaroid",
+      nfc: false,
+      h: 344,
+      s: 0.68,
+      notes: "Stopped halfway for masala chai under empty streetlights.",
+      printMemoryNote: true
+    }
+  ];
+  const cards = starter.map((c, i) => normalizeCompanionCard(c, i));
+  return {
+    version: 1,
+    name: "Sample Memory Album",
+    savedAt: new Date().toISOString(),
+    count: cards.length,
+    settings: { ...SET0, style: "polaroid", cardBack: true, nfc: false },
+    cards
+  };
+}
+
 /**
  * Normalizes a card from either Ticket Card Studio's export schema (`name`, `place`,
  * `abbreviation`, `photo`, `photoUrl`, `photoZoom`, `photoX`, `photoY`, `stampShape`,
@@ -174,7 +240,11 @@ export function normalizeCompanionCard(rawCard, idx = 0, { fallbackSample = fals
     px: Math.max(-100, Math.min(100, Number(base.photoX ?? base.px) || 0)),
     py: Math.max(-100, Math.min(100, Number(base.photoY ?? base.py) || 0)),
     corsLimited: Boolean(base.corsLimited),
-    ...(base.kind === "album" || base.kind === "visiting" ? { kind: base.kind } : {}),
+    ...(base.kind === "ticket" || base.kind === "album" || base.kind === "visiting" || base.kind === "memory" ? { kind: base.kind } : {}),
+    ...(base.notes !== undefined && String(base.notes).trim()
+      ? { notes: String(base.notes) }
+      : (base.memoryNote !== undefined && String(base.memoryNote).trim() ? { notes: String(base.memoryNote) } : {})),
+    ...(base.printMemoryNote !== undefined ? { printMemoryNote: Boolean(base.printMemoryNote) } : {}),
     ...(base.role ? { role: String(base.role) } : {}),
     ...(base.company ? { company: String(base.company) } : {}),
     ...(base.phone ? { phone: String(base.phone) } : {}),
@@ -359,6 +429,20 @@ export function computeCompanionCardLayout(settings = {}) {
   };
 }
 
+let svgScopeSeq = 0;
+
+/**
+ * Prefixes inline SVG resource IDs and url(#...) / href="#..." references so
+ * multiple cards rendered across Showcase, 9-Pocket, and Grid never collide in DOM.
+ */
+export function scopeSvgIds(markup, prefix = "") {
+  if (!markup || !prefix) return String(markup || "");
+  return String(markup)
+    .replace(/\bid="([^"]+)"/g, (_, id) => `id="${prefix}${id}"`)
+    .replace(/\burl\((['"]?)#([^)"']+)\1\)/g, (_, q, id) => `url(${q}#${prefix}${id}${q})`)
+    .replace(/\b(xlink:href|href)="#([^"]+)"/g, (_, attr, id) => `${attr}="#${prefix}${id}"`);
+}
+
 export function buildSingleCardSvg({
   card,
   cardIndex = 0,
@@ -367,7 +451,8 @@ export function buildSingleCardSvg({
   includeBleed = false,
   fontCss = "",
   renderFront,
-  renderBack
+  renderBack,
+  idPrefix
 }) {
   const lay = computeCompanionCardLayout(settings);
   const bleedMm = includeBleed
@@ -391,9 +476,11 @@ export function buildSingleCardSvg({
     allowSingleBleed: bleedMm > 0
   };
 
-  const inner = side === "back"
+  const rawInner = side === "back"
     ? renderBack(cardIndex, slotCfg, card)
     : renderFront(card, cardIndex, slotCfg);
+  const scopePrefix = idPrefix !== undefined ? String(idPrefix) : `mc${++svgScopeSeq}-`;
+  const inner = scopePrefix ? scopeSvgIds(rawInner, scopePrefix) : rawInner;
 
   const vbX = (-bl).toFixed(4);
   const vbY = (-bl).toFixed(4);

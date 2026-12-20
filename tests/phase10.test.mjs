@@ -359,4 +359,41 @@ import { planCardZipEntries } from "../js/zip.mjs";
   assert.equal(paths.filter(p => p.startsWith("custom-back:")).length, 1, "only the customised card gets a separate custom back");
 }
 
+// 9. Polaroid Memory Cards (`kind: "memory"`, back notes) & Offline Decorative Fonts
+import { FONTCSS, injectFonts } from "../js/fonts.js";
+assert.equal(typeof injectFonts, "function", "fonts.js exports injectFonts() for Studio init");
+{
+  const lay = computeLayout("a4", "ticket", "portrait");
+  const memCard = {
+    kind: "memory",
+    title: "Palolem Sunset",
+    genre: "Golden hour by the boats",
+    loc: "Goa",
+    year: "Dec 2026",
+    notes: "Watched the fishing boats come back in while listening to the acoustic playlist on the beach.",
+    h: 28,
+    s: 0.72
+  };
+  const cfg = { lay, one: true, style: "cream", cardBack: true, nfc: true, stampShape: "round", stamp: "Soul Fuel" };
+  const memFront = renderCard(memCard, 0, cfg);
+  assert.ok(memFront.includes('data-kind="memory"'), "memory card marks data-kind=memory");
+  assert.ok(memFront.includes("Palolem Sunset"), "memory front shows title");
+  assert.ok(memFront.includes("GOA · DEC 2026"), "memory front shows place & date subtitle");
+  assert.equal(memFront.includes("AUDIO PASS"), false, "memory front omits ticket AUDIO PASS header");
+  assert.equal(memFront.includes("EST."), false, "memory front omits EST. stub badge");
+  assert.equal(memFront.includes("nfc-badge"), false, "memory front hides NFC unless explicitly enabled");
+  assert.equal(memFront.includes("Soul Fuel"), false, "memory front omits default ticket stamp");
+
+  const memBack = renderCardBack(0, cfg, memCard);
+  assert.ok(memBack.includes('class="card-memory-note-back"'), "memory back renders wrapped postcard note");
+  assert.ok(memBack.includes("fishing boats"), "memory back contains note text");
+
+  const memBackOptOut = renderCardBack(0, cfg, { ...memCard, printMemoryNote: false });
+  assert.equal(memBackOptOut.includes("card-memory-note-back"), false, "printMemoryNote=false keeps note Companion-only");
+
+  for (const family of ["Caveat", "Oswald", "Dancing Script", "Great Vibes", "Permanent Marker", "Rock Salt", "Reenie Beanie", "Covered By Your Grace", "Space Mono"]) {
+    assert.ok(FONTCSS.includes(`'${family}'`), `FONTCSS embeds offline ${family}`);
+  }
+}
+
 console.log("Phase 10 visiting card, QR, borders 16-17, and card back prep tests passed.");

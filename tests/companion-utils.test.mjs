@@ -9,7 +9,7 @@ import {
   validateCompanionProjectInput
 } from "../js/companion-utils.mjs";
 import { buildProjectPayload } from "../js/export.js";
-import { renderCard, renderCardBack } from "../js/svg-engine.js";
+import { renderCard, renderCardBack, resolveCardKind } from "../js/svg-engine.js";
 import { FONTCSS } from "../js/fonts.js";
 import { SET0 } from "../js/storage.js";
 
@@ -203,8 +203,8 @@ assert.equal(curatedRes.cards[1].sk, "cassette");
 assert.equal(curatedRes.cards[1].cornerHardware, "photo_corners");
 const svg0 = buildSingleCardSvg({ card: curatedRes.cards[0], cardIndex: 0, settings: curatedRes.settings, side: "front", fontCss: FONTCSS, renderFront: renderCard, renderBack: renderCardBack });
 const svg1 = buildSingleCardSvg({ card: curatedRes.cards[1], cardIndex: 1, settings: curatedRes.settings, side: "front", fontCss: FONTCSS, renderFront: renderCard, renderBack: renderCardBack });
-assert.ok(!svg0.svg.includes("NaN") && svg0.svg.includes("LIMITED"));
-assert.ok(!svg1.svg.includes("NaN") && svg1.svg.includes("TAPE"));
+assert.ok(!svg0.svg.replace(FONTCSS, "").includes("NaN") && svg0.svg.includes("LIMITED"));
+assert.ok(!svg1.svg.replace(FONTCSS, "").includes("NaN") && svg1.svg.includes("TAPE"));
 
 // NFC link preservation & resolution
 import { resolveCardNfcUrl } from "../js/companion-utils.mjs";
@@ -307,6 +307,96 @@ import { createRouletteAudioController, ROULETTE_SOUND_STORAGE_KEY } from "../js
     now: () => clockMs
   });
   assert.equal(audioReloaded.isEnabled(), false);
+}
+
+// Memory Card (`kind: "memory"`, `notes`, `printMemoryNote`) round-trip serialization
+{
+  const memDeck = validateCompanionProjectInput(JSON.stringify({
+    name: "Trip Memories",
+    settings: { ...SET0, cardBack: true },
+    cards: [
+      {
+        kind: "memory",
+        name: "Tokyo Station Night",
+        genre: "Rainy walk back to Marunouchi",
+        place: "Tokyo",
+        year: "Nov 2026",
+        notes: "Picked up two jazz vinyls near Shimokitazawa before heading back in the rain.",
+        printMemoryNote: false
+      }
+    ]
+  }));
+  assert.equal(memDeck.ok, true);
+  assert.equal(memDeck.project.cards[0].kind, "memory");
+  assert.equal(memDeck.project.cards[0].printMemoryNote, false);
+  const serialized = JSON.parse(serializeCompanionProject(memDeck.project));
+  assert.equal(serialized.cards[0].kind, "memory");
+  assert.equal(serialized.cards[0].printMemoryNote, false);
+  assert.ok(serialized.cards[0].notes.includes("Shimokitazawa"));
+}
+
+// Companion Sample Memories Album (`createSampleMemoriesDeck`)
+import { createSampleMemoriesDeck } from "../js/companion-utils.mjs";
+{
+  const memAlbum = createSampleMemoriesDeck();
+  assert.equal(memAlbum.name, "Sample Memory Album");
+  assert.ok(memAlbum.cards.length >= 4);
+  assert.equal(memAlbum.settings.style, "polaroid");
+  assert.equal(memAlbum.settings.cardBack, true);
+  assert.equal(memAlbum.cards[0].kind, "memory");
+  assert.ok(memAlbum.cards[0].notes && memAlbum.cards[0].notes.length > 10);
+  const memFrontSvg = buildSingleCardSvg({
+    card: memAlbum.cards[0],
+    cardIndex: 0,
+    settings: memAlbum.settings,
+    side: "front",
+    fontCss: FONTCSS,
+    renderFront: renderCard,
+    renderBack: renderCardBack
+  });
+  assert.ok(memFrontSvg.svg.includes('data-kind="memory"') && !memFrontSvg.svg.includes("AUDIO PASS"));
+
+  // SVG ID scoping prevents DOM collisions across Showcase / 9-Pocket / Grid views
+  const memFrontSecondCall = buildSingleCardSvg({
+    card: memAlbum.cards[0],
+    cardIndex: 0,
+    settings: memAlbum.settings,
+    side: "front",
+    fontCss: FONTCSS,
+    renderFront: renderCard,
+    renderBack: renderCardBack
+  });
+  const idsA = [...memFrontSvg.svg.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
+  const idsB = [...memFrontSecondCall.svg.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(idsA.length > 0 && idsB.length > 0);
+  const overlap = idsA.filter(id => idsB.includes(id));
+  assert.deepEqual(overlap, []);
+  const firstClipMatch = memFrontSvg.svg.match(/clip-path="url\(#([^)]+)\)"/);
+  assert.ok(firstClipMatch && idsA.includes(firstClipMatch[1]));
+
+  // Global cardKind applies to cards without explicit kind overrides
+  assert.equal(resolveCardKind({ title: "Trip" }, { cardKind: "memory" }), "memory");
+  assert.equal(resolveCardKind({ title: "Trip", kind: "ticket" }, { cardKind: "memory" }), "ticket");
+  const inheritedMemoryFront = buildSingleCardSvg({
+    card: { title: "Sunrise Point", genre: "Tea & mist", loc: "Munnar", year: "2026", notes: "Early morning drive." },
+    cardIndex: 0,
+    settings: { ...SET0, cardKind: "memory", cardBack: true },
+    side: "front",
+    fontCss: FONTCSS,
+    renderFront: renderCard,
+    renderBack: renderCardBack
+  });
+  assert.ok(inheritedMemoryFront.svg.includes('data-kind="memory"'));
+  const inheritedMemoryBack = buildSingleCardSvg({
+    card: { title: "Sunrise Point", loc: "Munnar", year: "2026", notes: "Early morning drive." },
+    cardIndex: 0,
+    settings: { ...SET0, cardKind: "memory", cardBack: true },
+    side: "back",
+    fontCss: FONTCSS,
+    renderFront: renderCard,
+    renderBack: renderCardBack
+  });
+  assert.ok(inheritedMemoryBack.svg.includes("card-memory-note-back"));
 }
 
 console.log("companion-utils tests passed.");
