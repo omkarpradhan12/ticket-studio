@@ -3,7 +3,7 @@ import { BUILTIN_THEMES, CUSTOM, DEFAULT_CUSTOM, THEMES, buildCustom, getGrouped
 import { processImageFile, processImageUrl, fetchServerCachedImageMap, sampleImageColor, hslToHex, hexToHS } from "./image-utils.js?v=phase12c-fix3";
 import { searchOnlineBands } from "./band-lookup-providers.mjs?v=phase12c-fix3";
 import { searchOnlineAlbums } from "./album-lookup-providers.mjs?v=phase12c-fix3";
-import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, resolveCardKind, resolvePatternStrokeColor, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix3";
+import { CW, PAPER_PATTERNS, SIZES, STAMPS, computeLayout, computeSquareCoreMetrics, fitBox, getCardPhotoRect, isVisitingSize, renderCard, renderCardBack, renderPaperPatternSwatchSvg, resolveCardKind, resolvePatternStrokeColor, tplSvg, cutSvg, regMarksSvg, abbr, hueOf } from "./svg-engine.js?v=phase12c-fix3";
 import { isIntermittentPattern } from "./paper-patterns.mjs?v=phase12c-fix3";
 import { buildProjectPayload, exportAllSvgs, exportAllPngs, exportCardPrinterZip, exportPdf, exportProjectJson, serializeSheetSvg, triggerDownload, rasterizeSvg } from "./export.js?v=phase12c-fix3";
 import { createProjectSaveStore } from "./project-saves.mjs?v=phase12c-fix3";
@@ -2818,9 +2818,7 @@ function resolveCardStamp(index, stampIndex = 0) {
   const card = studioState.cards[index];
   if (!card) return null;
   const CH = currentLayout?.CH || 239;
-  const useSquareCore = Boolean(studioState.settings?.lockTicketRatio) && !currentLayout?.isVisiting && CH > 239;
-  const coreH = useSquareCore ? 239 : CH;
-  const yOff = useSquareCore ? (CH - 239) / 2 : 0;
+  const { coreH, stampYOff } = computeSquareCoreMetrics(CH, studioState.settings?.lockTicketRatio, currentLayout?.isVisiting);
   const stampSize = Number($("ssize")?.value) || 100;
   const raw = resolveStampTransform({
     index,
@@ -2830,7 +2828,7 @@ function resolveCardStamp(index, stampIndex = 0) {
     stampSize,
     override: card[stampKeyFor(stampIndex)]
   });
-  return yOff ? { ...raw, y: raw.y + yOff } : raw;
+  return stampYOff ? { ...raw, y: raw.y + stampYOff } : raw;
 }
 
 function cardHasExtraStamp(index) {
