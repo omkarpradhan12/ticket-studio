@@ -449,15 +449,23 @@ export function buildSingleCardSvg({
   settings = {},
   side = "front",
   includeBleed = false,
+  bleedMm: bleedMmOverride,
+  cardSize: targetCardSize,
+  lockTicketRatio,
   fontCss = "",
   renderFront,
   renderBack,
   idPrefix
 }) {
-  const lay = computeCompanionCardLayout(settings);
-  const bleedMm = includeBleed
-    ? Math.max(0, Math.min(6, Number(settings.bleedMm ?? 3) || 3))
-    : 0;
+  const effectiveSettings = targetCardSize
+    ? { ...settings, cardSize: targetCardSize }
+    : settings;
+  const lay = computeCompanionCardLayout(effectiveSettings);
+  const bleedMm = bleedMmOverride !== undefined
+    ? Math.max(0, Math.min(6, Number(bleedMmOverride) || 0))
+    : (includeBleed
+      ? Math.max(0, Math.min(6, Number(effectiveSettings.bleedMm ?? 3) || 3))
+      : 0);
   const bl = bleedMm > 0 ? (bleedMm * 2.83465 / lay.K) : 0;
   const totalMmW = lay.mmW + 2 * bleedMm;
   const totalMmH = lay.mmH + 2 * bleedMm;
@@ -466,7 +474,8 @@ export function buildSingleCardSvg({
 
   const slotCfg = {
     ...SET0,
-    ...settings,
+    ...effectiveSettings,
+    ...(lockTicketRatio !== undefined ? { lockTicketRatio: Boolean(lockTicketRatio) } : {}),
     lay,
     one: true,
     interactive: false,

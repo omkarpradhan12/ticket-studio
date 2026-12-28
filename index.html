@@ -292,6 +292,11 @@
                 </optgroup>
               </select>
             </label>
+            <label class="switch-row full" data-keywords="ticket square ratio nfc cr80 photo aspect keep">
+              <input type="checkbox" role="switch" class="switch-input" id="lock-ticket-ratio" checked>
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="switch-text">Keep Ticket square ratio on taller cards (NFC CR80)</span>
+            </label>
             <label class="fld full" id="card-kind-wrap" data-keywords="card format global ticket album memory polaroid">
               <span>Global card format</span>
               <div style="display:flex;gap:6px;align-items:center">
@@ -487,11 +492,16 @@
           <label class="fld" data-keywords="zip bleed margin tray shift pvc overprint">
             <span>Edge bleed (tray shift)</span>
             <select id="export-zip-bleed">
-              <option value="0">Exact cut size (0 mm bleed)</option>
-              <option value="1.5" selected>+1.5 mm PVC overprint bleed</option>
+              <option value="0" selected>Exact cut size (0 mm bleed)</option>
+              <option value="1.5">+1.5 mm PVC overprint bleed</option>
               <option value="2">+2.0 mm extra bleed</option>
               <option value="3">+3.0 mm sheet bleed</option>
             </select>
+          </label>
+          <label class="switch-row" data-keywords="zip ticket square ratio nfc cr80 photo">
+            <input type="checkbox" role="switch" class="switch-input" id="export-zip-lock-ratio" checked>
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="switch-text">Keep Ticket square ratio (Option B)</span>
           </label>
           <label class="switch-row" data-keywords="zip card backs common back customs">
             <input type="checkbox" role="switch" class="switch-input" id="export-zip-backs" checked>
@@ -1898,6 +1908,10 @@
         <div class="pv-preview-meta">
           <span class="hint" id="pv-preview-hint">Live card render · Scroll or drag photo when Drag photo is active</span>
           <div class="pv-preview-exports">
+            <select id="pv-export-size" class="sm" aria-label="Single card export size" title="Export target size (no white border)">
+              <option value="current">Current size</option>
+              <option value="pvc_ntag213">NFC CR80 (54×85.6 mm)</option>
+            </select>
             <button class="g sm" id="pve" type="button">Jump to list</button>
             <button class="g sm" id="pvpng" type="button">PNG</button>
             <button class="g sm" id="pvpdf" type="button">PDF</button>
@@ -2769,6 +2783,10 @@
         <div class="pv-preview-meta">
           <p class="hint pv-preview-hint" id="pvb-preview-hint">Applies cleanly across all mirrored card backs on print &amp; PDF exports.</p>
           <div class="pv-preview-exports">
+            <select id="pvb-export-size" class="sm" aria-label="Card back export size" title="Export target size (no white border)">
+              <option value="current">Current size</option>
+              <option value="pvc_ntag213">NFC CR80 (54×85.6 mm)</option>
+            </select>
             <button class="g sm" id="pvbpng" type="button"><span data-icon="download"></span> PNG</button>
             <button class="g sm" id="pvbsvg" type="button"><span data-icon="download"></span> SVG</button>
           </div>

@@ -58,7 +58,7 @@ import {
   sanitizeCardBackOverrides,
   sanitizeCardStyleOverrides
 } from "./card-styles.mjs?v=phase12c-fix3";
-import { resolveCardNfcUrl } from "./companion-utils.mjs?v=phase12c-fix3";
+import { buildSingleCardSvg, resolveCardNfcUrl } from "./companion-utils.mjs?v=phase12c-fix3";
 import {
   generateSeed,
   getSurprisePrefs,
@@ -136,7 +136,7 @@ const SETTINGS_FIELDS = {
   cardBackStampScale: "card-back-stamp-scale", cardBackStampRotation: "card-back-stamp-rotation"
 };
 const CHECK_FIELDS = {
-  cropMarks: "marks", bleed: "bleed", cardBack: "card-back", cardBackUseBaseColor: "card-back-use-base-color", nfc: "nfc", cutTemplate: "tpl",
+  cropMarks: "marks", bleed: "bleed", lockTicketRatio: "lock-ticket-ratio", cardBack: "card-back", cardBackUseBaseColor: "card-back-use-base-color", nfc: "nfc", cutTemplate: "tpl",
   boxTemplateEnabled: "box-template",
   stampAuto: "sauto", regMarks: "regmarks", punchHole: "punch",
   centerTitle: "design-center", yearBadgeWashed: "design-badge-washed",
@@ -826,6 +826,7 @@ function renderConfig(one = false, interactive = false) {
     lay: currentLayout,
     style: settings.style,
     cardKind: settings.cardKind || "ticket",
+    lockTicketRatio: Boolean(settings.lockTicketRatio),
     one,
     interactive,
     bleed: settings.bleed,
@@ -1777,6 +1778,7 @@ function bindHistoryControlEvents() {
     gradMode: "change gradient style",
     paper: "change paper size",
     cardSize: "change card size",
+    lockTicketRatio: "toggle square Ticket ratio on taller cards",
     cardOrientation: "change card orientation",
     vcBadge: "change visiting card badge",
     cutterCorners: "change cutter corner radius",
@@ -2816,15 +2818,19 @@ function resolveCardStamp(index, stampIndex = 0) {
   const card = studioState.cards[index];
   if (!card) return null;
   const CH = currentLayout?.CH || 239;
+  const useSquareCore = Boolean(studioState.settings?.lockTicketRatio) && !currentLayout?.isVisiting && CH > 239;
+  const coreH = useSquareCore ? 239 : CH;
+  const yOff = useSquareCore ? (CH - 239) / 2 : 0;
   const stampSize = Number($("ssize")?.value) || 100;
-  return resolveStampTransform({
+  const raw = resolveStampTransform({
     index,
     stampIndex,
     CW,
-    CH,
+    CH: coreH,
     stampSize,
     override: card[stampKeyFor(stampIndex)]
   });
+  return yOff ? { ...raw, y: raw.y + yOff } : raw;
 }
 
 function cardHasExtraStamp(index) {
@@ -2939,7 +2945,8 @@ function getCardPhotoGeometry(index) {
   const isVisiting = Boolean(currentLayout?.isVisiting);
   const orientation = currentLayout?.orientation || "landscape";
   const isPolaroid = !isVisiting && Boolean((THEMES[themeKey] || THEMES.cream)?.polaroid) && !studioState.settings?.minimalLayout;
-  const { PX, PY, PS, PH } = getCardPhotoRect({ isPolaroid, isVisiting, orientation, CH });
+  const lockTicketRatio = Boolean(studioState.settings?.lockTicketRatio);
+  const { PX, PY, PS, PH } = getCardPhotoRect({ isPolaroid, isVisiting, orientation, CH, lockTicketRatio });
   return { CH, isPolaroid, isVisiting, PX, PY, PS, PH };
 }
 
@@ -3110,7 +3117,7 @@ function render() {
       );
     }
   }
-  if ($("tpl").checked) svgPages.push(tplSvg(currentLayout, cfg.regMarks));
+  if ($("tpl").checked) svgPages.push(tplSvg(currentLayout, cfg.regMarks, Boolean(cfg.lockTicketRatio)));
   const boxTemplateResult = createBoxTemplatePages(
     studioState.settings.cardSize,
     studioState.settings.cardOrientation,
@@ -4120,22 +4127,60 @@ function cardExportSlug(idx) {
   return slug || `card-${idx + 1}`;
 }
 
+function buildDesktopSingleExportDoc(idx, side = "front", selectId = "pv-export-size") {
+  const card = studioState.cards[idx];
+  if (!card && side === "front") return null;
+  const lay = currentLayout || layoutFromControls();
+  const page = Math.floor(Math.max(0, idx) / Math.max(1, lay.PER || 9));
+  const pageTheme = studioState.pageThemes[page] || "";
+  const exportMode = $(selectId)?.value || "current";
+  const targetSize = exportMode === "pvc_ntag213" ? "pvc_ntag213" : ($("csize")?.value || "ticket");
+  const lockTicketRatio = exportMode === "pvc_ntag213"
+    ? true
+    : Boolean(studioState.settings?.lockTicketRatio);
+  const baseCfg = renderConfig(true, false);
+  const cfg = {
+    ...baseCfg,
+    cardSize: targetSize,
+    cardOrientation: $("corient")?.value || baseCfg.cardOrientation || "landscape",
+    lockTicketRatio,
+    ...(pageTheme ? { style: pageTheme, themeForce: pageTheme } : {})
+  };
+  const doc = buildSingleCardSvg({
+    card: card || {},
+    cardIndex: Math.max(0, idx),
+    settings: cfg,
+    side,
+    cardSize: targetSize,
+    bleedMm: 0,
+    lockTicketRatio,
+    fontCss: FONTCSS,
+    renderFront: renderCard,
+    renderBack: renderCardBack
+  });
+  return { doc, targetSize };
+}
+
 async function exportSingleCardPng(idx) {
   if (idx < 0 || !studioState.cards[idx]) return;
   try {
     message(`Rendering card #${idx + 1} PNG…`);
     await refreshCardPhotos({ indices: [idx], quietIfNone: true, repairBroken: true });
-    const lay = currentLayout || layoutFromControls();
-    const canvas = await rasterizeSvg(sheetCardPreviewSvg(idx), Math.round((CW + 16) * 12), Math.round((lay.CH + 16) * 12));
+    const built = buildDesktopSingleExportDoc(idx, "front", "pv-export-size");
+    if (!built) return;
+    const { doc, targetSize } = built;
+    const canvas = await rasterizeSvg(doc.svg, doc.pxW, doc.pxH);
+    const suffix = targetSize === "pvc_ntag213" ? "-nfc" : "";
+    const fname = `${cardExportSlug(idx)}${suffix}.png`;
     await new Promise((resolve, reject) => canvas.toBlob(blob => {
       if (!blob) {
         reject(new Error("Canvas export failed."));
         return;
       }
-      triggerDownload(blob, `${cardExportSlug(idx)}.png`);
+      triggerDownload(blob, fname);
       resolve();
-    }));
-    message(`Saved ${cardExportSlug(idx)}.png (300 dpi).`);
+    }, "image/png"));
+    message(`Saved ${fname} (${doc.pxW}×${doc.pxH} px · ${doc.mmW.toFixed(1)}×${doc.mmH.toFixed(1)} mm @ 300 dpi, no border).`);
   } catch (error) {
     message("Card PNG export failed: " + error.message);
   }
@@ -4151,23 +4196,25 @@ async function exportSingleCardPdf(idx) {
   try {
     message(`Rendering card #${idx + 1} PDF…`);
     await refreshCardPhotos({ indices: [idx], quietIfNone: true, repairBroken: true });
-    const lay = currentLayout || layoutFromControls();
-    const ptW = (lay.physW || 60) * 72 / 25.4;
-    const ptH = (lay.physH || 84) * 72 / 25.4;
-    const ori = ptW > ptH ? "landscape" : "portrait";
-    const doc = new J({ unit: "pt", format: [ptW, ptH], orientation: ori });
-    const pxW = Math.max(600, Math.round(ptW / 72 * 300));
-    const pxH = Math.max(600, Math.round(ptH / 72 * 300));
-    const frontCanvas = await rasterizeSvg(sheetCardPreviewSvg(idx), pxW, pxH);
-    doc.addImage(frontCanvas.toDataURL("image/jpeg", 0.94), "JPEG", 0, 0, ptW, ptH);
+    const frontBuilt = buildDesktopSingleExportDoc(idx, "front", "pv-export-size");
+    if (!frontBuilt) return;
+    const { doc: frontDoc, targetSize } = frontBuilt;
+    const ori = frontDoc.ptW > frontDoc.ptH ? "landscape" : "portrait";
+    const pdf = new J({ unit: "pt", format: [frontDoc.ptW, frontDoc.ptH], orientation: ori });
+    const frontCanvas = await rasterizeSvg(frontDoc.svg, frontDoc.pxW, frontDoc.pxH);
+    pdf.addImage(frontCanvas.toDataURL("image/jpeg", 0.94), "JPEG", 0, 0, frontDoc.ptW, frontDoc.ptH);
     if (Boolean($("card-back")?.checked)) {
-      const backCanvas = await rasterizeSvg(backCardPreviewSvg(idx), pxW, pxH);
-      doc.addPage([ptW, ptH], ori);
-      doc.addImage(backCanvas.toDataURL("image/jpeg", 0.94), "JPEG", 0, 0, ptW, ptH);
+      const backBuilt = buildDesktopSingleExportDoc(idx, "back", "pv-export-size");
+      if (backBuilt) {
+        const backCanvas = await rasterizeSvg(backBuilt.doc.svg, backBuilt.doc.pxW, backBuilt.doc.pxH);
+        pdf.addPage([backBuilt.doc.ptW, backBuilt.doc.ptH], ori);
+        pdf.addImage(backCanvas.toDataURL("image/jpeg", 0.94), "JPEG", 0, 0, backBuilt.doc.ptW, backBuilt.doc.ptH);
+      }
     }
-    const fname = `${cardExportSlug(idx)}.pdf`;
-    doc.save(fname);
-    message(`Saved ${fname} (300 dpi).`);
+    const suffix = targetSize === "pvc_ntag213" ? "-nfc" : "";
+    const fname = `${cardExportSlug(idx)}${suffix}.pdf`;
+    pdf.save(fname);
+    message(`Saved ${fname} (${frontDoc.mmW.toFixed(1)}×${frontDoc.mmH.toFixed(1)} mm @ 300 dpi, no border).`);
   } catch (error) {
     message("Card PDF export failed: " + error.message);
   }
@@ -4647,7 +4694,7 @@ function sheetCardPreviewSvg(index) {
   const clone = source.cloneNode(true);
   clone.removeAttribute("class");
   clone.querySelectorAll(".pp, .st-ui, .st-snap-guide").forEach(node => node.remove());
-  clone.setAttribute("transform", "translate(8 8) scale(1)");
+  clone.setAttribute("transform", "translate(0 0) scale(1)");
   const height = currentLayout.CH;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 ${CW + 16} ${height + 16}" width="${(CW + 16) * 4}" height="${(height + 16) * 4}"><defs><style>${FONTCSS}</style></defs><rect x="-8" y="-8" width="${CW + 16}" height="${height + 16}" fill="#fff"/>${clone.outerHTML}</svg>`;
 }
@@ -5976,19 +6023,23 @@ function getZipExportSpec() {
   const visiting = isVisitingSize(targetSize);
   const physW = visiting ? (orientation === "portrait" ? Math.min(base[0], base[1]) : Math.max(base[0], base[1])) : base[0];
   const physH = visiting ? (orientation === "portrait" ? Math.max(base[0], base[1]) : Math.min(base[0], base[1])) : base[1];
-  const bleedMm = Math.max(0, Math.min(6, Number($("export-zip-bleed")?.value ?? 1.5) || 0));
+  const bleedMm = Math.max(0, Math.min(6, Number($("export-zip-bleed")?.value ?? 0) || 0));
   const includeBacks = $("export-zip-backs") ? Boolean($("export-zip-backs").checked) : true;
-  const pxW = Math.round((physW + 2 * bleedMm) / 25.4 * 300);
-  const pxH = Math.round((physH + 2 * bleedMm) / 25.4 * 300);
-  return { targetSize, orientation, physW, physH, bleedMm, includeBacks, pxW, pxH };
+  const lockTicketRatio = $("export-zip-lock-ratio") ? Boolean($("export-zip-lock-ratio").checked) : Boolean(studioState.settings?.lockTicketRatio);
+  const totalMmW = physW + 2 * bleedMm;
+  const totalMmH = physH + 2 * bleedMm;
+  const pxW = Math.round(totalMmW / 25.4 * 300);
+  const pxH = Math.round(totalMmH / 25.4 * 300);
+  return { targetSize, orientation, physW, physH, totalMmW, totalMmH, bleedMm, includeBacks, lockTicketRatio, pxW, pxH };
 }
 
 function syncZipExportSummary() {
   const el = $("export-zip-summary");
   if (!el) return;
   const spec = getZipExportSpec();
-  const bleedTxt = spec.bleedMm > 0 ? `incl. +${spec.bleedMm} mm bleed` : "exact cut size";
-  el.textContent = `${spec.pxW} × ${spec.pxH} px @ 300 dpi (${bleedTxt}) · Theme & Customs folders`;
+  const bleedTxt = spec.bleedMm > 0 ? `incl. +${spec.bleedMm} mm bleed` : "exact cut size, no border";
+  const ratioTxt = spec.lockTicketRatio ? " · square Ticket ratio" : "";
+  el.textContent = `${spec.pxW} × ${spec.pxH} px · ${spec.totalMmW.toFixed(1)} × ${spec.totalMmH.toFixed(1)} mm @ 300 dpi (${bleedTxt}${ratioTxt})`;
 }
 
 function cardNeedsPhotoRefresh(card, force = false) {
@@ -6117,14 +6168,17 @@ async function runCardPrinterZipExport() {
     themes: THEMES,
     bleedMm: spec.bleedMm,
     includeBacks: spec.includeBacks,
+    lockTicketRatio: spec.lockTicketRatio,
     filename: "Card_Print_Images.zip",
     onStatus: message
   });
 }
 
 function downloadCardSvg() {
-  const markup = sheetCardPreviewSvg(previewIndex);
-  triggerDownload(new Blob([markup], { type: "image/svg+xml" }), `card-${previewIndex + 1}.svg`);
+  const built = buildDesktopSingleExportDoc(previewIndex, "front", "pv-export-size");
+  if (!built) return;
+  const suffix = built.targetSize === "pvc_ntag213" ? "-nfc" : "";
+  triggerDownload(new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${built.doc.svg}`], { type: "image/svg+xml" }), `${cardExportSlug(previewIndex)}${suffix}.svg`);
 }
 
 function bindEvents() {
@@ -6329,7 +6383,7 @@ function bindEvents() {
   $("box-paper-pattern-opacity")?.addEventListener("input", event => {
     if ($("box-paper-pattern-opacity-value")) $("box-paper-pattern-opacity-value").textContent = `${event.target.value}%`;
   });
-  ["marks", "bleed", "card-back", "nfc", "punch", "tpl", "box-template", "box-color-lids", "box-bleed-enabled", "box-text-font", "box-gradient-mode", "box-paper-pattern", "regmarks", "sauto", "corner-hw", "design-badge", "design-badge-washed", "design-tear", "design-notches", "design-filter", "design-center", "design-halftone", "nfc-platform", "grad-mode", "sfont", "paper-pattern", "paper-pattern-color-mode"].forEach(id => $(id)?.addEventListener("change", () => {
+  ["marks", "bleed", "lock-ticket-ratio", "card-back", "nfc", "punch", "tpl", "box-template", "box-color-lids", "box-bleed-enabled", "box-text-font", "box-gradient-mode", "box-paper-pattern", "regmarks", "sauto", "corner-hw", "design-badge", "design-badge-washed", "design-tear", "design-notches", "design-filter", "design-center", "design-halftone", "nfc-platform", "grad-mode", "sfont", "paper-pattern", "paper-pattern-color-mode"].forEach(id => $(id)?.addEventListener("change", () => {
     syncCardVisualPickers("doc");
     scheduleRender();
   }));
@@ -6790,13 +6844,16 @@ function bindEvents() {
     if (event.target === $("pvb")) cancelBackPreview();
   });
   $("pvbsvg")?.addEventListener("click", () => {
-    const markup = backCardPreviewSvg(pvbSlotIndex);
-    triggerDownload(new Blob([markup], { type: "image/svg+xml" }), backExportFilename(pvbSlotIndex, "svg"));
+    const built = buildDesktopSingleExportDoc(pvbSlotIndex, "back", "pvb-export-size");
+    if (!built) return;
+    triggerDownload(new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${built.doc.svg}`], { type: "image/svg+xml" }), backExportFilename(pvbSlotIndex, "svg"));
   });
   $("pvbpng")?.addEventListener("click", async () => {
     try {
-      const lay = currentLayout || layoutFromControls();
-      const canvas = await rasterizeSvg(backCardPreviewSvg(pvbSlotIndex), Math.round((CW + 16) * 12), Math.round((lay.CH + 16) * 12));
+      const built = buildDesktopSingleExportDoc(pvbSlotIndex, "back", "pvb-export-size");
+      if (!built) return;
+      const { doc } = built;
+      const canvas = await rasterizeSvg(doc.svg, doc.pxW, doc.pxH);
       await new Promise((resolve, reject) => canvas.toBlob(blob => {
         if (!blob) {
           reject(new Error("Canvas export failed."));
@@ -6804,7 +6861,8 @@ function bindEvents() {
         }
         triggerDownload(blob, backExportFilename(pvbSlotIndex, "png"));
         resolve();
-      }));
+      }, "image/png"));
+      message(`Saved back PNG (${doc.pxW}×${doc.pxH} px · ${doc.mmW.toFixed(1)}×${doc.mmH.toFixed(1)} mm @ 300 dpi, no border).`);
     } catch (error) { message("Card back PNG export failed: " + error.message); }
   });
   $("single-theme-select")?.addEventListener("change", event => {
@@ -7511,7 +7569,7 @@ function bindEvents() {
     runCardPrinterZipExport();
   });
   $("export-card-zip-btn")?.addEventListener("click", runCardPrinterZipExport);
-  ["export-zip-size", "export-zip-bleed", "export-zip-backs"].forEach(id => $(id)?.addEventListener("change", syncZipExportSummary));
+  ["export-zip-size", "export-zip-bleed", "export-zip-backs", "export-zip-lock-ratio"].forEach(id => $(id)?.addEventListener("change", syncZipExportSummary));
   $("svg").addEventListener("click", () => {
     const target = getActiveExportTarget();
     exportAllSvgs(target.sheets, target.W, target.H, message);
@@ -7583,7 +7641,7 @@ function bindEvents() {
     if (event.target === $("svg-code-dialog")) $("svg-code-dialog").close();
   });
   $("cut").addEventListener("click", () => {
-    triggerDownload(new Blob([cutSvg(currentLayout, $("crad").value, $("regmarks").checked)], { type: "image/svg+xml" }), "cutter-template.svg");
+    triggerDownload(new Blob([cutSvg(currentLayout, $("crad").value, $("regmarks").checked, Boolean(studioState.settings?.lockTicketRatio))], { type: "image/svg+xml" }), "cutter-template.svg");
     message("Cutter SVG downloaded (red = cut, blue = punch).");
   });
   $("rnd").addEventListener("click", randomise);

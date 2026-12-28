@@ -158,6 +158,7 @@ export function planCardZipEntries({
   themes = {},
   bleedMm = 0,
   includeBacks = true,
+  lockTicketRatio,
   cardWidthUnits = 170,
   fontCss = "",
   renderFront,
@@ -212,8 +213,10 @@ export function planCardZipEntries({
     const themeSlug = sanitizeZipSegment(themeKey, "theme").toLowerCase();
     const titleSlug = sanitizeZipSegment(card.title || `card_${i + 1}`, `card_${i + 1}`);
 
+    const effLockRatio = lockTicketRatio !== undefined ? Boolean(lockTicketRatio) : Boolean(cfg.lockTicketRatio);
     const slotCfg = {
       ...cfg,
+      lockTicketRatio: effLockRatio,
       lay: layout,
       one: true,
       interactive: false,

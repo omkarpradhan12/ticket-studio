@@ -43,6 +43,7 @@ export const SET0 = {
   subScale: 100,
   paper: "a4",
   cardSize: "ticket",
+  lockTicketRatio: true,
   cardKind: "ticket",
   cardOrientation: "landscape",
   vcBadge: "qr-nfc",

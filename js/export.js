@@ -142,6 +142,7 @@ export async function exportCardPrinterZip({
   themes = {},
   bleedMm = 0,
   includeBacks = true,
+  lockTicketRatio,
   filename = "Card_Print_Images.zip",
   onStatus = null
 }) {
@@ -156,6 +157,7 @@ export async function exportCardPrinterZip({
     themes,
     bleedMm,
     includeBacks,
+    lockTicketRatio,
     cardWidthUnits: CW,
     fontCss: FONTCSS,
     renderFront: renderCard,

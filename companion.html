@@ -269,6 +269,14 @@
               <span data-icon="download"></span><span>Export</span><span class="mc-caret" aria-hidden="true">▾</span>
             </button>
             <div class="mc-export-menu" id="mc-export-menu" role="menu" hidden>
+              <label class="mc-fld" style="padding:6px 10px 4px;margin:0" title="Export target dimensions without changing your deck editing format">
+                <span>Export Size</span>
+                <select id="mc-export-size">
+                  <option value="current">Current card size</option>
+                  <option value="pvc_ntag213">NFC CR80 (54×85.6 mm · Ticket ratio)</option>
+                </select>
+              </label>
+              <div class="mc-export-sep" role="separator"></div>
               <div class="mc-export-sec-lbl">Active Card</div>
               <button class="mc-export-item" type="button" role="menuitem" id="mc-png-btn">
                 <span data-icon="download"></span>
@@ -945,6 +953,10 @@
                 <option value="vc_90">Visiting 90×50mm</option>
               </select>
             </label>
+            <label class="mc-fld mc-check mc-span-2" title="Keep the 1:1 square photo and Ticket spacing centered inside taller card borders like NFC CR80">
+              <input type="checkbox" id="mc-in-lock-ratio" checked>
+              <span>Keep Ticket Square Ratio (NFC CR80 Option B)</span>
+            </label>
           </div>
 
           <details class="mc-acc">
@@ -1038,6 +1050,13 @@
           <option value="both">Front &amp; Back</option>
           <option value="front">Front Only</option>
           <option value="back">Back Only</option>
+        </select>
+      </label>
+      <label class="mc-print-ctrl">
+        <span>Target Size</span>
+        <select id="mc-print-size">
+          <option value="current">Current size</option>
+          <option value="pvc_ntag213">NFC CR80 (54×85.6 mm)</option>
         </select>
       </label>
       <label class="mc-print-check" title="Extend artwork background 3mm beyond trim guides">
