@@ -44,6 +44,7 @@ const state = {
   activeIndex: 0,
   flipped: false,
   includeBleed: false,
+  exportTargetSize: "current",
   binderMode: "tickets", // "tickets" | "memories"
   memoriesTheme: "darkroom", // "darkroom" | "scrapbook"
   activeTab: "content",
@@ -2550,6 +2551,7 @@ function syncEditorInputs() {
   $("mc-in-nfc").checked = card.nfc !== undefined ? Boolean(card.nfc) : Boolean(settings.nfc);
   $("mc-in-nfc-style").value = card.nfcStyle || settings.nfcStyle || "ytmusic";
   $("mc-in-card-size").value = settings.cardSize || "ticket";
+  if ($("mc-in-lock-ratio")) $("mc-in-lock-ratio").checked = settings.lockTicketRatio !== false;
   $("mc-in-bleed").checked = Boolean(state.includeBleed);
   $("mc-in-punch").checked = card.punchHole !== undefined ? Boolean(card.punchHole) : Boolean(settings.punchHole);
   updateSectionOverrideIndicators();
@@ -2564,15 +2566,32 @@ function commitEdit(label = "Edit card", coalesceKey = null) {
   persistLocalCompanionState();
 }
 
+function resolveCompanionExportSpec() {
+  const settings = state.project.settings || {};
+  const mode = state.exportTargetSize || "current";
+  const targetSize = mode === "pvc_ntag213" ? "pvc_ntag213" : (settings.cardSize || "ticket");
+  const lockTicketRatio = mode === "pvc_ntag213" ? true : (settings.lockTicketRatio !== false);
+  return {
+    mode,
+    targetSize,
+    lockTicketRatio,
+    suffix: mode === "pvc_ntag213" ? "_nfc" : "",
+    exportSettings: { ...settings, cardSize: targetSize, lockTicketRatio }
+  };
+}
+
 async function exportSinglePng(mode = "save") {
   const { card, index } = getActiveCard();
   if (!card) return;
   const side = state.flipped ? "back" : "front";
+  const exp = resolveCompanionExportSpec();
   const doc = buildSingleCardSvg({
     card,
     cardIndex: index,
-    settings: { ...state.project.settings, ...(side === "back" ? { cardBack: true, qrBackAllowed: Boolean(state.project.settings?.cardBack) } : {}) },
+    settings: { ...exp.exportSettings, ...(side === "back" ? { cardBack: true, qrBackAllowed: Boolean(exp.exportSettings.cardBack) } : {}) },
     side,
+    cardSize: exp.targetSize,
+    lockTicketRatio: exp.lockTicketRatio,
     includeBleed: state.includeBleed,
     fontCss: FONTCSS,
     renderFront: renderCard,
@@ -2585,13 +2604,13 @@ async function exportSinglePng(mode = "save") {
     return err?.message || String(err);
   };
   try {
-    setStatus("Rendering 300 DPI PNG…");
+    setStatus(`Rendering 300 DPI PNG (${doc.pxW}×${doc.pxH}px)…`);
     const canvas = await rasterizeSvg(doc.svg, doc.pxW, doc.pxH);
     const blob = await new Promise((res, rej) => canvas.toBlob(b => (b ? res(b) : rej(new Error("Canvas tainted"))), "image/png"));
     const slug = String(card.title || `card_${index + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `card_${index + 1}`;
     const hasCustomBack = side === "back" && Boolean(card.back && Object.keys(card.back).length);
     const sideName = hasCustomBack ? "custom_back" : side;
-    await deliverExportBlob(blob, `${slug}_${sideName}.png`, `${card.title || "Card"} (${hasCustomBack ? "custom back" : side})`, { mode });
+    await deliverExportBlob(blob, `${slug}_${sideName}${exp.suffix}.png`, `${card.title || "Card"} (${hasCustomBack ? "custom back" : side})`, { mode });
   } catch (err) {
     throw new Error(ctxExportError(card, err));
   }
@@ -2601,11 +2620,14 @@ async function exportSingleSvg() {
   const { card, index } = getActiveCard();
   if (!card) return;
   const side = state.flipped ? "back" : "front";
+  const exp = resolveCompanionExportSpec();
   const doc = buildSingleCardSvg({
     card,
     cardIndex: index,
-    settings: { ...state.project.settings, ...(side === "back" ? { cardBack: true, qrBackAllowed: Boolean(state.project.settings?.cardBack) } : {}) },
+    settings: { ...exp.exportSettings, ...(side === "back" ? { cardBack: true, qrBackAllowed: Boolean(exp.exportSettings.cardBack) } : {}) },
     side,
+    cardSize: exp.targetSize,
+    lockTicketRatio: exp.lockTicketRatio,
     includeBleed: state.includeBleed,
     fontCss: FONTCSS,
     renderFront: renderCard,
@@ -2615,7 +2637,7 @@ async function exportSingleSvg() {
   const hasCustomBack = side === "back" && Boolean(card.back && Object.keys(card.back).length);
   const sideName = hasCustomBack ? "custom_back" : side;
   const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${doc.svg}`], { type: "image/svg+xml" });
-  await deliverExportBlob(blob, `${slug}_${sideName}.svg`, `${card.title || "Card"} SVG`);
+  await deliverExportBlob(blob, `${slug}_${sideName}${exp.suffix}.svg`, `${card.title || "Card"} SVG`);
 }
 
 async function exportSinglePdf() {
@@ -2626,7 +2648,8 @@ async function exportSinglePdf() {
     setStatus("Offline jsPDF missing — use SVG or PNG export.");
     return;
   }
-  const settings = state.project.settings || {};
+  const exp = resolveCompanionExportSpec();
+  const settings = exp.exportSettings;
   const sides = settings.cardBack ? ["front", "back"] : [state.flipped ? "back" : "front"];
   setStatus("Rendering 300 DPI PDF…");
   const firstDoc = buildSingleCardSvg({
@@ -2634,6 +2657,8 @@ async function exportSinglePdf() {
     cardIndex: index,
     settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
     side: sides[0],
+    cardSize: exp.targetSize,
+    lockTicketRatio: exp.lockTicketRatio,
     includeBleed: state.includeBleed,
     fontCss: FONTCSS,
     renderFront: renderCard,
@@ -2650,6 +2675,8 @@ async function exportSinglePdf() {
       cardIndex: index,
       settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
       side: sides[s],
+      cardSize: exp.targetSize,
+      lockTicketRatio: exp.lockTicketRatio,
       includeBleed: state.includeBleed,
       fontCss: FONTCSS,
       renderFront: renderCard,
@@ -2690,11 +2717,14 @@ function getPrintPlanItems(scope = "active", sidesMode = "both") {
     const card = list[idx];
     if (!card) return;
     sides.forEach(side => {
+      const exp = resolveCompanionExportSpec();
       const doc = buildSingleCardSvg({
         card,
         cardIndex: idx,
-        settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
+        settings: { ...exp.exportSettings, cardBack: true, qrBackAllowed: Boolean(exp.exportSettings.cardBack) },
         side,
+        cardSize: exp.targetSize,
+        lockTicketRatio: exp.lockTicketRatio,
         includeBleed: state.includeBleed,
         fontCss: FONTCSS,
         renderFront: renderCard,
@@ -2768,6 +2798,7 @@ function openPrintPreviewModal() {
     }
   }
   if ($("mc-print-bleed")) $("mc-print-bleed").checked = Boolean(state.includeBleed);
+  if ($("mc-print-size")) $("mc-print-size").value = state.exportTargetSize || "current";
   renderPrintPreviewSheet();
   modal.hidden = false;
   $("mc-print-now")?.focus();
@@ -2806,14 +2837,17 @@ async function exportBatchPdf(indices = getBatchTargetIndices(), sidesMode = "au
     : (sidesMode === "both" ? (settings.cardBack ? ["front", "back"] : ["front"]) : [sidesMode]);
 
   const docs = [];
+  const exp = resolveCompanionExportSpec();
   validIndices.forEach(idx => {
     const card = cards[idx];
     sides.forEach(side => {
       docs.push(buildSingleCardSvg({
         card,
         cardIndex: idx,
-        settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
+        settings: { ...exp.exportSettings, cardBack: true, qrBackAllowed: Boolean(exp.exportSettings.cardBack) },
         side,
+        cardSize: exp.targetSize,
+        lockTicketRatio: exp.lockTicketRatio,
         includeBleed: state.includeBleed,
         fontCss: FONTCSS,
         renderFront: renderCard,
@@ -2857,7 +2891,8 @@ async function exportBatchZip(indices = getBatchTargetIndices()) {
   const validIndices = indices.filter(i => i >= 0 && i < list.length);
   if (!validIndices.length) return;
   const batchCards = validIndices.map(i => list[i]);
-  const settings = state.project.settings || {};
+  const exp = resolveCompanionExportSpec();
+  const settings = exp.exportSettings;
   const lay = computeCompanionCardLayout(settings);
   const bleedMm = state.includeBleed ? (Number(settings.bleedMm ?? 3) || 3) : 0;
 
@@ -2871,6 +2906,7 @@ async function exportBatchZip(indices = getBatchTargetIndices()) {
     themes: THEMES,
     bleedMm,
     includeBacks: Boolean(settings.cardBack),
+    lockTicketRatio: exp.lockTicketRatio,
     cardWidthUnits: lay.CW,
     fontCss: FONTCSS,
     renderFront: renderCard,
@@ -2915,13 +2951,16 @@ function printSingleCard() {
   if (!card) return;
   const sheet = $("mc-print-sheet");
   if (!sheet) return;
-  const settings = state.project.settings || {};
+  const exp = resolveCompanionExportSpec();
+  const settings = exp.exportSettings;
   const sides = settings.cardBack ? ["front", "back"] : [state.flipped ? "back" : "front"];
   sheet.innerHTML = sides.map(side => buildSingleCardSvg({
     card,
     cardIndex: index,
     settings: { ...settings, cardBack: true, qrBackAllowed: Boolean(settings.cardBack) },
     side,
+    cardSize: exp.targetSize,
+    lockTicketRatio: exp.lockTicketRatio,
     includeBleed: state.includeBleed,
     fontCss: FONTCSS,
     renderFront: renderCard,
@@ -2995,6 +3034,20 @@ function bindEvents() {
   });
   $("mc-print-scope")?.addEventListener("change", renderPrintPreviewSheet);
   $("mc-print-sides")?.addEventListener("change", renderPrintPreviewSheet);
+  const syncExportTargetSize = value => {
+    state.exportTargetSize = value === "pvc_ntag213" ? "pvc_ntag213" : "current";
+    if ($("mc-export-size")) $("mc-export-size").value = state.exportTargetSize;
+    if ($("mc-print-size")) $("mc-print-size").value = state.exportTargetSize;
+  };
+  $("mc-export-size")?.addEventListener("change", e => {
+    e.stopPropagation();
+    syncExportTargetSize(e.target.value);
+  });
+  $("mc-export-size")?.addEventListener("click", e => e.stopPropagation());
+  $("mc-print-size")?.addEventListener("change", e => {
+    syncExportTargetSize(e.target.value);
+    renderPrintPreviewSheet();
+  });
   $("mc-print-bleed")?.addEventListener("change", e => {
     state.includeBleed = Boolean(e.target.checked);
     if ($("mc-in-bleed")) $("mc-in-bleed").checked = state.includeBleed;
@@ -4427,6 +4480,14 @@ function bindEvents() {
     setDirty(true);
     renderStage({ structural: true, resetTrack: true });
     history.record(captureHistorySnapshot(), "Change card format");
+    persistLocalCompanionState();
+  });
+  $("mc-in-lock-ratio")?.addEventListener("change", e => {
+    history.endCoalescing();
+    state.project.settings.lockTicketRatio = Boolean(e.target.checked);
+    setDirty(true);
+    renderStage({ structural: true, resetTrack: true });
+    history.record(captureHistorySnapshot(), "Toggle square Ticket ratio");
     persistLocalCompanionState();
   });
   $("mc-in-bleed")?.addEventListener("change", e => {

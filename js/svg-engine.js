@@ -311,7 +311,7 @@ export function computeLayout(paperVal = "a4", csizeVal = "ticket", orientation 
     const PER = COLS * ROWS;
     const MX = (W - COLS * CWp - (COLS - 1) * GX) / 2;
     const MY = (H - ROWS * CHp - (ROWS - 1) * GY) / 2;
-    return { W, H, K, CH, CWp, CHp, GX, GY, COLS, ROWS, PER, MX, MY, isLetter, isVisiting: false, orientation: "portrait" };
+    return { W, H, K, CH, CWp, CHp, GX, GY, COLS, ROWS, PER, MX, MY, isLetter, isVisiting: false, orientation: "portrait", physW: S[0], physH: S[1] };
   }
 
   const isPortrait = orientation === "portrait";
@@ -342,14 +342,48 @@ export function computeLayout(paperVal = "a4", csizeVal = "ticket", orientation 
   };
 }
 
-export function getCardPhotoRect({ isPolaroid = false, isVisiting = false, orientation = "landscape", CH = 239 } = {}) {
+export function computeSquareCoreMetrics(CH = 239, lockTicketRatio = false, isVisiting = false) {
+  const useSquareCore = Boolean(lockTicketRatio) && !isVisiting && CH > 239;
+  if (!useSquareCore) {
+    const D = CH - 239;
+    return {
+      useSquareCore: false,
+      D,
+      photoYOff: 0,
+      footerY: D,
+      footerScale: 1,
+      headerY: 11.5,
+      stampYOff: 0,
+      coreH: CH
+    };
+  }
+  const extra = CH - 239;
+  // Keep header pinned to top border, square photo balanced in upper zone (tape clears ADMIT ONE),
+  // and distribute remaining height gently across footer spacing with zero dead slabs or text distortion.
+  const photoYOff = Number((extra * 0.28).toFixed(2));
+  const footerY = Number((extra * 0.62).toFixed(2));
+  const footerScale = Number(((CH - (161 + footerY)) / (239 - 161)).toFixed(4));
+  return {
+    useSquareCore: true,
+    D: 0,
+    photoYOff,
+    footerY,
+    footerScale,
+    headerY: 11.5,
+    stampYOff: photoYOff,
+    coreH: 239
+  };
+}
+
+export function getCardPhotoRect({ isPolaroid = false, isVisiting = false, orientation = "landscape", CH = 239, lockTicketRatio = false } = {}) {
   if (isVisiting) {
     if (orientation === "portrait") return { PX: 35, PY: 18, PS: 100, PH: 100 };
     return { PX: 10, PY: 11, PS: 38, PH: 38 };
   }
-  const D = CH - 239;
-  if (isPolaroid) return { PX: 12, PY: 13, PS: 146, PH: 146 + D };
-  return { PX: 17, PY: 16, PS: 136, PH: 136 + D };
+  const { useSquareCore, D, photoYOff } = computeSquareCoreMetrics(CH, lockTicketRatio, isVisiting);
+  const photoD = useSquareCore ? 0 : D;
+  if (isPolaroid) return { PX: 12, PY: Number((13 + photoYOff).toFixed(2)), PS: 146, PH: 146 + photoD };
+  return { PX: 17, PY: Number((16 + photoYOff).toFixed(2)), PS: 136, PH: 136 + photoD };
 }
 
 export function fitBox(c, CH = 239, PS = 136, PH = 136 + CH - 239) {
@@ -696,8 +730,12 @@ export function renderCard(c0, i, cfg) {
   const bleedMm = Number.isFinite(Number(cfg.bleedMm)) ? Math.max(0, Math.min(6, Number(cfg.bleedMm))) : 3;
   const bl = cfg.allowSingleBleed
     ? (cfg.bleed ? (bleedMm * 2.83465 / K) : 0)
-    : (cfg.one ? 0 : (cfg.bleed ? bleedMm / K : 0));
-  const D = CH - 239;
+    : (cfg.one ? 0 : (cfg.bleed ? (bleedMm * 2.83465 / K) : 0));
+  const metrics = computeSquareCoreMetrics(CH, cfg.lockTicketRatio, isVisiting);
+  const { useSquareCore, photoYOff, footerY, footerScale, headerY, stampYOff, coreH } = metrics;
+  const contentY = footerY;
+  const fOff = rel => Number((161 + rel * footerScale).toFixed(2));
+  const yOff = stampYOff;
 
   const resolved = resolveCardRenderOptions(c0, cfg);
   const T = resolved.theme;
@@ -716,7 +754,7 @@ export function renderCard(c0, i, cfg) {
   const isMemory = !isVisiting && effectiveKind === "memory";
   const isPolaroid = !isVisiting && ((Boolean(T.polaroid) && cfg.minimalLayout !== true) || isMemory);
   const odd = i % 2;
-  const { PX, PY, PS, PH } = getCardPhotoRect({ isPolaroid, isVisiting, orientation, CH });
+  const { PX, PY, PS, PH } = getCardPhotoRect({ isPolaroid, isVisiting, orientation, CH, lockTicketRatio: useSquareCore });
   const PB = PY + PH, PM = PX + PS / 2, PMY = PY + PH / 2;
 
   const photoSrc = c.img || c.imgUrl || "";
@@ -738,7 +776,8 @@ export function renderCard(c0, i, cfg) {
   const sco = resolved.stampAuto ? A : resolved.stampColor;
   const resolvedStampStyle = resolved.resolvedStampStyle;
 
-  const st0 = resolveStampTransform({ index: i, stampIndex: 0, CW, CH, stampSize: resolved.stampSize || 100, override: c0.stampPos });
+  const st0Raw = resolveStampTransform({ index: i, stampIndex: 0, CW, CH: coreH, stampSize: resolved.stampSize || 100, override: c0.stampPos });
+  const st0 = yOff ? { ...st0Raw, y: st0Raw.y + yOff } : st0Raw;
   const st0Scale = st0.isOverridden ? Number(st0.scale.toFixed(3)) : ss;
 
   const cardStampYear = c0.stampYear !== undefined ? String(c0.stampYear) : (cfg.stampYear || "2026");
@@ -775,28 +814,30 @@ export function renderCard(c0, i, cfg) {
         ? sanitizeExtraStamps(cfg.extraStamps)
         : (cardStamp2 ? [{ id: "xs_legacy", text: cardStamp2, shape: "rect", year: "", fillMode: "inherit", autoColor: true, scale: 85, r: 0 }] : []));
 
-  const st1 = resolveStampTransform({
+  const st1Raw = resolveStampTransform({
     index: i,
     stampIndex: 1,
     CW,
-    CH,
+    CH: coreH,
     stampSize: resolved.stampSize || 100,
     override: c0.stamp2Pos || (rawExtra[0]?.x !== undefined ? { x: rawExtra[0].x, y: rawExtra[0].y, r: rawExtra[0].r, scale: (rawExtra[0].scale || 85) / 85 } : null)
   });
+  const st1 = yOff ? { ...st1Raw, y: st1Raw.y + yOff } : st1Raw;
 
   const extraStampsMarkup = rawExtra.map((xs, idx) => {
     if (!String(xs.text || "").trim()) return "";
     const xsOverride = idx === 0 && c0.stamp2Pos
       ? c0.stamp2Pos
       : (xs.x !== undefined ? { x: xs.x, y: xs.y, r: xs.r, scale: (xs.scale || 85) / 85 } : null);
-    const xform = resolveStampTransform({
+    const xformRaw = resolveStampTransform({
       index: i,
       stampIndex: idx + 1,
       CW,
-      CH,
+      CH: coreH,
       stampSize: resolved.stampSize || 100,
       override: xsOverride
     });
+    const xform = yOff ? { ...xformRaw, y: xformRaw.y + yOff } : xformRaw;
     const effScale = xform.isOverridden ? Number(xform.scale.toFixed(3)) : ss * ((xs.scale || 85) / 100);
     const effRot = xsOverride ? xform.r : (xform.r + (Number(xs.r) || 0));
     const xsStyle = xs.fillMode && xs.fillMode !== "inherit"
@@ -876,7 +917,7 @@ export function renderCard(c0, i, cfg) {
   let nfc = (cardNfc && !showFrontQr)
     ? renderNfcBadge({
         CW,
-        D,
+        D: useSquareCore ? Number((fOff(48) + footerY - 209).toFixed(2)) : contentY,
         accent: A,
         theme: T,
         style: cardNfcStyle,
@@ -911,7 +952,9 @@ export function renderCard(c0, i, cfg) {
   const badgeStroke = (bdg === 2 || washed) ? ` stroke="${A}" stroke-width="${washed ? ".7" : ".8"}"${washed ? ' stroke-opacity=".62"' : ""}` : "";
   const badgeTextFill = (bdg === 2 || washed) ? A : bt;
   const badgeGroupOp = washed ? ' opacity=".85"' : "";
-  const badge = `<g${badgeGroupOp}><rect x="17" y="168" width="${(bw + 9).toFixed(1)}" height="10" rx="${bdg === 1 ? 5 : 0}" fill="${badgeFill}"${badgeFillOp}${badgeStroke}/><text x="21.5" y="175.2" fill="${badgeTextFill}" font-size="6" font-weight="800" textLength="${bw.toFixed(1)}" lengthAdjust="spacingAndGlyphs" ${FT}>EST. ${esc(c.year)}</text></g>`;
+  const badgeY = useSquareCore ? fOff(7) : 168;
+  const passY = Number((badgeY + 7.2).toFixed(2));
+  const badge = `<g${badgeGroupOp}><rect x="17" y="${badgeY}" width="${(bw + 9).toFixed(1)}" height="10" rx="${bdg === 1 ? 5 : 0}" fill="${badgeFill}"${badgeFillOp}${badgeStroke}/><text x="21.5" y="${passY}" fill="${badgeTextFill}" font-size="6" font-weight="800" textLength="${bw.toFixed(1)}" lengthAdjust="spacingAndGlyphs" ${FT}>EST. ${esc(c.year)}</text></g>`;
 
   const showNotches = design.tearNotches !== undefined ? Boolean(design.tearNotches) : (pf !== 2);
   const perf = `<path d="M9 161H${CW - 9}" stroke="${mute}" stroke-width="${pf === 1 ? 1.3 : 0.6}"${pf === 0 ? ' stroke-dasharray="2 2"' : pf === 1 ? ' stroke-dasharray="0.1 3" stroke-linecap="round"' : ""}/>` + (showNotches ? `<circle cx="0" cy="161" r="3.6" fill="#fff"/><circle cx="${CW}" cy="161" r="3.6" fill="#fff"/>` : "");
@@ -923,9 +966,9 @@ export function renderCard(c0, i, cfg) {
   const titleSize = titleLayoutResult.size;
   const titleMarkup = titleLayoutResult.wrapped
     ? titleLines.map((line, lineIndex) =>
-        `<text x="${tx}" y="${(191 + lineIndex * 11).toFixed(1)}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}" letter-spacing=".6">${U(line)}</text>`
+        `<text x="${tx}" y="${((useSquareCore ? fOff(30) : 191) + lineIndex * 11).toFixed(1)}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}" letter-spacing=".6">${U(line)}</text>`
       ).join("")
-    : `<text x="${tx}" y="199"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}" letter-spacing=".6">${U(titleLines[0])}</text>`;
+    : `<text x="${tx}" y="${useSquareCore ? fOff(38) : 199}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}" letter-spacing=".6">${U(titleLines[0])}</text>`;
 
   const resolvedBorder = resolved.resolvedBorder;
   const borderRendered = renderBorder({
@@ -1095,9 +1138,9 @@ export function renderCard(c0, i, cfg) {
       ? borderRendered.markup
       : `<rect x=".25" y=".25" width="${CW - 0.5}" height="${CH - 0.5}" fill="none" stroke="${T.frame}" stroke-width=".5"/>`;
     const minimalTitleMarkup = titleLayoutResult.wrapped
-      ? titleLines.map((line, lineIndex) => `<text x="${tx}" y="${(185 + lineIndex * 12 + D).toFixed(1)}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}">${esc(line)}</text>`).join("")
-      : `<text x="${tx}" y="${187 + D}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}">${esc(titleLines[0])}</text>`;
-    const minimalSubY = titleLayoutResult.wrapped ? 210 + D : 200 + D;
+      ? titleLines.map((line, lineIndex) => `<text x="${tx}" y="${(185 + lineIndex * 12 + contentY).toFixed(1)}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}">${esc(line)}</text>`).join("")
+      : `<text x="${tx}" y="${187 + contentY}"${ta} fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${titleSize.toFixed(1)}">${esc(titleLines[0])}</text>`;
+    const minimalSubY = titleLayoutResult.wrapped ? 210 + contentY : 200 + contentY;
     const minSubMaxW = showFrontQr ? (tcn ? 88 : 104) : (tcn ? 120 : 136);
     const minSubLayout = isAlbum
       ? subtitleLayout(gl, 5.4 * subScale, minSubMaxW, sf.k || 0.64)
@@ -1105,7 +1148,7 @@ export function renderCard(c0, i, cfg) {
     const minimalSubMarkup = minSubLayout.wrapped
       ? minSubLayout.lines.map((line, li) => `<text x="${tx}" y="${(minimalSubY + li * 7.5).toFixed(1)}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${minSubLayout.size.toFixed(1)}" font-weight="${sf.w || 500}" letter-spacing=".3">${esc(line)}</text>`).join("")
       : `<text x="${tx}" y="${minimalSubY}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${minSubLayout.size.toFixed(1)}" font-weight="${sf.w || 500}" letter-spacing=".3">${esc(minSubLayout.lines[0])}</text>`;
-    const minimalAccentLine = `<path d="M${tcn ? CW / 2 - 10 : 17} ${169 + D}h20" stroke="${ink}" stroke-opacity=".28" stroke-width=".6" fill="none"/>`;
+    const minimalAccentLine = `<path d="M${tcn ? CW / 2 - 10 : 17} ${169 + contentY}h20" stroke="${ink}" stroke-opacity=".28" stroke-width=".6" fill="none"/>`;
     const minimalCornerHw = c0.cornerHardware ? renderCornerHardware({ style: c0.cornerHardware, index: i, CW, CH, accent: A, theme: T }) : "";
     return `<g data-ci="${i}" transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${cfg.one ? 1 : K})"><defs>${gradDef}${paperPat.def}${minimalBorderDefs}${grayDef}${halftoneDef}<clipPath id="cc${i}"><rect x="${PX}" y="${PY}" width="${PS}" height="${PH}"/></clipPath><clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs><g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>${minimalBorderMarkup}${minimalCornerHw}${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}${minimalAccentLine}${minimalTitleMarkup}${minimalSubMarkup}<text x="${tx}" y="${CH - 14}"${ta} fill="${mute}" font-size="5" font-weight="500" letter-spacing=".6" ${FT}>${esc(c.year)}</text>${nfc}${tex}${frontQrMarkup}${drag}${mk}</g>`;
   }
@@ -1124,19 +1167,19 @@ export function renderCard(c0, i, cfg) {
       const memTitleLayout = titleLayout(memTitleText, tf, memMaxW, resolved.titleScale);
       const memTitleMarkup = memTitleLayout.wrapped
         ? memTitleLayout.lines.map((line, lineIndex) =>
-            `<text x="${memCx}" y="${(182 + lineIndex * 13 + D).toFixed(1)}" text-anchor="middle" fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${memTitleLayout.size.toFixed(1)}" letter-spacing=".3">${esc(line)}</text>`
+            `<text x="${memCx}" y="${(182 + lineIndex * 13 + contentY).toFixed(1)}" text-anchor="middle" fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${memTitleLayout.size.toFixed(1)}" letter-spacing=".3">${esc(line)}</text>`
           ).join("")
-        : `<text x="${memCx}" y="${(188 + D).toFixed(1)}" text-anchor="middle" fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${memTitleLayout.size.toFixed(1)}" letter-spacing=".3">${esc(memTitleLayout.lines[0])}</text>`;
+        : `<text x="${memCx}" y="${(188 + contentY).toFixed(1)}" text-anchor="middle" fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${memTitleLayout.size.toFixed(1)}" letter-spacing=".3">${esc(memTitleLayout.lines[0])}</text>`;
       const memLoc = String(c0.loc || "").trim();
       const memDate = String(c0.year || "").trim();
       const memMetaText = [memLoc, memDate].filter(Boolean).join(" · ");
-      const memMetaY = memTitleLayout.wrapped ? (206 + D) : (201 + D);
+      const memMetaY = memTitleLayout.wrapped ? (206 + contentY) : (201 + contentY);
       const memMetaMarkup = memMetaText
         ? `<text x="${memCx}" y="${memMetaY.toFixed(1)}" text-anchor="middle" fill="${A}" font-family="${sf.f || tf.f}" font-weight="700" font-size="${(5.8 * subScale).toFixed(1)}" letter-spacing=".7">${esc(memMetaText.toUpperCase())}</text>`
         : "";
       const memCaption = String(c0.genre || "").trim();
       const memCapLines = memCaption ? wrapNoteLines(memCaption, (showFrontQr || cardNfc) ? 24 : 32, 2) : [];
-      const memCapStartY = memMetaText ? memMetaY + 10.5 : (memTitleLayout.wrapped ? 208 + D : 202 + D);
+      const memCapStartY = memMetaText ? memMetaY + 10.5 : (memTitleLayout.wrapped ? 208 + contentY : 202 + contentY);
       const memCaptionMarkup = memCapLines.map((line, idx) =>
         `<text x="${memCx}" y="${(memCapStartY + idx * 8).toFixed(1)}" text-anchor="middle" fill="${mute}" opacity=".9" font-family="${sf.f || tf.f}" font-weight="500" font-size="${(5.4 * subScale).toFixed(1)}">${esc(line)}</text>`
       ).join("");
@@ -1148,10 +1191,10 @@ export function renderCard(c0, i, cfg) {
     const polaroidSize = polaroidTitleLayout.size;
     const polaroidTitleMarkup = polaroidTitleLayout.wrapped
       ? polaroidLines.map((line, lineIndex) =>
-          `<text x="${CW / 2}" y="${(188 + lineIndex * 14 + D).toFixed(1)}" text-anchor="middle" fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${polaroidSize.toFixed(1)}" letter-spacing=".4">${esc(line)}</text>`
+          `<text x="${CW / 2}" y="${(188 + lineIndex * 14 + contentY).toFixed(1)}" text-anchor="middle" fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${polaroidSize.toFixed(1)}" letter-spacing=".4">${esc(line)}</text>`
         ).join("")
-      : `<text x="${CW / 2}" y="${(195 + D).toFixed(1)}" text-anchor="middle" fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${polaroidSize.toFixed(1)}" letter-spacing=".4">${esc(polaroidLines[0])}</text>`;
-    const yearY = (polaroidTitleLayout.wrapped ? 219 + D : 214 + D).toFixed(1);
+      : `<text x="${CW / 2}" y="${(195 + contentY).toFixed(1)}" text-anchor="middle" fill="${ink}" font-family="${tf.f}" font-weight="${tf.w}" font-size="${polaroidSize.toFixed(1)}" letter-spacing=".4">${esc(polaroidLines[0])}</text>`;
+    const yearY = (polaroidTitleLayout.wrapped ? 219 + contentY : 214 + contentY).toFixed(1);
     const albumArtist = isAlbum ? String(c0.loc || "").trim() : "";
     const polaroidBottomText = isAlbum && albumArtist
       ? `${albumArtist}${c0.year === "" ? "" : ` · ${c.year}`}`
@@ -1164,8 +1207,8 @@ export function renderCard(c0, i, cfg) {
     ? subtitleLayout(gl, 5.8 * subScale, tcn ? 72 : 96, sf.k || 0.64)
     : separateSubtitleLinesLayout(c.genre, c.loc, 5.8 * subScale, tcn ? 72 : 96, sf.k || 0.64);
   const subMarkup = subLayout.wrapped
-    ? subLayout.lines.map((line, li) => `<text x="${tx}" y="${(213 + li * 8).toFixed(1)}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${subLayout.size.toFixed(1)}" font-weight="${sf.w || 700}" letter-spacing=".4">${U(line)}</text>`).join("")
-    : `<text x="${tx}" y="214"${ta} fill="${mute}" font-family="${sf.f}" font-size="${subLayout.size.toFixed(1)}" font-weight="${sf.w || 700}" letter-spacing=".4">${U(subLayout.lines[0])}</text>`;
+    ? subLayout.lines.map((line, li) => `<text x="${tx}" y="${((useSquareCore ? fOff(52) : 213) + li * (useSquareCore ? 8.5 : 8)).toFixed(1)}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${subLayout.size.toFixed(1)}" font-weight="${sf.w || 700}" letter-spacing=".4">${U(line)}</text>`).join("")
+    : `<text x="${tx}" y="${useSquareCore ? fOff(53) : 214}"${ta} fill="${mute}" font-family="${sf.f}" font-size="${subLayout.size.toFixed(1)}" font-weight="${sf.w || 700}" letter-spacing=".4">${U(subLayout.lines[0])}</text>`;
 
   const passLabel = cardPass.trim() ? cardPass.trim() : (isAlbum ? "ALBUM PASS" : "AUDIO PASS");
 
@@ -1175,14 +1218,14 @@ export function renderCard(c0, i, cfg) {
    <clipPath id="ck${i}"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}"/></clipPath></defs>
    <g clip-path="url(#ck${i})"><rect x="${-bl}" y="${-bl}" width="${CW + 2 * bl}" height="${CH + 2 * bl}" fill="${bgF}"/>${waveMarkup}${paperPat.overlay}</g>
    ${borderRendered.markup}${sc}
-   <text x="17" y="11.5" fill="${A}" font-size="5.2" font-weight="800" letter-spacing=".5" ${FT}>${U(cardAdmit)}</text>
-   <text x="${CW - 17}" y="11.5" text-anchor="end" fill="${ink}" font-size="5.2" font-weight="800" letter-spacing=".4" ${FT}>${U(cardDoors)}</text>
+   <text x="17" y="${headerY}" fill="${A}" font-size="5.2" font-weight="800" letter-spacing=".5" ${FT}>${U(cardAdmit)}</text>
+   <text x="${CW - 17}" y="${headerY}" text-anchor="end" fill="${ink}" font-size="5.2" font-weight="800" letter-spacing=".4" ${FT}>${U(cardDoors)}</text>
    <text transform="translate(13 ${PMY}) rotate(-90)" text-anchor="middle" fill="${mute}" font-size="4.4" font-weight="700" letter-spacing=".6" ${FT}>${U(leftMarginText)}</text>
    <text transform="translate(${CW - 13} ${PMY}) rotate(90)" text-anchor="middle" fill="${A}" font-size="4.4" font-weight="700" letter-spacing=".6" ${FT}>${U(cardSide)}</text>
    ${ph}${design.halftone ? `<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="url(#ht${i})"/>` : ""}<rect x="${PX}" y="${PY}" width="${PS}" height="${PH}" fill="none" stroke="${T.frame}" stroke-width="1"/>${tp}
-   <g transform="translate(0 ${D})">${perf}
+   <g transform="translate(0 ${contentY.toFixed(2)})">${perf}
    ${badge}
-   <text x="${CW - 17}" y="175.2" text-anchor="end" fill="${A}" font-size="5.2" font-weight="800" letter-spacing=".5" ${FT}>${U(passLabel)}</text>
+   <text x="${CW - 17}" y="${passY}" text-anchor="end" fill="${A}" font-size="5.2" font-weight="800" letter-spacing=".5" ${FT}>${U(passLabel)}</text>
    ${titleMarkup}
    ${subMarkup}
    </g>${nfc}${tex}${frontQrMarkup}${stamp}${extraStampsMarkup}${drag}${mk}${stampUi}</g>`;
@@ -1200,7 +1243,7 @@ export function renderCardBack(slotIndex, cfg, card = null) {
   const bleedMm = Number.isFinite(Number(cfg.bleedMm)) ? Math.max(0, Math.min(6, Number(cfg.bleedMm))) : 3;
   const bl = cfg.allowSingleBleed
     ? (cfg.bleed ? (bleedMm * 2.83465 / K) : 0)
-    : (cfg.one ? 0 : (cfg.bleed ? bleedMm / K : 0));
+    : (cfg.one ? 0 : (cfg.bleed ? (bleedMm * 2.83465 / K) : 0));
 
   const cardBackOverride = card?.back && typeof card.back === "object" && !Array.isArray(card.back) ? card.back : null;
   const backCfg = cardBackOverride ? { ...cfg, ...cardBackOverride } : cfg;
@@ -1476,10 +1519,10 @@ export function regMarksSvg(W, H, enabled) {
   </g>`;
 }
 
-export function tplSvg(lay, regEnabled = false) {
+export function tplSvg(lay, regEnabled = false, lockTicketRatio = false) {
   const { W, H, K, CH, COLS, PER, GX, GY, MX, MY, CWp, CHp, isVisiting = false, orientation = "landscape" } = lay;
   let o = "";
-  const { PX, PY, PS, PH } = getCardPhotoRect({ isVisiting, orientation, CH });
+  const { PX, PY, PS, PH } = getCardPhotoRect({ isVisiting, orientation, CH, lockTicketRatio });
   for (let j = 0; j < PER; j++) {
     const x = (MX + (j % COLS) * (CWp + GX)).toFixed(2);
     const y = (MY + Math.floor(j / COLS) * (CHp + GY)).toFixed(2);
@@ -1489,10 +1532,10 @@ export function tplSvg(lay, regEnabled = false) {
   return `<svg class="sheet" data-name="cut-template" width="${(W / 2.83465).toFixed(2)}mm" height="${(H / 2.83465).toFixed(2)}mm" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><rect width="${W}" height="${H}" fill="#fff"/>${regMarksSvg(W, H, regEnabled)}${o}</svg>`;
 }
 
-export function cutSvg(lay, cornerRadiusMm = 0, regEnabled = false) {
+export function cutSvg(lay, cornerRadiusMm = 0, regEnabled = false, lockTicketRatio = false) {
   const { W, H, K, CH, COLS, PER, GX, GY, MX, MY, CWp, CHp, isVisiting = false, orientation = "landscape" } = lay;
   const rx = (+cornerRadiusMm) * 2.83465;
-  const { PX, PY, PS, PH } = getCardPhotoRect({ isVisiting, orientation, CH });
+  const { PX, PY, PS, PH } = getCardPhotoRect({ isVisiting, orientation, CH, lockTicketRatio });
   let c = "", p = "";
   for (let j = 0; j < PER; j++) {
     const x = MX + (j % COLS) * (CWp + GX), y = MY + Math.floor(j / COLS) * (CHp + GY);
